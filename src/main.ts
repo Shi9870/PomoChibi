@@ -25,6 +25,7 @@ const ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v2";
 const LEGACY_ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v1";
 const IDLE_THRESHOLD_STORAGE_KEY = "pomo-chibi.idle-threshold-minutes.v1";
 const IDLE_CHECK_INTERVAL_MS = 1000;
+const STATE_CONTROLS_HIDE_DELAY_MS = 5000;
 const AWAY_STORY_SEQUENCE: AwayStoryStep[] = [
   { frame: 0, anchor: "left", durationMs: 260, scale: 1 },
   { frame: 1, anchor: "left", durationMs: 300, scale: 1 },
@@ -69,6 +70,7 @@ const BUILT_IN_AWAY_PROFILES: Record<Exclude<AwayProfileId, "default">, string> 
 };
 const scene = document.querySelector<HTMLElement>("#scene")!;
 const stateName = document.querySelector<HTMLElement>("#state-name")!;
+const stateControls = document.querySelector<HTMLElement>(".state-controls")!;
 const cycleTimer = document.querySelector<HTMLElement>("#cycle-timer")!;
 const speech = document.querySelector<HTMLElement>("#speech")!;
 const contextMenu = document.querySelector<HTMLElement>("#context-menu")!;
@@ -123,6 +125,7 @@ let awayTransitionActive = false;
 let awayTransitionTimer = 0;
 let transitionLastIdleMs: number | null = null;
 let transitionOriginalPosition: PhysicalPosition | null = null;
+let stateControlsHideTimer = 0;
 let pendingSettingsPage: string | null = null;
 let cycleSettingsValue = { ...DEFAULT_CYCLE_SETTINGS };
 let cycleActive = false;
@@ -156,6 +159,46 @@ function renderMode(nextMode: Mode): void {
     button.setAttribute("aria-pressed", String(button.dataset.state === nextMode));
     button.disabled = cycleActive;
   });
+}
+
+function pauseStateControlsHide(): void {
+  window.clearTimeout(stateControlsHideTimer);
+  stateControlsHideTimer = 0;
+}
+
+function showStateControls(): void {
+  pauseStateControlsHide();
+  scene.dataset.controlsHidden = "false";
+  stateControls.inert = false;
+}
+
+function scheduleStateControlsHide(): void {
+  pauseStateControlsHide();
+  if (
+    petArt.matches(":hover") ||
+    stateControls.matches(":hover") ||
+    stateControls.contains(document.activeElement)
+  ) {
+    return;
+  }
+  stateControlsHideTimer = window.setTimeout(() => {
+    stateControlsHideTimer = 0;
+    if (
+      petArt.matches(":hover") ||
+      stateControls.matches(":hover") ||
+      stateControls.contains(document.activeElement)
+    ) {
+      scheduleStateControlsHide();
+      return;
+    }
+    scene.dataset.controlsHidden = "true";
+    stateControls.inert = true;
+  }, STATE_CONTROLS_HIDE_DELAY_MS);
+}
+
+function startStateControlsAutoHide(): void {
+  showStateControls();
+  scheduleStateControlsHide();
 }
 
 function updateCycleTimer(): void {
@@ -1084,6 +1127,8 @@ document.querySelector<HTMLButtonElement>("#reminder-settings-cancel")!.addEvent
 reminderSettingsDialog.addEventListener("close", () => void appWindow.setFocusable(false));
 
 const petArt = document.querySelector<SVGElement>(".pet-art")!;
+petArt.addEventListener("pointerenter", showStateControls);
+petArt.addEventListener("pointerleave", scheduleStateControlsHide);
 petArt.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || mode === "away") return;
   event.preventDefault();
@@ -1093,6 +1138,17 @@ petArt.addEventListener("pointerdown", (event) => {
 void appWindow.onMoved(({ payload }) => schedulePositionSave(payload));
 window.addEventListener("click", (event) => {
   if (!contextMenu.hidden && !contextMenu.contains(event.target as Node)) closeContextMenu();
+});
+stateControls.addEventListener("pointerenter", pauseStateControlsHide);
+stateControls.addEventListener("pointerleave", scheduleStateControlsHide);
+stateControls.addEventListener("focusin", pauseStateControlsHide);
+stateControls.addEventListener("focusout", (event) => {
+  if (!(event.relatedTarget instanceof Node) || !stateControls.contains(event.relatedTarget)) {
+    scheduleStateControlsHide();
+  }
+});
+stateControls.addEventListener("click", (event) => {
+  if (event.detail > 0 && document.activeElement instanceof HTMLElement) document.activeElement.blur();
 });
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-state]")) {
   button.addEventListener("click", () => {
@@ -1130,6 +1186,7 @@ async function start(): Promise<void> {
   await placeDesktopWindow(initialPosition);
   await reconcilePosition();
   await appWindow.show();
+  startStateControlsAutoHide();
   if (hasActivityWakeConsent()) startIdleMonitoring();
   window.setInterval(() => void reconcilePosition(), 2000);
   await appWindow.onScaleChanged(() => void reconcilePosition());
