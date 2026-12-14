@@ -104,6 +104,19 @@
         <p class="away-hint">移動滑鼠或按任意鍵回來 · 右鍵結束暫離</p>
       </section>
 
+      <dialog id="away-settings" class="settings-dialog" aria-labelledby="away-settings-title">
+        <form id="away-settings-form">
+          <h2 id="away-settings-title">暫離牌文字</h2>
+          <label for="away-message-input">設定暫離時顯示的內容（最多 20 字）</label>
+          <input id="away-message-input" type="text" maxlength="40" autocomplete="off" />
+          <p id="away-message-count" class="character-count" aria-live="polite">0 / 20</p>
+          <div class="dialog-actions">
+            <button type="button" id="away-settings-cancel">取消</button>
+            <button type="submit" class="primary-action">儲存</button>
+          </div>
+        </form>
+      </dialog>
+
       <nav class="state-controls" aria-label="切換小精靈狀態">
         <button type="button" data-state="focus" aria-pressed="true">專注</button>
         <button type="button" data-state="rest" aria-pressed="false">休息</button>

@@ -13,10 +13,17 @@ type DesktopMode = Exclude<Mode, "away">;
 
 const DESKTOP_SIZE = new LogicalSize(320, 280);
 const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
+const AWAY_MESSAGE_STORAGE_KEY = "pomo-chibi.away-message.v1";
+const DEFAULT_AWAY_MESSAGE = "主人暫離中";
 const scene = document.querySelector<HTMLElement>("#scene")!;
 const stateLabel = document.querySelector<HTMLElement>("#status-label")!;
 const speech = document.querySelector<HTMLElement>("#speech")!;
 const contextMenu = document.querySelector<HTMLElement>("#context-menu")!;
+const awayMessage = document.querySelector<HTMLElement>("#away-message")!;
+const awaySettings = document.querySelector<HTMLDialogElement>("#away-settings")!;
+const awaySettingsForm = document.querySelector<HTMLFormElement>("#away-settings-form")!;
+const awayMessageInput = document.querySelector<HTMLInputElement>("#away-message-input")!;
+const awayMessageCount = document.querySelector<HTMLElement>("#away-message-count")!;
 const appWindow = getCurrentWindow();
 
 let mode: Mode = "focus";
@@ -40,6 +47,27 @@ function renderMode(nextMode: Mode): void {
   document.querySelectorAll<HTMLButtonElement>("[data-state]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.state === nextMode));
   });
+}
+
+function updateAwayMessageCount(): void {
+  const characters = Array.from(awayMessageInput.value).slice(0, 20);
+  awayMessageInput.value = characters.join("");
+  awayMessageCount.textContent = `${characters.length} / 20`;
+}
+
+function openAwaySettings(): void {
+  closeContextMenu();
+  awayMessageInput.value = awayMessage.textContent ?? DEFAULT_AWAY_MESSAGE;
+  updateAwayMessageCount();
+  void appWindow.setFocusable(true).then(() => {
+    awaySettings.showModal();
+    awayMessageInput.focus();
+  });
+}
+
+function closeAwaySettings(): void {
+  if (awaySettings.open) awaySettings.close();
+  void appWindow.setFocusable(false);
 }
 
 function containsRect(monitor: Monitor, position: PhysicalPosition, size: PhysicalSize): boolean {
@@ -181,6 +209,7 @@ function openContextMenu(event: MouseEvent): void {
   addMenuButton("切換到專注", () => void setMode("focus"));
   addMenuButton("切換到休息", () => void setMode("rest"));
   addMenuButton("切換到暫離", () => void setMode("away"));
+  addMenuButton("編輯暫離牌", openAwaySettings);
   addMenuButton("隱藏小精靈", () => void hideCompanion());
   addMenuButton("結束程式", () => void appWindow.close());
 
@@ -225,6 +254,17 @@ async function reconcilePosition(): Promise<void> {
 
 window.addEventListener("contextmenu", openContextMenu);
 
+awayMessageInput.addEventListener("input", updateAwayMessageCount);
+awaySettingsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const message = Array.from(awayMessageInput.value).slice(0, 20).join("").trim() || DEFAULT_AWAY_MESSAGE;
+  awayMessage.textContent = message;
+  localStorage.setItem(AWAY_MESSAGE_STORAGE_KEY, message);
+  closeAwaySettings();
+});
+document.querySelector<HTMLButtonElement>("#away-settings-cancel")!.addEventListener("click", closeAwaySettings);
+awaySettings.addEventListener("close", () => void appWindow.setFocusable(false));
+
 const petArt = document.querySelector<SVGElement>(".pet-art")!;
 petArt.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || mode === "away") return;
@@ -257,6 +297,8 @@ window.addEventListener("resize", () => void reconcilePosition());
 
 async function start(): Promise<void> {
   renderMode("focus");
+  const savedMessage = localStorage.getItem(AWAY_MESSAGE_STORAGE_KEY);
+  awayMessage.textContent = savedMessage ? Array.from(savedMessage).slice(0, 20).join("") : DEFAULT_AWAY_MESSAGE;
   const monitors = await availableMonitors();
   const storedPosition = readStoredPosition();
   const validStoredPosition = storedPosition && monitors.some((monitor) =>

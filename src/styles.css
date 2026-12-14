@@ -29,6 +29,15 @@ button { font: inherit; color: inherit; }
 .context-menu { position: fixed; z-index: 20; min-width: 190px; padding: 6px; border: 1px solid rgba(66, 49, 73, .18); border-radius: 12px; background: rgba(255, 250, 239, .98); box-shadow: 0 10px 34px rgba(27, 21, 33, .25); }
 .context-menu[hidden] { display: none; }
 .context-menu button { display: block; width: 100%; text-align: left; }
+.settings-dialog { width: min(300px, calc(100vw - 24px)); padding: 20px; border: 1px solid rgba(66, 49, 73, .2); border-radius: 16px; background: #fffaf0; color: #2f2938; box-shadow: 0 12px 38px rgba(27, 21, 33, .28); }
+.settings-dialog::backdrop { background: rgba(25, 20, 30, .32); }
+.settings-dialog h2 { margin: 0 0 12px; font-size: 18px; }
+.settings-dialog label { display: block; margin-bottom: 7px; color: #52475a; }
+.settings-dialog input { width: 100%; padding: 9px 10px; border: 1px solid #c9bdce; border-radius: 8px; background: white; color: inherit; font: inherit; user-select: text; }
+.character-count { margin: 5px 0 14px; color: #6a606f; text-align: right; font-size: 12px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.dialog-actions button { padding: 7px 12px; border: 1px solid #d5cbd8; border-radius: 8px; background: transparent; cursor: pointer; }
+.dialog-actions .primary-action { border-color: #51405b; background: #51405b; color: white; }
 
 .scene[data-mode="rest"] .pet-focus, .scene[data-mode="focus"] .pet-rest, .scene[data-mode="away"] .desktop-stage, .scene[data-mode="away"] .state-controls { display: none; }
 .scene[data-mode="rest"] .pet-rest { display: inline; }
