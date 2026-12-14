@@ -165,7 +165,9 @@
             <input id="activity-wake-consent" type="checkbox" />
             <span>自動暫離與喚回</span>
           </label>
-          <p class="privacy-explanation">同意後，暫離期間會使用鍵盤或滑鼠活動來喚回小精靈；不讀取或保存按鍵內容、滑鼠座標或活動紀錄。目前版本尚未實作閒置自動暫離。關閉此選項後，暫離只能透過右鍵結束。</p>
+          <p class="privacy-explanation">勾選並儲存即表示同意啟用。小精靈會在你設定的閒置時間後自動暫離；暫離期間的鍵盤或滑鼠活動會喚回。程式只讀取 Windows 提供的最近輸入時間，不讀取或保存按鍵內容、滑鼠座標、前景程式或活動紀錄。喚回的輸入不會送到底下程式。看影片或閱讀紙本時可能被判為閒置。關閉後不做閒置或活動偵測，手動暫離只能透過右鍵結束。</p>
+          <label for="activity-idle-threshold">閒置多久後自動暫離（分鐘，1–240）</label>
+          <input id="activity-idle-threshold" type="number" min="1" max="240" step="1" placeholder="請自行設定" required disabled />
           <div class="dialog-actions">
             <button type="button" id="privacy-settings-cancel">取消</button>
             <button type="submit" class="primary-action">儲存</button>

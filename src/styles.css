@@ -67,6 +67,12 @@ button { font: inherit; color: inherit; }
 .scene[data-mode="rest"] .pet-focus, .scene[data-mode="focus"] .pet-rest, .scene[data-mode="away"] .desktop-stage, .scene[data-mode="away"] .state-controls { display: none; }
 .scene[data-mode="rest"] .pet-rest { display: inline; }
 .scene[data-mode="away"] .pet-away { display: none; }
+.scene[data-transitioning="true"] .desktop-stage, .scene[data-transitioning="true"] .state-controls { display: none; }
+.scene[data-transitioning="true"] .away-stage { display: flex; }
+.scene[data-transitioning="true"] .away-sign, .scene[data-transitioning="true"] .away-hint, .scene[data-transitioning="true"] .away-prop { display: none; }
+.scene[data-transitioning="true"] .away-art { position: absolute; top: 50%; left: 0; width: 128px; height: 128px; transform: translateY(-50%); animation: wave-across 2.6s linear forwards; }
+@keyframes wave-across { from { left: 0; } to { left: max(0px, calc(100vw - 128px)); } }
+@media (prefers-reduced-motion: reduce) { .scene[data-transitioning="true"] .away-art { animation: none; left: max(0px, calc(100vw - 128px)); } }
 
 .away-stage { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; padding: 5vh 4vw 8vh; }
 .away-sign { z-index: 1; padding: clamp(12px, 2.2vh, 24px) clamp(24px, 5vw, 64px); border: 5px solid #44304c; border-radius: 8px; background: #fff4d8; box-shadow: 8px 8px 0 rgba(35, 27, 40, .3); color: #44304c; font-size: clamp(24px, 5vw, 64px); font-weight: 900; letter-spacing: .08em; }

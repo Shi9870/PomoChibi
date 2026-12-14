@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import {
   availableMonitors,
   getCurrentWindow,
@@ -18,7 +19,11 @@ const DESKTOP_SIZE = new LogicalSize(320, 280);
 const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
 const AWAY_MESSAGE_STORAGE_KEY = "pomo-chibi.away-message.v1";
 const AWAY_PROFILE_STORAGE_KEY = "pomo-chibi.away-profile.v1";
-const ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v1";
+const ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v2";
+const LEGACY_ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v1";
+const IDLE_THRESHOLD_STORAGE_KEY = "pomo-chibi.idle-threshold-minutes.v1";
+const IDLE_CHECK_INTERVAL_MS = 1000;
+const AWAY_WAVE_DURATION_MS = 2600;
 const CYCLE_SETTINGS_STORAGE_KEY = "pomo-chibi.cycle-settings.v1";
 const REMINDER_SETTINGS_STORAGE_KEY = "pomo-chibi.reminder-settings.v1";
 const DEFAULT_AWAY_MESSAGE = "主人暫離中";
@@ -54,6 +59,7 @@ const awayProfileNote = document.querySelector<HTMLElement>("#away-profile-note"
 const privacySettings = document.querySelector<HTMLDialogElement>("#privacy-settings")!;
 const privacySettingsForm = document.querySelector<HTMLFormElement>("#privacy-settings-form")!;
 const activityWakeConsent = document.querySelector<HTMLInputElement>("#activity-wake-consent")!;
+const idleThresholdInput = document.querySelector<HTMLInputElement>("#activity-idle-threshold")!;
 const cycleSettings = document.querySelector<HTMLDialogElement>("#cycle-settings")!;
 const cycleSettingsForm = document.querySelector<HTMLFormElement>("#cycle-settings-form")!;
 const focusDurationInput = document.querySelector<HTMLInputElement>("#focus-duration")!;
@@ -78,6 +84,16 @@ let wakeAfter = Number.POSITIVE_INFINITY;
 let monitorSignature = "";
 let positionSaveTimer = 0;
 let awayWakeListenersActive = false;
+let idleThresholdMinutes: number | null = null;
+let idleMonitorInterval = 0;
+let idleMonitoringStartedAt = 0;
+let idleMonitorWasVisible = true;
+let idleCheckInFlight = false;
+let awayTransitionPreparing = false;
+let awayTransitionActive = false;
+let awayTransitionTimer = 0;
+let transitionLastIdleMs: number | null = null;
+let transitionOriginalPosition: PhysicalPosition | null = null;
 let cycleSettingsValue = { ...DEFAULT_CYCLE_SETTINGS };
 let cycleActive = false;
 let cycleEndsAt = 0;
@@ -340,7 +356,7 @@ function tickReminders(): void {
 }
 
 function canShowReminderNow(): boolean {
-  return mode !== "away" && (!cycleActive || mode === "rest");
+  return mode !== "away" && !awayTransitionActive && !awayTransitionPreparing && (!cycleActive || mode === "rest");
 }
 
 function showPendingReminders(): void {
@@ -465,6 +481,162 @@ function hasActivityWakeConsent(): boolean {
   return localStorage.getItem(ACTIVITY_WAKE_CONSENT_KEY) === "true";
 }
 
+function updateIdleThresholdInput(): void {
+  idleThresholdInput.disabled = !activityWakeConsent.checked;
+}
+
+function loadPrivacySettings(): void {
+  activityWakeConsent.checked = hasActivityWakeConsent();
+  const savedThreshold = Number(localStorage.getItem(IDLE_THRESHOLD_STORAGE_KEY));
+  idleThresholdMinutes = Number.isInteger(savedThreshold) && savedThreshold >= 1 && savedThreshold <= 240
+    ? savedThreshold
+    : null;
+  idleThresholdInput.value = idleThresholdMinutes === null ? "" : String(idleThresholdMinutes);
+  updateIdleThresholdInput();
+}
+
+function startIdleMonitoring(): void {
+  window.clearInterval(idleMonitorInterval);
+  idleMonitorInterval = 0;
+  if (!hasActivityWakeConsent() || idleThresholdMinutes === null) return;
+  idleMonitoringStartedAt = Date.now();
+  idleMonitorWasVisible = true;
+  idleMonitorInterval = window.setInterval(() => void pollIdleActivity(), IDLE_CHECK_INTERVAL_MS);
+}
+
+function stopIdleMonitoring(): void {
+  window.clearInterval(idleMonitorInterval);
+  idleMonitorInterval = 0;
+  idleMonitoringStartedAt = 0;
+  if (awayTransitionActive || awayTransitionPreparing) void cancelAwayTransition();
+}
+
+async function pollIdleActivity(): Promise<void> {
+  if (idleCheckInFlight || !hasActivityWakeConsent() || idleThresholdMinutes === null) return;
+  idleCheckInFlight = true;
+  try {
+    const visible = await appWindow.isVisible();
+    if (!visible) {
+      idleMonitorWasVisible = false;
+      idleMonitoringStartedAt = Date.now();
+      return;
+    }
+    if (!idleMonitorWasVisible) {
+      idleMonitorWasVisible = true;
+      idleMonitoringStartedAt = Date.now();
+      transitionLastIdleMs = null;
+      return;
+    }
+    if (mode === "away" && !awayTransitionActive && !awayTransitionPreparing) return;
+    if (awayTransitionPreparing) return;
+
+    const idleDurationMs = await invoke<number>("get_idle_duration_ms");
+    if (!Number.isFinite(idleDurationMs) || idleDurationMs < 0) return;
+
+    if (awayTransitionActive) {
+      if (transitionLastIdleMs !== null && idleDurationMs < transitionLastIdleMs) {
+        await cancelAwayTransition();
+        return;
+      }
+      transitionLastIdleMs = idleDurationMs;
+      return;
+    }
+
+    if (mode === "away" || Date.now() - idleMonitoringStartedAt < idleThresholdMinutes * 60_000) return;
+    if (idleDurationMs >= idleThresholdMinutes * 60_000) await beginAwayTransition(idleDurationMs);
+  } catch {
+    // Fail closed: API errors never trigger automatic away.
+  } finally {
+    idleCheckInFlight = false;
+  }
+}
+
+async function beginAwayTransition(initialIdleMs: number | null = null): Promise<void> {
+  if (mode === "away" || awayTransitionActive || awayTransitionPreparing) return;
+  const primary = await primaryMonitor();
+  if (!primary) return;
+
+  closeContextMenu();
+  pauseVisibleReminder();
+  returnMode = mode;
+  transitionOriginalPosition = await appWindow.outerPosition();
+  if (cycleActive && cycleEndsAt > 0) {
+    pausedCycleRemainingMs = Math.max(0, cycleEndsAt - Date.now());
+    cycleEndsAt = 0;
+    updateCycleTimer();
+  }
+
+  awayTransitionPreparing = true;
+  scene.dataset.transitioning = "true";
+  let baselineIdleMs = initialIdleMs;
+  if (baselineIdleMs === null && hasActivityWakeConsent()) {
+    try {
+      baselineIdleMs = await invoke<number>("get_idle_duration_ms");
+    } catch {
+      baselineIdleMs = null;
+    }
+  }
+  transitionLastIdleMs = baselineIdleMs;
+
+  try {
+    await appWindow.setFullscreen(false);
+    await appWindow.setFocusable(false);
+    await appWindow.setPosition(primary.position);
+    await appWindow.setSize(new PhysicalSize(primary.size.width, primary.size.height));
+    await appWindow.setAlwaysOnTop(true);
+    await appWindow.show();
+  } catch {
+    await cancelAwayTransition();
+    return;
+  }
+
+  awayTransitionPreparing = false;
+  awayTransitionActive = true;
+  awayTransitionTimer = window.setTimeout(() => void finishAwayTransition(), AWAY_WAVE_DURATION_MS);
+}
+
+async function finishAwayTransition(): Promise<void> {
+  if (!awayTransitionActive) return;
+  const primary = await primaryMonitor();
+  if (!primary) {
+    await cancelAwayTransition();
+    return;
+  }
+  const originalPosition = transitionOriginalPosition;
+  awayTransitionActive = false;
+  awayTransitionPreparing = true;
+  awayTransitionTimer = 0;
+  transitionLastIdleMs = null;
+  transitionOriginalPosition = null;
+  await enterAway(originalPosition);
+  if (mode !== "away") {
+    await cancelAwayTransition();
+    return;
+  }
+  awayTransitionPreparing = false;
+  scene.dataset.transitioning = "false";
+}
+
+async function cancelAwayTransition(): Promise<void> {
+  if (!awayTransitionActive && !awayTransitionPreparing) return;
+  awayTransitionActive = false;
+  awayTransitionPreparing = false;
+  window.clearTimeout(awayTransitionTimer);
+  awayTransitionTimer = 0;
+  transitionLastIdleMs = null;
+  scene.dataset.transitioning = "false";
+  const originalPosition = transitionOriginalPosition;
+  transitionOriginalPosition = null;
+  await placeDesktopWindow(originalPosition);
+  if (cycleActive) {
+    cycleEndsAt = Date.now() + pausedCycleRemainingMs;
+    pausedCycleRemainingMs = 0;
+    updateCycleTimer();
+  }
+  renderMode(mode);
+  showPendingReminders();
+}
+
 function handleAwayPointerMove(): void {
   if (mode === "away" && Date.now() >= wakeAfter) void leaveAway();
 }
@@ -491,6 +663,8 @@ function setAwayWakeListeners(enabled: boolean): void {
 function openPrivacySettings(): void {
   closeContextMenu();
   activityWakeConsent.checked = hasActivityWakeConsent();
+  idleThresholdInput.value = idleThresholdMinutes === null ? "" : String(idleThresholdMinutes);
+  updateIdleThresholdInput();
   void appWindow.setFocusable(true).then(() => {
     privacySettings.showModal();
     activityWakeConsent.focus();
@@ -550,10 +724,12 @@ function readStoredPosition(): PhysicalPosition | null {
 }
 
 function schedulePositionSave(position: PhysicalPosition): void {
-  if (mode === "away") return;
+  if (mode === "away" || awayTransitionPreparing || awayTransitionActive) return;
   window.clearTimeout(positionSaveTimer);
   positionSaveTimer = window.setTimeout(() => {
-    if (mode !== "away") localStorage.setItem(POSITION_STORAGE_KEY, JSON.stringify({ x: position.x, y: position.y }));
+    if (mode !== "away" && !awayTransitionPreparing && !awayTransitionActive) {
+      localStorage.setItem(POSITION_STORAGE_KEY, JSON.stringify({ x: position.x, y: position.y }));
+    }
   }, 300);
 }
 
@@ -568,7 +744,7 @@ async function placeDesktopWindow(position?: PhysicalPosition | null): Promise<v
   await appWindow.setFocusable(false);
 }
 
-async function enterAway(): Promise<void> {
+async function enterAway(positionBeforeTransition: PhysicalPosition | null = null): Promise<void> {
   const primary = await primaryMonitor();
   if (!primary) return;
 
@@ -579,7 +755,7 @@ async function enterAway(): Promise<void> {
     updateCycleTimer();
   }
   returnMode = mode === "away" ? returnMode : mode;
-  savedPosition = await appWindow.outerPosition();
+  savedPosition = positionBeforeTransition ?? await appWindow.outerPosition();
   renderMode("away");
   wakeAfter = Date.now() + 700;
   const wakeEnabled = hasActivityWakeConsent();
@@ -622,10 +798,11 @@ async function leaveAway(nextMode: DesktopMode = returnMode): Promise<void> {
 }
 
 async function setMode(nextMode: Mode): Promise<void> {
+  if (awayTransitionActive || awayTransitionPreparing) return;
   if (cycleActive && nextMode !== "away") return;
   closeContextMenu();
   if (nextMode === "away") {
-    if (mode !== "away") await enterAway();
+    if (mode !== "away") await beginAwayTransition();
     return;
   }
   if (mode === "away") {
@@ -654,6 +831,10 @@ function addMenuButton(label: string, action: () => void, disabled = false): voi
 function openContextMenu(event: MouseEvent): void {
   event.preventDefault();
   event.stopPropagation();
+  if (awayTransitionActive || awayTransitionPreparing) {
+    if (awayTransitionActive && hasActivityWakeConsent()) void cancelAwayTransition();
+    return;
+  }
   if (mode === "away") {
     void leaveAway();
     return;
@@ -726,9 +907,19 @@ awaySettingsForm.addEventListener("submit", (event) => {
 document.querySelector<HTMLButtonElement>("#away-settings-cancel")!.addEventListener("click", closeAwaySettings);
 awaySettings.addEventListener("close", () => void appWindow.setFocusable(false));
 
+activityWakeConsent.addEventListener("change", updateIdleThresholdInput);
 privacySettingsForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  localStorage.setItem(ACTIVITY_WAKE_CONSENT_KEY, String(activityWakeConsent.checked));
+  if (!privacySettingsForm.reportValidity()) return;
+  const enabled = activityWakeConsent.checked;
+  localStorage.setItem(ACTIVITY_WAKE_CONSENT_KEY, String(enabled));
+  if (enabled) {
+    idleThresholdMinutes = Number(idleThresholdInput.value);
+    localStorage.setItem(IDLE_THRESHOLD_STORAGE_KEY, String(idleThresholdMinutes));
+    startIdleMonitoring();
+  } else {
+    stopIdleMonitoring();
+  }
   if (mode === "away") setAwayWakeListeners(activityWakeConsent.checked);
   closePrivacySettings();
 });
@@ -782,6 +973,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-state]"
 window.addEventListener("resize", () => void reconcilePosition());
 
 async function start(): Promise<void> {
+  localStorage.removeItem(LEGACY_ACTIVITY_WAKE_CONSENT_KEY);
+  loadPrivacySettings();
   renderMode("focus");
   loadCycleSettings();
   loadReminderSettings();
@@ -806,6 +999,7 @@ async function start(): Promise<void> {
   await placeDesktopWindow(initialPosition);
   await reconcilePosition();
   await appWindow.show();
+  if (hasActivityWakeConsent()) startIdleMonitoring();
   window.setInterval(() => void reconcilePosition(), 2000);
   await appWindow.onScaleChanged(() => void reconcilePosition());
   await appWindow.onResized(() => void reconcilePosition());
