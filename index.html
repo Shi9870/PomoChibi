@@ -180,6 +180,11 @@
           <input id="focus-duration" type="number" min="1" max="180" step="1" required />
           <label for="rest-duration">休息時間（分鐘）</label>
           <input id="rest-duration" type="number" min="1" max="180" step="1" required />
+          <label class="consent-option" for="cycle-sound-enabled">
+            <input id="cycle-sound-enabled" type="checkbox" checked />
+            <span>播放狀態轉換提示音</span>
+          </label>
+          <p class="privacy-explanation">專注結束與休息結束會播放不同的短提示音。提示音預設開啟；關閉後仍會顯示倒數並切換角色狀態。</p>
           <div class="dialog-actions cycle-actions">
             <button type="button" id="cycle-toggle">開始循環</button>
             <button type="button" id="cycle-settings-cancel">關閉</button>

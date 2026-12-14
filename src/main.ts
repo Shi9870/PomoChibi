@@ -19,7 +19,7 @@ const AWAY_PROFILE_STORAGE_KEY = "pomo-chibi.away-profile.v1";
 const ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v1";
 const CYCLE_SETTINGS_STORAGE_KEY = "pomo-chibi.cycle-settings.v1";
 const DEFAULT_AWAY_MESSAGE = "主人暫離中";
-const DEFAULT_CYCLE_SETTINGS = { focusMinutes: 50, restMinutes: 10 };
+const DEFAULT_CYCLE_SETTINGS = { focusMinutes: 50, restMinutes: 10, soundEnabled: true };
 const BUILT_IN_AWAY_PROFILES: Record<Exclude<AwayProfileId, "default">, string> = {
   bathing: "洗澡中，非禮勿視",
   eating: "吃飯中，稍後回來",
@@ -48,6 +48,7 @@ const cycleSettingsForm = document.querySelector<HTMLFormElement>("#cycle-settin
 const focusDurationInput = document.querySelector<HTMLInputElement>("#focus-duration")!;
 const restDurationInput = document.querySelector<HTMLInputElement>("#rest-duration")!;
 const cycleToggle = document.querySelector<HTMLButtonElement>("#cycle-toggle")!;
+const cycleSoundEnabledInput = document.querySelector<HTMLInputElement>("#cycle-sound-enabled")!;
 const appWindow = getCurrentWindow();
 
 let mode: Mode = "focus";
@@ -62,6 +63,7 @@ let cycleActive = false;
 let cycleEndsAt = 0;
 let pausedCycleRemainingMs = 0;
 let cycleInterval = 0;
+let cycleAudioContext: AudioContext | null = null;
 
 const copy: Record<Mode, { label: string; speech: string }> = {
   focus: { label: "專注中", speech: "一起安靜專注吧。" },
@@ -99,6 +101,7 @@ function cycleTick(): void {
   if (now >= cycleEndsAt) {
     const nextMode: DesktopMode = mode === "focus" ? "rest" : "focus";
     renderMode(nextMode);
+    playCycleTransitionCue(nextMode);
     cycleEndsAt = now + cycleSettingsValue[`${nextMode}Minutes`] * 60_000;
   }
   updateCycleTimer();
@@ -108,19 +111,25 @@ function loadCycleSettings(): void {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(CYCLE_SETTINGS_STORAGE_KEY) ?? "null");
     if (typeof saved === "object" && saved !== null && "focusMinutes" in saved && "restMinutes" in saved) {
-      const { focusMinutes, restMinutes } = saved as { focusMinutes: unknown; restMinutes: unknown };
+      const { focusMinutes, restMinutes, soundEnabled } = saved as {
+        focusMinutes: unknown;
+        restMinutes: unknown;
+        soundEnabled: unknown;
+      };
       if (typeof focusMinutes === "number" && Number.isInteger(focusMinutes) && focusMinutes >= 1 && focusMinutes <= 180) {
         cycleSettingsValue.focusMinutes = focusMinutes;
       }
       if (typeof restMinutes === "number" && Number.isInteger(restMinutes) && restMinutes >= 1 && restMinutes <= 180) {
         cycleSettingsValue.restMinutes = restMinutes;
       }
+      if (typeof soundEnabled === "boolean") cycleSettingsValue.soundEnabled = soundEnabled;
     }
   } catch {
     cycleSettingsValue = { ...DEFAULT_CYCLE_SETTINGS };
   }
   focusDurationInput.value = String(cycleSettingsValue.focusMinutes);
   restDurationInput.value = String(cycleSettingsValue.restMinutes);
+  cycleSoundEnabledInput.checked = cycleSettingsValue.soundEnabled;
 }
 
 function saveCycleSettings(): boolean {
@@ -128,8 +137,10 @@ function saveCycleSettings(): boolean {
   cycleSettingsValue = {
     focusMinutes: Number(focusDurationInput.value),
     restMinutes: Number(restDurationInput.value),
+    soundEnabled: cycleSoundEnabledInput.checked,
   };
   localStorage.setItem(CYCLE_SETTINGS_STORAGE_KEY, JSON.stringify(cycleSettingsValue));
+  if (cycleSettingsValue.soundEnabled) prepareCycleAudio();
   return true;
 }
 
@@ -149,6 +160,7 @@ function startCycle(): void {
   pausedCycleRemainingMs = 0;
   cycleEndsAt = Date.now() + cycleSettingsValue[`${mode}Minutes`] * 60_000;
   renderMode(mode);
+  prepareCycleAudio();
   cycleToggle.textContent = "停止循環";
   window.clearInterval(cycleInterval);
   cycleInterval = window.setInterval(cycleTick, 1000);
@@ -159,11 +171,51 @@ function openCycleSettings(): void {
   closeContextMenu();
   focusDurationInput.value = String(cycleSettingsValue.focusMinutes);
   restDurationInput.value = String(cycleSettingsValue.restMinutes);
+  cycleSoundEnabledInput.checked = cycleSettingsValue.soundEnabled;
   cycleToggle.textContent = cycleActive ? "停止循環" : "開始循環";
   void appWindow.setFocusable(true).then(() => {
     cycleSettings.showModal();
     focusDurationInput.focus();
   });
+}
+
+function prepareCycleAudio(): void {
+  if (!cycleSettingsValue.soundEnabled) return;
+  try {
+    cycleAudioContext ??= new AudioContext();
+    if (cycleAudioContext.state === "suspended") void cycleAudioContext.resume();
+  } catch {
+    cycleAudioContext = null;
+  }
+}
+
+function playCycleTransitionCue(nextMode: DesktopMode): void {
+  if (!cycleSettingsValue.soundEnabled) return;
+  prepareCycleAudio();
+  const context = cycleAudioContext;
+  if (!context) return;
+
+  const play = (): void => {
+    const startAt = context.currentTime;
+    const notes = nextMode === "rest" ? [523.25] : [659.25, 880];
+    notes.forEach((frequency, index) => {
+      const start = startAt + index * 0.16;
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.055, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(start);
+      oscillator.stop(start + 0.25);
+    });
+  };
+
+  if (context.state === "running") play();
+  else void context.resume().then(play).catch(() => undefined);
 }
 
 function closeCycleSettings(): void {
