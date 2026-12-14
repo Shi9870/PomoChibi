@@ -81,6 +81,9 @@
       </section>
 
       <section class="away-stage" aria-label="暫離畫面">
+        <div class="away-story-sprite" id="away-story-sprite" aria-hidden="true">
+          <span class="away-story-message" id="away-story-message">暫離中</span>
+        </div>
         <div class="away-sign"><span id="away-message">主人暫離中</span></div>
         <svg class="away-art" viewBox="0 0 160 160" role="img" aria-label="舉手揮揮的小精靈" shape-rendering="crispEdges">
           <g>
@@ -224,6 +227,20 @@
             <button type="submit" class="primary-action">儲存設定</button>
           </div>
         </form>
+      </dialog>
+
+      <dialog id="settings-home" class="settings-dialog settings-home-dialog" aria-labelledby="settings-home-title">
+        <h2 id="settings-home-title">設定</h2>
+        <p class="privacy-explanation">選擇要調整的項目。</p>
+        <div class="settings-home-options">
+          <button type="button" data-settings-page="away">暫離情境</button>
+          <button type="button" data-settings-page="cycle">專注／休息循環</button>
+          <button type="button" data-settings-page="reminders">提醒</button>
+          <button type="button" data-settings-page="privacy">隱私</button>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" id="settings-home-close">關閉</button>
+        </div>
       </dialog>
 
       <nav class="state-controls" aria-label="切換小精靈狀態">

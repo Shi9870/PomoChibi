@@ -14,6 +14,8 @@ type DesktopMode = Exclude<Mode, "away">;
 type AwayProfileId = "default" | "bathing" | "eating" | "cooking";
 type ReminderId = "water" | "movement";
 type ReminderConfig = { enabled: boolean; intervalMinutes: number };
+type AwayStoryAnchor = "left" | "right" | "bottom";
+type AwayStoryStep = { frame: number; anchor: AwayStoryAnchor; durationMs: number; scale?: number; showSign?: boolean };
 
 const DESKTOP_SIZE = new LogicalSize(320, 280);
 const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
@@ -23,7 +25,20 @@ const ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v2";
 const LEGACY_ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v1";
 const IDLE_THRESHOLD_STORAGE_KEY = "pomo-chibi.idle-threshold-minutes.v1";
 const IDLE_CHECK_INTERVAL_MS = 1000;
-const AWAY_WAVE_DURATION_MS = 2600;
+const AWAY_STORY_SEQUENCE: AwayStoryStep[] = [
+  { frame: 0, anchor: "left", durationMs: 700, scale: 0.9 },
+  { frame: 1, anchor: "left", durationMs: 500, scale: 1 },
+  { frame: 2, anchor: "left", durationMs: 450, scale: 1.03 },
+  { frame: 3, anchor: "left", durationMs: 250 },
+  { frame: 4, anchor: "right", durationMs: 700, scale: 0.9 },
+  { frame: 5, anchor: "right", durationMs: 500, scale: 1 },
+  { frame: 6, anchor: "right", durationMs: 250 },
+  { frame: 7, anchor: "bottom", durationMs: 700, scale: 0.9 },
+  { frame: 8, anchor: "bottom", durationMs: 500, scale: 1 },
+  { frame: 9, anchor: "bottom", durationMs: 550, scale: 1, showSign: true },
+  { frame: 10, anchor: "bottom", durationMs: 1100, scale: 1, showSign: true },
+  { frame: 11, anchor: "bottom", durationMs: 650, scale: 0.12, showSign: true },
+];
 const CYCLE_SETTINGS_STORAGE_KEY = "pomo-chibi.cycle-settings.v1";
 const REMINDER_SETTINGS_STORAGE_KEY = "pomo-chibi.reminder-settings.v1";
 const DEFAULT_AWAY_MESSAGE = "主人暫離中";
@@ -49,6 +64,7 @@ const contextMenu = document.querySelector<HTMLElement>("#context-menu")!;
 const awayMessage = document.querySelector<HTMLElement>("#away-message")!;
 const awayHint = document.querySelector<HTMLElement>(".away-hint")!;
 const awayArt = document.querySelector<SVGElement>(".away-art")!;
+const awayStorySprite = document.querySelector<HTMLElement>("#away-story-sprite")!;
 const awaySettings = document.querySelector<HTMLDialogElement>("#away-settings")!;
 const awaySettingsForm = document.querySelector<HTMLFormElement>("#away-settings-form")!;
 const awayProfileSelect = document.querySelector<HTMLSelectElement>("#away-profile-select")!;
@@ -60,6 +76,7 @@ const privacySettings = document.querySelector<HTMLDialogElement>("#privacy-sett
 const privacySettingsForm = document.querySelector<HTMLFormElement>("#privacy-settings-form")!;
 const activityWakeConsent = document.querySelector<HTMLInputElement>("#activity-wake-consent")!;
 const idleThresholdInput = document.querySelector<HTMLInputElement>("#activity-idle-threshold")!;
+const settingsHomeDialog = document.querySelector<HTMLDialogElement>("#settings-home")!;
 const cycleSettings = document.querySelector<HTMLDialogElement>("#cycle-settings")!;
 const cycleSettingsForm = document.querySelector<HTMLFormElement>("#cycle-settings-form")!;
 const focusDurationInput = document.querySelector<HTMLInputElement>("#focus-duration")!;
@@ -94,6 +111,7 @@ let awayTransitionActive = false;
 let awayTransitionTimer = 0;
 let transitionLastIdleMs: number | null = null;
 let transitionOriginalPosition: PhysicalPosition | null = null;
+let pendingSettingsPage: string | null = null;
 let cycleSettingsValue = { ...DEFAULT_CYCLE_SETTINGS };
 let cycleActive = false;
 let cycleEndsAt = 0;
@@ -592,7 +610,54 @@ async function beginAwayTransition(initialIdleMs: number | null = null): Promise
 
   awayTransitionPreparing = false;
   awayTransitionActive = true;
-  awayTransitionTimer = window.setTimeout(() => void finishAwayTransition(), AWAY_WAVE_DURATION_MS);
+  playAwayStoryboard();
+}
+
+function showAwayStoryStep(step: AwayStoryStep): void {
+  const column = step.frame % 6;
+  const row = Math.floor(step.frame / 6);
+  awayStorySprite.style.backgroundPosition = `${column * 20}% ${row * 100}%`;
+  const scale = step.scale ?? 1;
+  if (step.anchor === "left") {
+    awayStorySprite.style.left = "0";
+    awayStorySprite.style.right = "auto";
+    awayStorySprite.style.top = "50%";
+    awayStorySprite.style.bottom = "auto";
+    awayStorySprite.style.transform = `translateY(-50%) scale(${scale})`;
+    awayStorySprite.style.transformOrigin = "left center";
+  } else if (step.anchor === "right") {
+    awayStorySprite.style.left = "auto";
+    awayStorySprite.style.right = "0";
+    awayStorySprite.style.top = "50%";
+    awayStorySprite.style.bottom = "auto";
+    awayStorySprite.style.transform = `translateY(-50%) scale(${scale})`;
+    awayStorySprite.style.transformOrigin = "right center";
+  } else {
+    awayStorySprite.style.left = "50%";
+    awayStorySprite.style.right = "auto";
+    awayStorySprite.style.top = "auto";
+    awayStorySprite.style.bottom = "0";
+    awayStorySprite.style.transform = `translateX(-50%) scale(${scale})`;
+    awayStorySprite.style.transformOrigin = "bottom center";
+  }
+  scene.dataset.awayStorySign = String(step.showSign ?? false);
+}
+
+function playAwayStoryboard(): void {
+  let stepIndex = 0;
+  const advance = (): void => {
+    if (!awayTransitionActive) return;
+    const step = AWAY_STORY_SEQUENCE[stepIndex];
+    if (!step) {
+      awayTransitionTimer = 0;
+      void finishAwayTransition();
+      return;
+    }
+    stepIndex += 1;
+    showAwayStoryStep(step);
+    awayTransitionTimer = window.setTimeout(advance, step.durationMs);
+  };
+  advance();
 }
 
 async function finishAwayTransition(): Promise<void> {
@@ -615,6 +680,7 @@ async function finishAwayTransition(): Promise<void> {
   }
   awayTransitionPreparing = false;
   scene.dataset.transitioning = "false";
+  scene.dataset.awayStorySign = "false";
 }
 
 async function cancelAwayTransition(): Promise<void> {
@@ -625,6 +691,7 @@ async function cancelAwayTransition(): Promise<void> {
   awayTransitionTimer = 0;
   transitionLastIdleMs = null;
   scene.dataset.transitioning = "false";
+  scene.dataset.awayStorySign = "false";
   const originalPosition = transitionOriginalPosition;
   transitionOriginalPosition = null;
   await placeDesktopWindow(originalPosition);
@@ -669,6 +736,38 @@ function openPrivacySettings(): void {
     privacySettings.showModal();
     activityWakeConsent.focus();
   });
+}
+
+function openSettingsHome(): void {
+  closeContextMenu();
+  void appWindow.setFocusable(true).then(() => {
+    settingsHomeDialog.showModal();
+    document.querySelector<HTMLButtonElement>("[data-settings-page]")?.focus();
+  });
+}
+
+function getSettingsPageOpener(page: string): (() => void) | undefined {
+  return {
+    away: openAwaySettings,
+    cycle: openCycleSettings,
+    reminders: openReminderSettings,
+    privacy: openPrivacySettings,
+  }[page];
+}
+
+function closeSettingsHome(): void {
+  if (settingsHomeDialog.open) settingsHomeDialog.close();
+}
+
+function openSettingsPage(page: string): void {
+  const open = getSettingsPageOpener(page);
+  if (!open) return;
+  if (settingsHomeDialog.open) {
+    pendingSettingsPage = page;
+    settingsHomeDialog.close();
+    return;
+  }
+  open();
 }
 
 function closePrivacySettings(): void {
@@ -843,18 +942,17 @@ function openContextMenu(event: MouseEvent): void {
   addMenuButton("切換到專注", () => void setMode("focus"), cycleActive);
   addMenuButton("切換到休息", () => void setMode("rest"), cycleActive);
   addMenuButton("切換到暫離", () => void setMode("away"));
-  addMenuButton("暫離情境", openAwaySettings);
-  addMenuButton("專注／休息循環", openCycleSettings);
-  addMenuButton("提醒設定", openReminderSettings);
-  addMenuButton("隱私設定", openPrivacySettings);
+  addMenuButton("設定", openSettingsHome);
   addMenuButton("隱藏小精靈", () => void hideCompanion());
   addMenuButton("結束程式", () => void appWindow.close());
 
   const menuWidth = 190;
-  const menuHeight = contextMenu.childElementCount * 38 + 12;
+  contextMenu.style.maxHeight = `${Math.max(80, window.innerHeight - 16)}px`;
   contextMenu.style.left = `${Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8))}px`;
-  contextMenu.style.top = `${Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8))}px`;
+  contextMenu.style.top = "8px";
   contextMenu.hidden = false;
+  const menuHeight = contextMenu.getBoundingClientRect().height;
+  contextMenu.style.top = `${Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8))}px`;
 }
 async function hideCompanion(): Promise<void> {
   closeContextMenu();
@@ -925,6 +1023,19 @@ privacySettingsForm.addEventListener("submit", (event) => {
 });
 document.querySelector<HTMLButtonElement>("#privacy-settings-cancel")!.addEventListener("click", closePrivacySettings);
 privacySettings.addEventListener("close", () => void appWindow.setFocusable(false));
+document.querySelector<HTMLButtonElement>("#settings-home-close")!.addEventListener("click", closeSettingsHome);
+settingsHomeDialog.addEventListener("close", () => {
+  const page = pendingSettingsPage;
+  pendingSettingsPage = null;
+  if (page !== null) {
+    getSettingsPageOpener(page)?.();
+    return;
+  }
+  void appWindow.setFocusable(false);
+});
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-settings-page]")) {
+  button.addEventListener("click", () => openSettingsPage(button.dataset.settingsPage ?? ""));
+}
 
 cycleSettingsForm.addEventListener("submit", (event) => {
   event.preventDefault();
