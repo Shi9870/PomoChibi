@@ -10,20 +10,36 @@ import {
 
 type Mode = "focus" | "rest" | "away";
 type DesktopMode = Exclude<Mode, "away">;
+type AwayProfileId = "default" | "bathing" | "eating" | "cooking";
 
 const DESKTOP_SIZE = new LogicalSize(320, 280);
 const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
 const AWAY_MESSAGE_STORAGE_KEY = "pomo-chibi.away-message.v1";
+const AWAY_PROFILE_STORAGE_KEY = "pomo-chibi.away-profile.v1";
+const ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v1";
 const DEFAULT_AWAY_MESSAGE = "主人暫離中";
+const BUILT_IN_AWAY_PROFILES: Record<Exclude<AwayProfileId, "default">, string> = {
+  bathing: "洗澡中，非禮勿視",
+  eating: "吃飯中，稍後回來",
+  cooking: "煮飯中，請稍候",
+};
 const scene = document.querySelector<HTMLElement>("#scene")!;
 const stateLabel = document.querySelector<HTMLElement>("#status-label")!;
 const speech = document.querySelector<HTMLElement>("#speech")!;
 const contextMenu = document.querySelector<HTMLElement>("#context-menu")!;
 const awayMessage = document.querySelector<HTMLElement>("#away-message")!;
+const awayHint = document.querySelector<HTMLElement>(".away-hint")!;
+const awayArt = document.querySelector<SVGElement>(".away-art")!;
 const awaySettings = document.querySelector<HTMLDialogElement>("#away-settings")!;
 const awaySettingsForm = document.querySelector<HTMLFormElement>("#away-settings-form")!;
+const awayProfileSelect = document.querySelector<HTMLSelectElement>("#away-profile-select")!;
 const awayMessageInput = document.querySelector<HTMLInputElement>("#away-message-input")!;
 const awayMessageCount = document.querySelector<HTMLElement>("#away-message-count")!;
+const awayMessageLabel = document.querySelector<HTMLLabelElement>('label[for="away-message-input"]')!;
+const awayProfileNote = document.querySelector<HTMLElement>("#away-profile-note")!;
+const privacySettings = document.querySelector<HTMLDialogElement>("#privacy-settings")!;
+const privacySettingsForm = document.querySelector<HTMLFormElement>("#privacy-settings-form")!;
+const activityWakeConsent = document.querySelector<HTMLInputElement>("#activity-wake-consent")!;
 const appWindow = getCurrentWindow();
 
 let mode: Mode = "focus";
@@ -32,6 +48,7 @@ let savedPosition: PhysicalPosition | null = null;
 let wakeAfter = Number.POSITIVE_INFINITY;
 let monitorSignature = "";
 let positionSaveTimer = 0;
+let awayWakeListenersActive = false;
 
 const copy: Record<Mode, { label: string; speech: string }> = {
   focus: { label: "專注中", speech: "一起安靜專注吧。" },
@@ -55,18 +72,91 @@ function updateAwayMessageCount(): void {
   awayMessageCount.textContent = `${characters.length} / 20`;
 }
 
+function normalizeAwayProfile(profile: string | null): AwayProfileId {
+  return profile === "bathing" || profile === "eating" || profile === "cooking" ? profile : "default";
+}
+
+function getDefaultAwayMessage(): string {
+  return Array.from(localStorage.getItem(AWAY_MESSAGE_STORAGE_KEY) ?? DEFAULT_AWAY_MESSAGE)
+    .slice(0, 20)
+    .join("");
+}
+
+function updateAwayProfileEditor(): void {
+  const profile = normalizeAwayProfile(awayProfileSelect.value);
+  const isDefault = profile === "default";
+  awayMessageInput.disabled = !isDefault;
+  awayMessageLabel.textContent = isDefault ? "預設情境文字（最多 20 字）" : "牌子文字（固定）";
+  awayMessageInput.value = isDefault ? getDefaultAwayMessage() : BUILT_IN_AWAY_PROFILES[profile];
+  awayMessageCount.hidden = !isDefault;
+  awayProfileNote.hidden = isDefault;
+  updateAwayMessageCount();
+}
+
+function applyAwayProfile(profile: AwayProfileId): void {
+  scene.dataset.awayProfile = profile;
+  awayMessage.textContent = profile === "default" ? getDefaultAwayMessage() : BUILT_IN_AWAY_PROFILES[profile];
+  awayArt.setAttribute("aria-label", {
+    default: "暫離中的小精靈",
+    bathing: "洗澡中的小精靈",
+    eating: "吃飯中的小精靈",
+    cooking: "煮飯中的小精靈",
+  }[profile]);
+}
+
 function openAwaySettings(): void {
   closeContextMenu();
-  awayMessageInput.value = awayMessage.textContent ?? DEFAULT_AWAY_MESSAGE;
-  updateAwayMessageCount();
+  awayProfileSelect.value = normalizeAwayProfile(localStorage.getItem(AWAY_PROFILE_STORAGE_KEY));
+  updateAwayProfileEditor();
   void appWindow.setFocusable(true).then(() => {
     awaySettings.showModal();
-    awayMessageInput.focus();
+    (awayMessageInput.disabled ? awayProfileSelect : awayMessageInput).focus();
   });
 }
 
 function closeAwaySettings(): void {
   if (awaySettings.open) awaySettings.close();
+  void appWindow.setFocusable(false);
+}
+
+function hasActivityWakeConsent(): boolean {
+  return localStorage.getItem(ACTIVITY_WAKE_CONSENT_KEY) === "true";
+}
+
+function handleAwayPointerMove(): void {
+  if (mode === "away" && Date.now() >= wakeAfter) void leaveAway();
+}
+
+function handleAwayKeydown(event: KeyboardEvent): void {
+  if (mode !== "away" || ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  void leaveAway();
+}
+
+function setAwayWakeListeners(enabled: boolean): void {
+  if (enabled === awayWakeListenersActive) return;
+  awayWakeListenersActive = enabled;
+  if (enabled) {
+    window.addEventListener("pointermove", handleAwayPointerMove);
+    window.addEventListener("keydown", handleAwayKeydown, true);
+  } else {
+    window.removeEventListener("pointermove", handleAwayPointerMove);
+    window.removeEventListener("keydown", handleAwayKeydown, true);
+  }
+}
+
+function openPrivacySettings(): void {
+  closeContextMenu();
+  activityWakeConsent.checked = hasActivityWakeConsent();
+  void appWindow.setFocusable(true).then(() => {
+    privacySettings.showModal();
+    activityWakeConsent.focus();
+  });
+}
+
+function closePrivacySettings(): void {
+  if (privacySettings.open) privacySettings.close();
   void appWindow.setFocusable(false);
 }
 
@@ -143,16 +233,22 @@ async function enterAway(): Promise<void> {
   returnMode = mode === "away" ? returnMode : mode;
   savedPosition = await appWindow.outerPosition();
   renderMode("away");
+  wakeAfter = Date.now() + 700;
+  const wakeEnabled = hasActivityWakeConsent();
+  awayHint.textContent = wakeEnabled
+    ? "移動滑鼠或按任意鍵回來 · 右鍵結束暫離"
+    : "隱私喚回已關閉，請按右鍵結束暫離";
+  setAwayWakeListeners(wakeEnabled);
   await appWindow.setFocusable(true);
   await appWindow.setPosition(primary.position);
   await appWindow.setSize(new PhysicalSize(primary.size.width, primary.size.height));
   await appWindow.setAlwaysOnTop(true);
   await appWindow.show();
   await appWindow.setFocus();
-  wakeAfter = Date.now() + 700;
 }
 
 async function leaveAway(nextMode: DesktopMode = returnMode): Promise<void> {
+  setAwayWakeListeners(false);
   renderMode(nextMode);
   const monitors = await availableMonitors();
   const primary = await primaryMonitor();
@@ -209,7 +305,8 @@ function openContextMenu(event: MouseEvent): void {
   addMenuButton("切換到專注", () => void setMode("focus"));
   addMenuButton("切換到休息", () => void setMode("rest"));
   addMenuButton("切換到暫離", () => void setMode("away"));
-  addMenuButton("編輯暫離牌", openAwaySettings);
+  addMenuButton("暫離情境", openAwaySettings);
+  addMenuButton("隱私設定", openPrivacySettings);
   addMenuButton("隱藏小精靈", () => void hideCompanion());
   addMenuButton("結束程式", () => void appWindow.close());
 
@@ -255,15 +352,29 @@ async function reconcilePosition(): Promise<void> {
 window.addEventListener("contextmenu", openContextMenu);
 
 awayMessageInput.addEventListener("input", updateAwayMessageCount);
+awayProfileSelect.addEventListener("change", updateAwayProfileEditor);
 awaySettingsForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const message = Array.from(awayMessageInput.value).slice(0, 20).join("").trim() || DEFAULT_AWAY_MESSAGE;
-  awayMessage.textContent = message;
-  localStorage.setItem(AWAY_MESSAGE_STORAGE_KEY, message);
+  const profile = normalizeAwayProfile(awayProfileSelect.value);
+  localStorage.setItem(AWAY_PROFILE_STORAGE_KEY, profile);
+  if (profile === "default") {
+    const message = Array.from(awayMessageInput.value).slice(0, 20).join("").trim() || DEFAULT_AWAY_MESSAGE;
+    localStorage.setItem(AWAY_MESSAGE_STORAGE_KEY, message);
+  }
+  applyAwayProfile(profile);
   closeAwaySettings();
 });
 document.querySelector<HTMLButtonElement>("#away-settings-cancel")!.addEventListener("click", closeAwaySettings);
 awaySettings.addEventListener("close", () => void appWindow.setFocusable(false));
+
+privacySettingsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  localStorage.setItem(ACTIVITY_WAKE_CONSENT_KEY, String(activityWakeConsent.checked));
+  if (mode === "away") setAwayWakeListeners(activityWakeConsent.checked);
+  closePrivacySettings();
+});
+document.querySelector<HTMLButtonElement>("#privacy-settings-cancel")!.addEventListener("click", closePrivacySettings);
+privacySettings.addEventListener("close", () => void appWindow.setFocusable(false));
 
 const petArt = document.querySelector<SVGElement>(".pet-art")!;
 petArt.addEventListener("pointerdown", (event) => {
@@ -276,16 +387,6 @@ void appWindow.onMoved(({ payload }) => schedulePositionSave(payload));
 window.addEventListener("click", (event) => {
   if (!contextMenu.hidden && !contextMenu.contains(event.target as Node)) closeContextMenu();
 });
-window.addEventListener("pointermove", () => {
-  if (mode === "away" && Date.now() >= wakeAfter) void leaveAway();
-});
-window.addEventListener("keydown", (event) => {
-  if (mode !== "away" || ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  void leaveAway();
-}, true);
-
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-state]")) {
   button.addEventListener("click", () => {
     const nextMode = button.dataset.state as Mode | undefined;
@@ -297,8 +398,7 @@ window.addEventListener("resize", () => void reconcilePosition());
 
 async function start(): Promise<void> {
   renderMode("focus");
-  const savedMessage = localStorage.getItem(AWAY_MESSAGE_STORAGE_KEY);
-  awayMessage.textContent = savedMessage ? Array.from(savedMessage).slice(0, 20).join("") : DEFAULT_AWAY_MESSAGE;
+  applyAwayProfile(normalizeAwayProfile(localStorage.getItem(AWAY_PROFILE_STORAGE_KEY)));
   const monitors = await availableMonitors();
   const storedPosition = readStoredPosition();
   const validStoredPosition = storedPosition && monitors.some((monitor) =>
