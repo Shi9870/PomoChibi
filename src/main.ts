@@ -26,6 +26,9 @@ const LEGACY_ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v1";
 const IDLE_THRESHOLD_STORAGE_KEY = "pomo-chibi.idle-threshold-minutes.v1";
 const IDLE_CHECK_INTERVAL_MS = 1000;
 const STATE_CONTROLS_HIDE_DELAY_MS = 5000;
+const AWAY_STORY_COLUMNS = 8;
+const AWAY_STORY_ROWS = 3;
+const AWAY_STORY_FRAME_SIZE = 1024;
 const AWAY_STORY_SEQUENCE: AwayStoryStep[] = [
   { frame: 0, anchor: "left", durationMs: 260, scale: 1 },
   { frame: 1, anchor: "left", durationMs: 300, scale: 1 },
@@ -78,7 +81,15 @@ const awayMessage = document.querySelector<HTMLElement>("#away-message")!;
 const awayHint = document.querySelector<HTMLElement>(".away-hint")!;
 const awayArt = document.querySelector<SVGElement>(".away-art")!;
 const awayStorySprite = document.querySelector<HTMLElement>("#away-story-sprite")!;
+const awayStoryCanvas = document.querySelector<HTMLCanvasElement>("#away-story-frame")!;
+const awayStoryContext = awayStoryCanvas.getContext("2d", { alpha: true })!;
 const awayStoryMessage = document.querySelector<HTMLElement>("#away-story-message")!;
+const awayStoryImage = new Image();
+const awayStoryImageReady = new Promise<void>((resolve) => {
+  awayStoryImage.addEventListener("load", () => resolve(), { once: true });
+  awayStoryImage.addEventListener("error", () => resolve(), { once: true });
+});
+awayStoryImage.src = "/assets/chibi-away-story-4x.png";
 const awaySettings = document.querySelector<HTMLDialogElement>("#away-settings")!;
 const awaySettingsForm = document.querySelector<HTMLFormElement>("#away-settings-form")!;
 const awayProfileSelect = document.querySelector<HTMLSelectElement>("#away-profile-select")!;
@@ -159,6 +170,10 @@ function renderMode(nextMode: Mode): void {
     button.setAttribute("aria-pressed", String(button.dataset.state === nextMode));
     button.disabled = cycleActive;
   });
+}
+
+function currentMode(): Mode {
+  return mode;
 }
 
 function pauseStateControlsHide(): void {
@@ -626,6 +641,8 @@ async function pollIdleActivity(): Promise<void> {
 
 async function beginAwayTransition(initialIdleMs: number | null = null): Promise<void> {
   if (mode === "away" || awayTransitionActive || awayTransitionPreparing) return;
+  await awayStoryImageReady;
+  if (currentMode() === "away" || awayTransitionActive || awayTransitionPreparing) return;
   const primary = await primaryMonitor();
   if (!primary) return;
 
@@ -671,9 +688,25 @@ async function beginAwayTransition(initialIdleMs: number | null = null): Promise
 }
 
 function showAwayStoryStep(step: AwayStoryStep): void {
-  const column = step.frame % 8;
-  const row = Math.floor(step.frame / 8);
-  awayStorySprite.style.backgroundPosition = `${(column / 7) * 100}% ${(row / 2) * 100}%`;
+  const column = step.frame % AWAY_STORY_COLUMNS;
+  const row = Math.floor(step.frame / AWAY_STORY_COLUMNS);
+  awayStoryContext.clearRect(0, 0, AWAY_STORY_FRAME_SIZE, AWAY_STORY_FRAME_SIZE);
+  if (awayStoryImage.naturalWidth > 0) {
+    const frameWidth = awayStoryImage.naturalWidth / AWAY_STORY_COLUMNS;
+    const frameHeight = awayStoryImage.naturalHeight / AWAY_STORY_ROWS;
+    awayStoryContext.imageSmoothingEnabled = false;
+    awayStoryContext.drawImage(
+      awayStoryImage,
+      column * frameWidth,
+      row * frameHeight,
+      frameWidth,
+      frameHeight,
+      0,
+      0,
+      AWAY_STORY_FRAME_SIZE,
+      AWAY_STORY_FRAME_SIZE,
+    );
+  }
   awayStorySprite.style.opacity = String(step.visible === false ? 0 : 1);
   const scale = step.scale ?? 1;
   if (step.anchor === "left") {
