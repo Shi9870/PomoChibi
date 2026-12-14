@@ -15,7 +15,7 @@ type AwayProfileId = "default" | "bathing" | "eating" | "cooking";
 type ReminderId = "water" | "movement";
 type ReminderConfig = { enabled: boolean; intervalMinutes: number };
 type AwayStoryAnchor = "left" | "right" | "bottom";
-type AwayStoryStep = { frame: number; anchor: AwayStoryAnchor; durationMs: number; scale?: number; showSign?: boolean };
+type AwayStoryStep = { frame: number; anchor: AwayStoryAnchor; durationMs: number; scale?: number; showSign?: boolean; visible?: boolean; revealAway?: boolean };
 
 const DESKTOP_SIZE = new LogicalSize(320, 280);
 const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
@@ -26,18 +26,31 @@ const LEGACY_ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v1";
 const IDLE_THRESHOLD_STORAGE_KEY = "pomo-chibi.idle-threshold-minutes.v1";
 const IDLE_CHECK_INTERVAL_MS = 1000;
 const AWAY_STORY_SEQUENCE: AwayStoryStep[] = [
-  { frame: 0, anchor: "left", durationMs: 700, scale: 0.9 },
-  { frame: 1, anchor: "left", durationMs: 500, scale: 1 },
-  { frame: 2, anchor: "left", durationMs: 450, scale: 1.03 },
-  { frame: 3, anchor: "left", durationMs: 250 },
-  { frame: 4, anchor: "right", durationMs: 700, scale: 0.9 },
-  { frame: 5, anchor: "right", durationMs: 500, scale: 1 },
-  { frame: 6, anchor: "right", durationMs: 250 },
-  { frame: 7, anchor: "bottom", durationMs: 700, scale: 0.9 },
-  { frame: 8, anchor: "bottom", durationMs: 500, scale: 1 },
-  { frame: 9, anchor: "bottom", durationMs: 550, scale: 1, showSign: true },
-  { frame: 10, anchor: "bottom", durationMs: 1100, scale: 1, showSign: true },
-  { frame: 11, anchor: "bottom", durationMs: 650, scale: 0.12, showSign: true },
+  { frame: 0, anchor: "left", durationMs: 260, scale: 1 },
+  { frame: 1, anchor: "left", durationMs: 300, scale: 1 },
+  { frame: 2, anchor: "left", durationMs: 300, scale: 1 },
+  { frame: 3, anchor: "left", durationMs: 250, scale: 1 },
+  { frame: 4, anchor: "left", durationMs: 180, scale: 1 },
+  { frame: 5, anchor: "left", durationMs: 180, scale: 1 },
+  { frame: 6, anchor: "left", durationMs: 320, scale: 1 },
+  { frame: 6, anchor: "left", durationMs: 160, visible: false },
+  { frame: 9, anchor: "right", durationMs: 260, scale: 1 },
+  { frame: 10, anchor: "right", durationMs: 300, scale: 1 },
+  { frame: 11, anchor: "right", durationMs: 300, scale: 1 },
+  { frame: 12, anchor: "right", durationMs: 250, scale: 1 },
+  { frame: 13, anchor: "right", durationMs: 180, scale: 1 },
+  { frame: 13, anchor: "right", durationMs: 180, scale: 1 },
+  { frame: 14, anchor: "right", durationMs: 320, scale: 1 },
+  { frame: 15, anchor: "right", durationMs: 240, scale: 1 },
+  { frame: 15, anchor: "right", durationMs: 160, visible: false },
+  { frame: 16, anchor: "bottom", durationMs: 260, scale: 1 },
+  { frame: 17, anchor: "bottom", durationMs: 300, scale: 1 },
+  { frame: 18, anchor: "bottom", durationMs: 360, scale: 1 },
+  { frame: 19, anchor: "bottom", durationMs: 380, scale: 1 },
+  { frame: 20, anchor: "bottom", durationMs: 420, scale: 1, showSign: true },
+  { frame: 21, anchor: "bottom", durationMs: 950, scale: 1, showSign: true },
+  { frame: 22, anchor: "bottom", durationMs: 420, scale: 0.88, showSign: true },
+  { frame: 23, anchor: "bottom", durationMs: 850, scale: 0.62, showSign: true, revealAway: true },
 ];
 const CYCLE_SETTINGS_STORAGE_KEY = "pomo-chibi.cycle-settings.v1";
 const REMINDER_SETTINGS_STORAGE_KEY = "pomo-chibi.reminder-settings.v1";
@@ -65,6 +78,7 @@ const awayMessage = document.querySelector<HTMLElement>("#away-message")!;
 const awayHint = document.querySelector<HTMLElement>(".away-hint")!;
 const awayArt = document.querySelector<SVGElement>(".away-art")!;
 const awayStorySprite = document.querySelector<HTMLElement>("#away-story-sprite")!;
+const awayStoryMessage = document.querySelector<HTMLElement>("#away-story-message")!;
 const awaySettings = document.querySelector<HTMLDialogElement>("#away-settings")!;
 const awaySettingsForm = document.querySelector<HTMLFormElement>("#away-settings-form")!;
 const awayProfileSelect = document.querySelector<HTMLSelectElement>("#away-profile-select")!;
@@ -614,9 +628,10 @@ async function beginAwayTransition(initialIdleMs: number | null = null): Promise
 }
 
 function showAwayStoryStep(step: AwayStoryStep): void {
-  const column = step.frame % 6;
-  const row = Math.floor(step.frame / 6);
-  awayStorySprite.style.backgroundPosition = `${column * 20}% ${row * 100}%`;
+  const column = step.frame % 8;
+  const row = Math.floor(step.frame / 8);
+  awayStorySprite.style.backgroundPosition = `${(column / 7) * 100}% ${(row / 2) * 100}%`;
+  awayStorySprite.style.opacity = String(step.visible === false || step.revealAway ? 0 : 1);
   const scale = step.scale ?? 1;
   if (step.anchor === "left") {
     awayStorySprite.style.left = "0";
@@ -641,6 +656,8 @@ function showAwayStoryStep(step: AwayStoryStep): void {
     awayStorySprite.style.transformOrigin = "bottom center";
   }
   scene.dataset.awayStorySign = String(step.showSign ?? false);
+  scene.dataset.awayStoryReveal = String(step.revealAway ?? false);
+  if (step.showSign) awayStoryMessage.textContent = awayMessage.textContent;
 }
 
 function playAwayStoryboard(): void {
@@ -681,6 +698,7 @@ async function finishAwayTransition(): Promise<void> {
   awayTransitionPreparing = false;
   scene.dataset.transitioning = "false";
   scene.dataset.awayStorySign = "false";
+  scene.dataset.awayStoryReveal = "false";
 }
 
 async function cancelAwayTransition(): Promise<void> {
@@ -692,6 +710,7 @@ async function cancelAwayTransition(): Promise<void> {
   transitionLastIdleMs = null;
   scene.dataset.transitioning = "false";
   scene.dataset.awayStorySign = "false";
+  scene.dataset.awayStoryReveal = "false";
   const originalPosition = transitionOriginalPosition;
   transitionOriginalPosition = null;
   await placeDesktopWindow(originalPosition);
