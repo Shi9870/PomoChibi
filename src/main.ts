@@ -11,7 +11,8 @@ import {
 type Mode = "focus" | "rest" | "away";
 type DesktopMode = Exclude<Mode, "away">;
 
-const DESKTOP_SIZE = new LogicalSize(420, 360);
+const DESKTOP_SIZE = new LogicalSize(320, 280);
+const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
 const scene = document.querySelector<HTMLElement>("#scene")!;
 const stateLabel = document.querySelector<HTMLElement>("#status-label")!;
 const speech = document.querySelector<HTMLElement>("#speech")!;
@@ -23,6 +24,7 @@ let returnMode: DesktopMode = "focus";
 let savedPosition: PhysicalPosition | null = null;
 let wakeAfter = Number.POSITIVE_INFINITY;
 let monitorSignature = "";
+let positionSaveTimer = 0;
 
 const copy: Record<Mode, { label: string; speech: string }> = {
   focus: { label: "專注中", speech: "一起安靜專注吧。" },
@@ -53,6 +55,16 @@ function containsRect(monitor: Monitor, position: PhysicalPosition, size: Physic
   );
 }
 
+function centeredDesktopPosition(monitor: Monitor): PhysicalPosition {
+  const scale = monitor.scaleFactor;
+  const width = DESKTOP_SIZE.width * scale;
+  const height = DESKTOP_SIZE.height * scale;
+  return new PhysicalPosition(
+    monitor.position.x + Math.round((monitor.size.width - width) / 2),
+    monitor.position.y + Math.round((monitor.size.height - height) / 2),
+  );
+}
+
 function desktopPosition(monitor: Monitor): PhysicalPosition {
   const scale = monitor.scaleFactor;
   const width = DESKTOP_SIZE.width * scale;
@@ -62,6 +74,27 @@ function desktopPosition(monitor: Monitor): PhysicalPosition {
     monitor.workArea.position.x + Math.max(0, monitor.workArea.size.width - width - margin),
     monitor.workArea.position.y + Math.max(0, monitor.workArea.size.height - height - margin),
   );
+}
+
+function readStoredPosition(): PhysicalPosition | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(POSITION_STORAGE_KEY) ?? "null");
+    if (typeof value !== "object" || value === null || !("x" in value) || !("y" in value)) return null;
+    const { x, y } = value as { x: unknown; y: unknown };
+    return typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y)
+      ? new PhysicalPosition(x, y)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function schedulePositionSave(position: PhysicalPosition): void {
+  if (mode === "away") return;
+  window.clearTimeout(positionSaveTimer);
+  positionSaveTimer = window.setTimeout(() => {
+    if (mode !== "away") localStorage.setItem(POSITION_STORAGE_KEY, JSON.stringify({ x: position.x, y: position.y }));
+  }, 300);
 }
 
 async function placeDesktopWindow(position?: PhysicalPosition | null): Promise<void> {
@@ -94,13 +127,18 @@ async function enterAway(): Promise<void> {
 async function leaveAway(nextMode: DesktopMode = returnMode): Promise<void> {
   renderMode(nextMode);
   const monitors = await availableMonitors();
-  const size = new PhysicalSize(
-    DESKTOP_SIZE.width * ((await primaryMonitor())?.scaleFactor ?? 1),
-    DESKTOP_SIZE.height * ((await primaryMonitor())?.scaleFactor ?? 1),
-  );
-  const safePosition = savedPosition && monitors.some((monitor) => containsRect(monitor, savedPosition!, size))
+  const primary = await primaryMonitor();
+  const safePosition = savedPosition && monitors.some((monitor) =>
+    containsRect(
+      monitor,
+      savedPosition!,
+      new PhysicalSize(DESKTOP_SIZE.width * monitor.scaleFactor, DESKTOP_SIZE.height * monitor.scaleFactor),
+    ),
+  )
     ? savedPosition
-    : null;
+    : primary
+      ? centeredDesktopPosition(primary)
+      : null;
   await placeDesktopWindow(safePosition);
   wakeAfter = Number.POSITIVE_INFINITY;
 }
@@ -181,11 +219,20 @@ async function reconcilePosition(): Promise<void> {
   const position = await appWindow.outerPosition();
   const size = await appWindow.outerSize();
   if (!monitors.some((monitor) => containsRect(monitor, position, size))) {
-    await appWindow.setPosition(desktopPosition(primary));
+    await appWindow.setPosition(centeredDesktopPosition(primary));
   }
 }
 
 window.addEventListener("contextmenu", openContextMenu);
+
+const petArt = document.querySelector<SVGElement>(".pet-art")!;
+petArt.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || mode === "away") return;
+  event.preventDefault();
+  void appWindow.startDragging();
+});
+
+void appWindow.onMoved(({ payload }) => schedulePositionSave(payload));
 window.addEventListener("click", (event) => {
   if (!contextMenu.hidden && !contextMenu.contains(event.target as Node)) closeContextMenu();
 });
@@ -210,7 +257,24 @@ window.addEventListener("resize", () => void reconcilePosition());
 
 async function start(): Promise<void> {
   renderMode("focus");
-  await placeDesktopWindow();
+  const monitors = await availableMonitors();
+  const storedPosition = readStoredPosition();
+  const validStoredPosition = storedPosition && monitors.some((monitor) =>
+    containsRect(
+      monitor,
+      storedPosition,
+      new PhysicalSize(DESKTOP_SIZE.width * monitor.scaleFactor, DESKTOP_SIZE.height * monitor.scaleFactor),
+    ),
+  );
+  const primary = await primaryMonitor();
+  const initialPosition = storedPosition
+    ? validStoredPosition && storedPosition
+      ? storedPosition
+      : primary
+        ? centeredDesktopPosition(primary)
+        : null
+    : null;
+  await placeDesktopWindow(initialPosition);
   await reconcilePosition();
   await appWindow.show();
   window.setInterval(() => void reconcilePosition(), 2000);
