@@ -17,14 +17,17 @@ const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
 const AWAY_MESSAGE_STORAGE_KEY = "pomo-chibi.away-message.v1";
 const AWAY_PROFILE_STORAGE_KEY = "pomo-chibi.away-profile.v1";
 const ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v1";
+const CYCLE_SETTINGS_STORAGE_KEY = "pomo-chibi.cycle-settings.v1";
 const DEFAULT_AWAY_MESSAGE = "主人暫離中";
+const DEFAULT_CYCLE_SETTINGS = { focusMinutes: 50, restMinutes: 10 };
 const BUILT_IN_AWAY_PROFILES: Record<Exclude<AwayProfileId, "default">, string> = {
   bathing: "洗澡中，非禮勿視",
   eating: "吃飯中，稍後回來",
   cooking: "煮飯中，請稍候",
 };
 const scene = document.querySelector<HTMLElement>("#scene")!;
-const stateLabel = document.querySelector<HTMLElement>("#status-label")!;
+const stateName = document.querySelector<HTMLElement>("#state-name")!;
+const cycleTimer = document.querySelector<HTMLElement>("#cycle-timer")!;
 const speech = document.querySelector<HTMLElement>("#speech")!;
 const contextMenu = document.querySelector<HTMLElement>("#context-menu")!;
 const awayMessage = document.querySelector<HTMLElement>("#away-message")!;
@@ -40,6 +43,11 @@ const awayProfileNote = document.querySelector<HTMLElement>("#away-profile-note"
 const privacySettings = document.querySelector<HTMLDialogElement>("#privacy-settings")!;
 const privacySettingsForm = document.querySelector<HTMLFormElement>("#privacy-settings-form")!;
 const activityWakeConsent = document.querySelector<HTMLInputElement>("#activity-wake-consent")!;
+const cycleSettings = document.querySelector<HTMLDialogElement>("#cycle-settings")!;
+const cycleSettingsForm = document.querySelector<HTMLFormElement>("#cycle-settings-form")!;
+const focusDurationInput = document.querySelector<HTMLInputElement>("#focus-duration")!;
+const restDurationInput = document.querySelector<HTMLInputElement>("#rest-duration")!;
+const cycleToggle = document.querySelector<HTMLButtonElement>("#cycle-toggle")!;
 const appWindow = getCurrentWindow();
 
 let mode: Mode = "focus";
@@ -49,6 +57,11 @@ let wakeAfter = Number.POSITIVE_INFINITY;
 let monitorSignature = "";
 let positionSaveTimer = 0;
 let awayWakeListenersActive = false;
+let cycleSettingsValue = { ...DEFAULT_CYCLE_SETTINGS };
+let cycleActive = false;
+let cycleEndsAt = 0;
+let pausedCycleRemainingMs = 0;
+let cycleInterval = 0;
 
 const copy: Record<Mode, { label: string; speech: string }> = {
   focus: { label: "專注中", speech: "一起安靜專注吧。" },
@@ -59,11 +72,103 @@ const copy: Record<Mode, { label: string; speech: string }> = {
 function renderMode(nextMode: Mode): void {
   mode = nextMode;
   scene.dataset.mode = nextMode;
-  stateLabel.textContent = copy[nextMode].label;
+  stateName.textContent = copy[nextMode].label;
   speech.textContent = nextMode === "away" ? "" : copy[nextMode].speech;
   document.querySelectorAll<HTMLButtonElement>("[data-state]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.state === nextMode));
+    button.disabled = cycleActive;
   });
+}
+
+function updateCycleTimer(): void {
+  if (!cycleActive || mode === "away" || cycleEndsAt === 0) {
+    cycleTimer.hidden = true;
+    cycleTimer.textContent = "";
+    return;
+  }
+  const totalSeconds = Math.max(0, Math.ceil((cycleEndsAt - Date.now()) / 1000));
+  const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, "0");
+  const seconds = (totalSeconds % 60).toString().padStart(2, "0");
+  cycleTimer.textContent = `${minutes}:${seconds}`;
+  cycleTimer.hidden = false;
+}
+
+function cycleTick(): void {
+  if (!cycleActive || mode === "away" || cycleEndsAt === 0) return;
+  const now = Date.now();
+  if (now >= cycleEndsAt) {
+    const nextMode: DesktopMode = mode === "focus" ? "rest" : "focus";
+    renderMode(nextMode);
+    cycleEndsAt = now + cycleSettingsValue[`${nextMode}Minutes`] * 60_000;
+  }
+  updateCycleTimer();
+}
+
+function loadCycleSettings(): void {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(CYCLE_SETTINGS_STORAGE_KEY) ?? "null");
+    if (typeof saved === "object" && saved !== null && "focusMinutes" in saved && "restMinutes" in saved) {
+      const { focusMinutes, restMinutes } = saved as { focusMinutes: unknown; restMinutes: unknown };
+      if (typeof focusMinutes === "number" && Number.isInteger(focusMinutes) && focusMinutes >= 1 && focusMinutes <= 180) {
+        cycleSettingsValue.focusMinutes = focusMinutes;
+      }
+      if (typeof restMinutes === "number" && Number.isInteger(restMinutes) && restMinutes >= 1 && restMinutes <= 180) {
+        cycleSettingsValue.restMinutes = restMinutes;
+      }
+    }
+  } catch {
+    cycleSettingsValue = { ...DEFAULT_CYCLE_SETTINGS };
+  }
+  focusDurationInput.value = String(cycleSettingsValue.focusMinutes);
+  restDurationInput.value = String(cycleSettingsValue.restMinutes);
+}
+
+function saveCycleSettings(): boolean {
+  if (!cycleSettingsForm.reportValidity()) return false;
+  cycleSettingsValue = {
+    focusMinutes: Number(focusDurationInput.value),
+    restMinutes: Number(restDurationInput.value),
+  };
+  localStorage.setItem(CYCLE_SETTINGS_STORAGE_KEY, JSON.stringify(cycleSettingsValue));
+  return true;
+}
+
+function stopCycle(): void {
+  cycleActive = false;
+  cycleEndsAt = 0;
+  pausedCycleRemainingMs = 0;
+  window.clearInterval(cycleInterval);
+  cycleInterval = 0;
+  renderMode(mode);
+  updateCycleTimer();
+}
+
+function startCycle(): void {
+  if (mode === "away") return;
+  cycleActive = true;
+  pausedCycleRemainingMs = 0;
+  cycleEndsAt = Date.now() + cycleSettingsValue[`${mode}Minutes`] * 60_000;
+  renderMode(mode);
+  cycleToggle.textContent = "停止循環";
+  window.clearInterval(cycleInterval);
+  cycleInterval = window.setInterval(cycleTick, 1000);
+  updateCycleTimer();
+}
+
+function openCycleSettings(): void {
+  closeContextMenu();
+  focusDurationInput.value = String(cycleSettingsValue.focusMinutes);
+  restDurationInput.value = String(cycleSettingsValue.restMinutes);
+  cycleToggle.textContent = cycleActive ? "停止循環" : "開始循環";
+  void appWindow.setFocusable(true).then(() => {
+    cycleSettings.showModal();
+    focusDurationInput.focus();
+  });
+}
+
+function closeCycleSettings(): void {
+  if (cycleSettings.open) cycleSettings.close();
+  void appWindow.setFocusable(false);
 }
 
 function updateAwayMessageCount(): void {
@@ -230,6 +335,11 @@ async function enterAway(): Promise<void> {
   const primary = await primaryMonitor();
   if (!primary) return;
 
+  if (cycleActive && cycleEndsAt > 0) {
+    pausedCycleRemainingMs = Math.max(0, cycleEndsAt - Date.now());
+    cycleEndsAt = 0;
+    updateCycleTimer();
+  }
   returnMode = mode === "away" ? returnMode : mode;
   savedPosition = await appWindow.outerPosition();
   renderMode("away");
@@ -264,10 +374,16 @@ async function leaveAway(nextMode: DesktopMode = returnMode): Promise<void> {
       ? centeredDesktopPosition(primary)
       : null;
   await placeDesktopWindow(safePosition);
+  if (cycleActive) {
+    cycleEndsAt = Date.now() + pausedCycleRemainingMs;
+    pausedCycleRemainingMs = 0;
+    updateCycleTimer();
+  }
   wakeAfter = Number.POSITIVE_INFINITY;
 }
 
 async function setMode(nextMode: Mode): Promise<void> {
+  if (cycleActive && nextMode !== "away") return;
   closeContextMenu();
   if (nextMode === "away") {
     if (mode !== "away") await enterAway();
@@ -285,11 +401,12 @@ function closeContextMenu(): void {
   contextMenu.replaceChildren();
 }
 
-function addMenuButton(label: string, action: () => void): void {
+function addMenuButton(label: string, action: () => void, disabled = false): void {
   const button = document.createElement("button");
   button.type = "button";
   button.role = "menuitem";
   button.textContent = label;
+  button.disabled = disabled;
   button.addEventListener("click", () => void action());
   contextMenu.append(button);
 }
@@ -302,10 +419,11 @@ function openContextMenu(event: MouseEvent): void {
     return;
   }
   closeContextMenu();
-  addMenuButton("切換到專注", () => void setMode("focus"));
-  addMenuButton("切換到休息", () => void setMode("rest"));
+  addMenuButton("切換到專注", () => void setMode("focus"), cycleActive);
+  addMenuButton("切換到休息", () => void setMode("rest"), cycleActive);
   addMenuButton("切換到暫離", () => void setMode("away"));
   addMenuButton("暫離情境", openAwaySettings);
+  addMenuButton("專注／休息循環", openCycleSettings);
   addMenuButton("隱私設定", openPrivacySettings);
   addMenuButton("隱藏小精靈", () => void hideCompanion());
   addMenuButton("結束程式", () => void appWindow.close());
@@ -376,6 +494,19 @@ privacySettingsForm.addEventListener("submit", (event) => {
 document.querySelector<HTMLButtonElement>("#privacy-settings-cancel")!.addEventListener("click", closePrivacySettings);
 privacySettings.addEventListener("close", () => void appWindow.setFocusable(false));
 
+cycleSettingsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (saveCycleSettings()) closeCycleSettings();
+});
+cycleToggle.addEventListener("click", () => {
+  if (!saveCycleSettings()) return;
+  if (cycleActive) stopCycle();
+  else startCycle();
+  closeCycleSettings();
+});
+document.querySelector<HTMLButtonElement>("#cycle-settings-cancel")!.addEventListener("click", closeCycleSettings);
+cycleSettings.addEventListener("close", () => void appWindow.setFocusable(false));
+
 const petArt = document.querySelector<SVGElement>(".pet-art")!;
 petArt.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || mode === "away") return;
@@ -398,6 +529,7 @@ window.addEventListener("resize", () => void reconcilePosition());
 
 async function start(): Promise<void> {
   renderMode("focus");
+  loadCycleSettings();
   applyAwayProfile(normalizeAwayProfile(localStorage.getItem(AWAY_PROFILE_STORAGE_KEY)));
   const monitors = await availableMonitors();
   const storedPosition = readStoredPosition();

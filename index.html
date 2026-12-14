@@ -11,7 +11,7 @@
   <body>
     <main id="scene" class="scene" data-mode="focus">
       <section class="desktop-stage" aria-label="桌面小精靈">
-        <p id="status-label" class="status-label" aria-live="polite">專注中</p>
+        <p id="status-label" class="status-label"><span id="state-name" aria-live="polite">專注中</span> <span id="cycle-timer" class="cycle-timer" aria-live="off" hidden></span></p>
         <svg class="pet-art" viewBox="0 0 160 160" role="img" aria-label="在書桌前專注的小精靈" shape-rendering="crispEdges">
           <g class="pet-focus">
             <rect x="49" y="23" width="60" height="42" fill="#44304c" />
@@ -168,6 +168,22 @@
           <div class="dialog-actions">
             <button type="button" id="privacy-settings-cancel">取消</button>
             <button type="submit" class="primary-action">儲存</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="cycle-settings" class="settings-dialog" aria-labelledby="cycle-settings-title">
+        <form id="cycle-settings-form">
+          <h2 id="cycle-settings-title">專注／休息循環</h2>
+          <p class="privacy-explanation">開始後會在專注和休息之間自動切換；循環中不能手動切換狀態。進入暫離時會暫停，回來後接續剩餘時間。程式重新開啟後不會自動開始。</p>
+          <label for="focus-duration">專注時間（分鐘）</label>
+          <input id="focus-duration" type="number" min="1" max="180" step="1" required />
+          <label for="rest-duration">休息時間（分鐘）</label>
+          <input id="rest-duration" type="number" min="1" max="180" step="1" required />
+          <div class="dialog-actions cycle-actions">
+            <button type="button" id="cycle-toggle">開始循環</button>
+            <button type="button" id="cycle-settings-cancel">關閉</button>
+            <button type="submit" class="primary-action">儲存時間</button>
           </div>
         </form>
       </dialog>
