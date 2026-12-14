@@ -72,11 +72,12 @@ button { font: inherit; color: inherit; }
 .scene[data-mode="away"] .pet-away { display: none; }
 .scene[data-transitioning="true"] .desktop-stage, .scene[data-transitioning="true"] .state-controls { display: none; }
 .scene[data-transitioning="true"] .away-stage { display: flex; padding: 0; }
-.scene[data-transitioning="true"] .away-sign, .scene[data-transitioning="true"] .away-hint, .scene[data-transitioning="true"] .away-art, .scene[data-transitioning="true"] .away-prop { opacity: 0; transition: opacity .85s ease; }
-.scene[data-away-story-reveal="true"] .away-sign, .scene[data-away-story-reveal="true"] .away-hint, .scene[data-away-story-reveal="true"] .away-art, .scene[data-away-story-reveal="true"] .away-prop { opacity: 1; }
-.away-story-sprite { display: none; position: absolute; z-index: 2; width: 100vh; height: 100vh; max-width: 100vw; background-image: url("/assets/chibi-away-story.png"); background-repeat: no-repeat; background-size: 800% 300%; image-rendering: pixelated; transition: opacity .85s ease; }
-.scene[data-transitioning="true"] .away-story-sprite { display: block; }
-.scene[data-away-story-reveal="true"] .away-story-sprite { opacity: 0; }
+.scene[data-transitioning="true"] .away-sign, .scene[data-transitioning="true"] .away-hint, .scene[data-transitioning="true"] .away-art, .scene[data-transitioning="true"] .away-prop { opacity: 0; }
+.away-sign, .away-hint, .away-art, .away-prop { transition: opacity .35s ease; }
+.away-story-sprite { display: none; position: absolute; z-index: 2; width: 100vh; height: 100vh; max-width: 100vw; background-image: url("/assets/chibi-away-story-4x.png"); background-repeat: no-repeat; background-size: 800% 300%; image-rendering: crisp-edges; image-rendering: pixelated; }
+.scene[data-transitioning="true"] .away-story-sprite, .scene[data-mode="away"][data-away-story-static="true"] .away-story-sprite { display: block; }
+.scene[data-mode="away"][data-away-story-static="true"] .away-sign { visibility: hidden; }
+.scene[data-mode="away"][data-away-story-static="true"] .away-art > g:first-child { visibility: hidden; }
 .away-story-message { display: none; position: absolute; top: 78%; left: 50%; width: 56%; transform: translate(-50%, -50%); color: #44304c; font-size: clamp(14px, 2.2vh, 26px); font-weight: 900; text-align: center; white-space: nowrap; }
 .scene[data-away-story-sign="true"] .away-story-message { display: block; }
 

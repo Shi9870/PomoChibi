@@ -15,7 +15,7 @@ type AwayProfileId = "default" | "bathing" | "eating" | "cooking";
 type ReminderId = "water" | "movement";
 type ReminderConfig = { enabled: boolean; intervalMinutes: number };
 type AwayStoryAnchor = "left" | "right" | "bottom";
-type AwayStoryStep = { frame: number; anchor: AwayStoryAnchor; durationMs: number; scale?: number; showSign?: boolean; visible?: boolean; revealAway?: boolean };
+type AwayStoryStep = { frame: number; anchor: AwayStoryAnchor; durationMs: number; scale?: number; showSign?: boolean; visible?: boolean };
 
 const DESKTOP_SIZE = new LogicalSize(320, 280);
 const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
@@ -48,9 +48,7 @@ const AWAY_STORY_SEQUENCE: AwayStoryStep[] = [
   { frame: 18, anchor: "bottom", durationMs: 360, scale: 1 },
   { frame: 19, anchor: "bottom", durationMs: 380, scale: 1 },
   { frame: 20, anchor: "bottom", durationMs: 420, scale: 1, showSign: true },
-  { frame: 21, anchor: "bottom", durationMs: 950, scale: 1, showSign: true },
-  { frame: 22, anchor: "bottom", durationMs: 420, scale: 0.88, showSign: true },
-  { frame: 23, anchor: "bottom", durationMs: 850, scale: 0.62, showSign: true, revealAway: true },
+  { frame: 21, anchor: "bottom", durationMs: 2220, scale: 1, showSign: true },
 ];
 const CYCLE_SETTINGS_STORAGE_KEY = "pomo-chibi.cycle-settings.v1";
 const REMINDER_SETTINGS_STORAGE_KEY = "pomo-chibi.reminder-settings.v1";
@@ -589,6 +587,8 @@ async function beginAwayTransition(initialIdleMs: number | null = null): Promise
   if (!primary) return;
 
   closeContextMenu();
+  scene.dataset.awayStoryStatic = "false";
+  scene.dataset.awayStorySign = "false";
   pauseVisibleReminder();
   returnMode = mode;
   transitionOriginalPosition = await appWindow.outerPosition();
@@ -631,7 +631,7 @@ function showAwayStoryStep(step: AwayStoryStep): void {
   const column = step.frame % 8;
   const row = Math.floor(step.frame / 8);
   awayStorySprite.style.backgroundPosition = `${(column / 7) * 100}% ${(row / 2) * 100}%`;
-  awayStorySprite.style.opacity = String(step.visible === false || step.revealAway ? 0 : 1);
+  awayStorySprite.style.opacity = String(step.visible === false ? 0 : 1);
   const scale = step.scale ?? 1;
   if (step.anchor === "left") {
     awayStorySprite.style.left = "0";
@@ -656,7 +656,6 @@ function showAwayStoryStep(step: AwayStoryStep): void {
     awayStorySprite.style.transformOrigin = "bottom center";
   }
   scene.dataset.awayStorySign = String(step.showSign ?? false);
-  scene.dataset.awayStoryReveal = String(step.revealAway ?? false);
   if (step.showSign) awayStoryMessage.textContent = awayMessage.textContent;
 }
 
@@ -696,9 +695,9 @@ async function finishAwayTransition(): Promise<void> {
     return;
   }
   awayTransitionPreparing = false;
+  scene.dataset.awayStoryStatic = "true";
   scene.dataset.transitioning = "false";
-  scene.dataset.awayStorySign = "false";
-  scene.dataset.awayStoryReveal = "false";
+  scene.dataset.awayStorySign = "true";
 }
 
 async function cancelAwayTransition(): Promise<void> {
@@ -710,7 +709,7 @@ async function cancelAwayTransition(): Promise<void> {
   transitionLastIdleMs = null;
   scene.dataset.transitioning = "false";
   scene.dataset.awayStorySign = "false";
-  scene.dataset.awayStoryReveal = "false";
+  scene.dataset.awayStoryStatic = "false";
   const originalPosition = transitionOriginalPosition;
   transitionOriginalPosition = null;
   await placeDesktopWindow(originalPosition);
@@ -891,6 +890,8 @@ async function enterAway(positionBeforeTransition: PhysicalPosition | null = nul
 
 async function leaveAway(nextMode: DesktopMode = returnMode): Promise<void> {
   setAwayWakeListeners(false);
+  scene.dataset.awayStoryStatic = "false";
+  scene.dataset.awayStorySign = "false";
   renderMode(nextMode);
   const monitors = await availableMonitors();
   const primary = await primaryMonitor();
