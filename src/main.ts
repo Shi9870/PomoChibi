@@ -19,7 +19,7 @@ const AWAY_PROFILE_STORAGE_KEY = "pomo-chibi.away-profile.v1";
 const ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v1";
 const CYCLE_SETTINGS_STORAGE_KEY = "pomo-chibi.cycle-settings.v1";
 const DEFAULT_AWAY_MESSAGE = "主人暫離中";
-const DEFAULT_CYCLE_SETTINGS = { focusMinutes: 50, restMinutes: 10, soundEnabled: true };
+const DEFAULT_CYCLE_SETTINGS = { focusMinutes: 50, restMinutes: 10, soundEnabled: true, soundVolumePercent: 70 };
 const BUILT_IN_AWAY_PROFILES: Record<Exclude<AwayProfileId, "default">, string> = {
   bathing: "洗澡中，非禮勿視",
   eating: "吃飯中，稍後回來",
@@ -49,6 +49,9 @@ const focusDurationInput = document.querySelector<HTMLInputElement>("#focus-dura
 const restDurationInput = document.querySelector<HTMLInputElement>("#rest-duration")!;
 const cycleToggle = document.querySelector<HTMLButtonElement>("#cycle-toggle")!;
 const cycleSoundEnabledInput = document.querySelector<HTMLInputElement>("#cycle-sound-enabled")!;
+const cycleSoundVolumeInput = document.querySelector<HTMLInputElement>("#cycle-sound-volume")!;
+const cycleSoundVolumeLabel = document.querySelector<HTMLOutputElement>("#cycle-sound-volume-label")!;
+const cycleSoundPreview = document.querySelector<HTMLButtonElement>("#cycle-sound-preview")!;
 const appWindow = getCurrentWindow();
 
 let mode: Mode = "focus";
@@ -111,10 +114,11 @@ function loadCycleSettings(): void {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(CYCLE_SETTINGS_STORAGE_KEY) ?? "null");
     if (typeof saved === "object" && saved !== null && "focusMinutes" in saved && "restMinutes" in saved) {
-      const { focusMinutes, restMinutes, soundEnabled } = saved as {
+      const { focusMinutes, restMinutes, soundEnabled, soundVolumePercent } = saved as {
         focusMinutes: unknown;
         restMinutes: unknown;
         soundEnabled: unknown;
+        soundVolumePercent: unknown;
       };
       if (typeof focusMinutes === "number" && Number.isInteger(focusMinutes) && focusMinutes >= 1 && focusMinutes <= 180) {
         cycleSettingsValue.focusMinutes = focusMinutes;
@@ -123,6 +127,9 @@ function loadCycleSettings(): void {
         cycleSettingsValue.restMinutes = restMinutes;
       }
       if (typeof soundEnabled === "boolean") cycleSettingsValue.soundEnabled = soundEnabled;
+      if (typeof soundVolumePercent === "number" && Number.isInteger(soundVolumePercent) && soundVolumePercent >= 0 && soundVolumePercent <= 100) {
+        cycleSettingsValue.soundVolumePercent = soundVolumePercent;
+      }
     }
   } catch {
     cycleSettingsValue = { ...DEFAULT_CYCLE_SETTINGS };
@@ -130,6 +137,8 @@ function loadCycleSettings(): void {
   focusDurationInput.value = String(cycleSettingsValue.focusMinutes);
   restDurationInput.value = String(cycleSettingsValue.restMinutes);
   cycleSoundEnabledInput.checked = cycleSettingsValue.soundEnabled;
+  cycleSoundVolumeInput.value = String(cycleSettingsValue.soundVolumePercent);
+  updateCycleSoundVolumeLabel();
 }
 
 function saveCycleSettings(): boolean {
@@ -138,6 +147,7 @@ function saveCycleSettings(): boolean {
     focusMinutes: Number(focusDurationInput.value),
     restMinutes: Number(restDurationInput.value),
     soundEnabled: cycleSoundEnabledInput.checked,
+    soundVolumePercent: Number(cycleSoundVolumeInput.value),
   };
   localStorage.setItem(CYCLE_SETTINGS_STORAGE_KEY, JSON.stringify(cycleSettingsValue));
   if (cycleSettingsValue.soundEnabled) prepareCycleAudio();
@@ -172,6 +182,8 @@ function openCycleSettings(): void {
   focusDurationInput.value = String(cycleSettingsValue.focusMinutes);
   restDurationInput.value = String(cycleSettingsValue.restMinutes);
   cycleSoundEnabledInput.checked = cycleSettingsValue.soundEnabled;
+  cycleSoundVolumeInput.value = String(cycleSettingsValue.soundVolumePercent);
+  updateCycleSoundVolumeLabel();
   cycleToggle.textContent = cycleActive ? "停止循環" : "開始循環";
   void appWindow.setFocusable(true).then(() => {
     cycleSettings.showModal();
@@ -179,8 +191,8 @@ function openCycleSettings(): void {
   });
 }
 
-function prepareCycleAudio(): void {
-  if (!cycleSettingsValue.soundEnabled) return;
+function prepareCycleAudio(force = false): void {
+  if (!force && !cycleSettingsValue.soundEnabled) return;
   try {
     cycleAudioContext ??= new AudioContext();
     if (cycleAudioContext.state === "suspended") void cycleAudioContext.resume();
@@ -189,9 +201,13 @@ function prepareCycleAudio(): void {
   }
 }
 
-function playCycleTransitionCue(nextMode: DesktopMode): void {
-  if (!cycleSettingsValue.soundEnabled) return;
-  prepareCycleAudio();
+function playCycleTransitionCue(
+  nextMode: DesktopMode,
+  volumePercent = cycleSettingsValue.soundVolumePercent,
+  force = false,
+): void {
+  if ((!cycleSettingsValue.soundEnabled && !force) || volumePercent <= 0) return;
+  prepareCycleAudio(force);
   const context = cycleAudioContext;
   if (!context) return;
 
@@ -205,7 +221,7 @@ function playCycleTransitionCue(nextMode: DesktopMode): void {
       oscillator.type = "sine";
       oscillator.frequency.setValueAtTime(frequency, start);
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.055, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.4 * (volumePercent / 100), start + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
       oscillator.connect(gain);
       gain.connect(context.destination);
@@ -221,6 +237,10 @@ function playCycleTransitionCue(nextMode: DesktopMode): void {
 function closeCycleSettings(): void {
   if (cycleSettings.open) cycleSettings.close();
   void appWindow.setFocusable(false);
+}
+
+function updateCycleSoundVolumeLabel(): void {
+  cycleSoundVolumeLabel.textContent = `${Number(cycleSoundVolumeInput.value)}%`;
 }
 
 function updateAwayMessageCount(): void {
@@ -555,6 +575,10 @@ cycleToggle.addEventListener("click", () => {
   if (cycleActive) stopCycle();
   else startCycle();
   closeCycleSettings();
+});
+cycleSoundVolumeInput.addEventListener("input", updateCycleSoundVolumeLabel);
+cycleSoundPreview.addEventListener("click", () => {
+  playCycleTransitionCue("rest", Number(cycleSoundVolumeInput.value), true);
 });
 document.querySelector<HTMLButtonElement>("#cycle-settings-cancel")!.addEventListener("click", closeCycleSettings);
 cycleSettings.addEventListener("close", () => void appWindow.setFocusable(false));

@@ -184,11 +184,14 @@
             <input id="cycle-sound-enabled" type="checkbox" checked />
             <span>播放狀態轉換提示音</span>
           </label>
-          <p class="privacy-explanation">專注結束與休息結束會播放不同的短提示音。提示音預設開啟；關閉後仍會顯示倒數並切換角色狀態。</p>
+          <label for="cycle-sound-volume">提示音音量 <output id="cycle-sound-volume-label" for="cycle-sound-volume">70%</output></label>
+          <input id="cycle-sound-volume" type="range" min="0" max="100" step="1" value="70" />
+          <div class="sound-preview-row"><button type="button" id="cycle-sound-preview">試聽提示音</button></div>
+          <p class="privacy-explanation">專注結束與休息結束會播放不同的短提示音。提示音預設開啟；關閉後仍會顯示倒數並切換角色狀態。可調整音量並試聽。</p>
           <div class="dialog-actions cycle-actions">
             <button type="button" id="cycle-toggle">開始循環</button>
-            <button type="button" id="cycle-settings-cancel">關閉</button>
-            <button type="submit" class="primary-action">儲存時間</button>
+            <button type="button" id="cycle-settings-cancel">取消</button>
+            <button type="submit" class="primary-action">儲存設定</button>
           </div>
         </form>
       </dialog>

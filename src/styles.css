@@ -38,6 +38,9 @@ button { font: inherit; color: inherit; }
 .settings-dialog label { display: block; margin-bottom: 7px; color: #52475a; }
 .settings-dialog input { width: 100%; padding: 9px 10px; border: 1px solid #c9bdce; border-radius: 8px; background: white; color: inherit; font: inherit; user-select: text; }
 .settings-dialog select { width: 100%; margin-bottom: 12px; padding: 9px 10px; border: 1px solid #c9bdce; border-radius: 8px; background: white; color: inherit; font: inherit; }
+.settings-dialog input[type="range"] { padding: 0; accent-color: #51405b; }
+.sound-preview-row { display: flex; justify-content: flex-end; margin: -4px 0 12px; }
+.sound-preview-row button { padding: 6px 10px; border: 1px solid #d5cbd8; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
 .settings-dialog input:disabled { background: #eee9ef; color: #655b6b; }
 .character-count { margin: 5px 0 14px; color: #6a606f; text-align: right; font-size: 12px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
