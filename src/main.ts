@@ -9,9 +9,12 @@ import {
   type Monitor,
 } from "@tauri-apps/api/window";
 
+import { drawScene, frameSize, loadScene, playScene, sceneNotes, type AwayScene, type SceneId } from "./awayScenes";
+import { createDesktopPlayer, loadDesktopFrames, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
+
 type Mode = "focus" | "rest" | "away";
 type DesktopMode = Exclude<Mode, "away">;
-type AwayProfileId = "default" | "bathing" | "eating" | "cooking";
+type AwayProfileId = "default" | SceneId;
 type ReminderId = "water" | "movement";
 type ReminderConfig = { enabled: boolean; intervalMinutes: number };
 type AwayStoryAnchor = "left" | "right" | "bottom";
@@ -28,7 +31,7 @@ const IDLE_CHECK_INTERVAL_MS = 1000;
 const STATE_CONTROLS_HIDE_DELAY_MS = 5000;
 const AWAY_STORY_COLUMNS = 8;
 const AWAY_STORY_ROWS = 3;
-const AWAY_STORY_FRAME_SIZE = 1024;
+const AWAY_STORY_FRAME_COUNT = AWAY_STORY_COLUMNS * AWAY_STORY_ROWS;
 const AWAY_STORY_SEQUENCE: AwayStoryStep[] = [
   { frame: 0, anchor: "left", durationMs: 260, scale: 1 },
   { frame: 1, anchor: "left", durationMs: 300, scale: 1 },
@@ -42,8 +45,7 @@ const AWAY_STORY_SEQUENCE: AwayStoryStep[] = [
   { frame: 10, anchor: "right", durationMs: 300, scale: 1 },
   { frame: 11, anchor: "right", durationMs: 300, scale: 1 },
   { frame: 12, anchor: "right", durationMs: 250, scale: 1 },
-  { frame: 13, anchor: "right", durationMs: 180, scale: 1 },
-  { frame: 13, anchor: "right", durationMs: 180, scale: 1 },
+  { frame: 13, anchor: "right", durationMs: 360, scale: 1 },
   { frame: 14, anchor: "right", durationMs: 320, scale: 1 },
   { frame: 15, anchor: "right", durationMs: 240, scale: 1 },
   { frame: 15, anchor: "right", durationMs: 160, visible: false },
@@ -66,11 +68,6 @@ const REMINDER_COPY: Record<ReminderId, string> = {
   water: "喝口水吧！",
   movement: "起來走動一下！",
 };
-const BUILT_IN_AWAY_PROFILES: Record<Exclude<AwayProfileId, "default">, string> = {
-  bathing: "洗澡中，非禮勿視",
-  eating: "吃飯中，稍後回來",
-  cooking: "煮飯中，請稍候",
-};
 const scene = document.querySelector<HTMLElement>("#scene")!;
 const stateName = document.querySelector<HTMLElement>("#state-name")!;
 const stateControls = document.querySelector<HTMLElement>(".state-controls")!;
@@ -84,18 +81,50 @@ const awayStorySprite = document.querySelector<HTMLElement>("#away-story-sprite"
 const awayStoryCanvas = document.querySelector<HTMLCanvasElement>("#away-story-frame")!;
 const awayStoryContext = awayStoryCanvas.getContext("2d", { alpha: true })!;
 const awayStoryMessage = document.querySelector<HTMLElement>("#away-story-message")!;
+// Each storyboard frame is cut into its own bitmap once, so drawing and scaling a
+// frame can never sample pixels from the neighbouring cell of the sheet.
+let activeScene: AwayScene | null = null;
+let stopScene: (() => void) | null = null;
+let awayStoryFrames: ImageBitmap[] = [];
+let awayStoryCurrentStep: AwayStoryStep | null = null;
 const awayStoryImage = new Image();
-const awayStoryImageReady = new Promise<void>((resolve) => {
-  awayStoryImage.addEventListener("load", () => resolve(), { once: true });
-  awayStoryImage.addEventListener("error", () => resolve(), { once: true });
+awayStoryImage.src = "/assets/away/default.png";
+const awayStoryImageReady: Promise<void> = awayStoryImage
+  .decode()
+  .then(() => {
+    const frameWidth = Math.floor(awayStoryImage.naturalWidth / AWAY_STORY_COLUMNS);
+    const frameHeight = Math.floor(awayStoryImage.naturalHeight / AWAY_STORY_ROWS);
+    return Promise.all(
+      Array.from({ length: AWAY_STORY_FRAME_COUNT }, (_, frame) =>
+        createImageBitmap(
+          awayStoryImage,
+          (frame % AWAY_STORY_COLUMNS) * frameWidth,
+          Math.floor(frame / AWAY_STORY_COLUMNS) * frameHeight,
+          frameWidth,
+          frameHeight,
+        ),
+      ),
+    );
+  })
+  .then((frames) => {
+    awayStoryFrames = frames;
+  })
+  .catch(() => {
+    awayStoryFrames = [];
+  });
+window.addEventListener("resize", () => {
+  if (awayStoryCurrentStep && awayStorySprite.getClientRects().length > 0) showAwayStoryStep(awayStoryCurrentStep);
 });
-awayStoryImage.src = "/assets/chibi-away-story-4x.png";
+const petCanvas = document.querySelector<HTMLCanvasElement>("#pet-canvas")!;
+const petContext = petCanvas.getContext("2d", { alpha: true })!;
+const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+let desktopPlayer: DesktopPlayer | null = null;
 const awaySettings = document.querySelector<HTMLDialogElement>("#away-settings")!;
 const awaySettingsForm = document.querySelector<HTMLFormElement>("#away-settings-form")!;
 const awayProfileSelect = document.querySelector<HTMLSelectElement>("#away-profile-select")!;
 const awayMessageInput = document.querySelector<HTMLInputElement>("#away-message-input")!;
 const awayMessageCount = document.querySelector<HTMLElement>("#away-message-count")!;
-const awayMessageLabel = document.querySelector<HTMLLabelElement>('label[for="away-message-input"]')!;
+const awayMessageEditor = document.querySelector<HTMLElement>("#away-message-editor")!;
 const awayProfileNote = document.querySelector<HTMLElement>("#away-profile-note")!;
 const privacySettings = document.querySelector<HTMLDialogElement>("#privacy-settings")!;
 const privacySettingsForm = document.querySelector<HTMLFormElement>("#privacy-settings-form")!;
@@ -170,6 +199,30 @@ function renderMode(nextMode: Mode): void {
     button.setAttribute("aria-pressed", String(button.dataset.state === nextMode));
     button.disabled = cycleActive;
   });
+  updateDesktopAnimation();
+}
+
+// The desktop pet shows the reminder action while a reminder is visible,
+// otherwise the current mode's animation (desktop-v5 frames, see desktopPet.ts).
+function desktopStateNow(): DesktopState {
+  if (mode === "away") return "hidden";
+  const water = activeReminderIds.includes("water");
+  const movement = activeReminderIds.includes("movement");
+  if (water && movement) return "water movement";
+  if (water) return "water";
+  if (movement) return "movement";
+  return mode === "rest" ? "rest" : "focus";
+}
+
+function updateDesktopAnimation(): void {
+  const state = desktopStateNow();
+  if (state !== "hidden") petCanvas.setAttribute("aria-label", stateLabels[state]);
+  desktopPlayer?.play(state);
+}
+
+function drawPetFrame(frame: ImageBitmap): void {
+  petContext.clearRect(0, 0, petCanvas.width, petCanvas.height);
+  petContext.drawImage(frame, 0, 0);
 }
 
 function currentMode(): Mode {
@@ -455,6 +508,7 @@ function showPendingReminders(): void {
   scene.dataset.reminding = "true";
   scene.dataset.reminderKind = activeReminderIds.join(" ");
   speech.textContent = activeReminderText;
+  updateDesktopAnimation();
   activeReminderTimeout = window.setTimeout(() => {
     activeReminderTimeout = 0;
     activeReminderIds = [];
@@ -462,8 +516,9 @@ function showPendingReminders(): void {
     scene.dataset.reminding = "false";
     scene.dataset.reminderKind = "";
     speech.textContent = mode === "away" ? "" : copy[mode].speech;
+    updateDesktopAnimation();
     showPendingReminders();
-  }, 8000);
+  }, reminderDurationMs(desktopStateNow()));
 }
 
 function pauseVisibleReminder(): void {
@@ -476,6 +531,7 @@ function pauseVisibleReminder(): void {
   scene.dataset.reminding = "false";
   scene.dataset.reminderKind = "";
   speech.textContent = mode === "away" ? "" : copy[mode].speech;
+  updateDesktopAnimation();
 }
 
 function openReminderSettings(): void {
@@ -531,23 +587,22 @@ function getDefaultAwayMessage(): string {
 function updateAwayProfileEditor(): void {
   const profile = normalizeAwayProfile(awayProfileSelect.value);
   const isDefault = profile === "default";
+  awayMessageEditor.hidden = !isDefault;
   awayMessageInput.disabled = !isDefault;
-  awayMessageLabel.textContent = isDefault ? "預設情境文字（最多 20 字）" : "牌子文字（固定）";
-  awayMessageInput.value = isDefault ? getDefaultAwayMessage() : BUILT_IN_AWAY_PROFILES[profile];
-  awayMessageCount.hidden = !isDefault;
   awayProfileNote.hidden = isDefault;
-  updateAwayMessageCount();
+  awayProfileNote.textContent = isDefault ? "" : sceneNotes[profile];
+  if (isDefault) {
+    awayMessageInput.value = getDefaultAwayMessage();
+    updateAwayMessageCount();
+  }
 }
 
 function applyAwayProfile(profile: AwayProfileId): void {
   scene.dataset.awayProfile = profile;
-  awayMessage.textContent = profile === "default" ? getDefaultAwayMessage() : BUILT_IN_AWAY_PROFILES[profile];
-  awayArt.setAttribute("aria-label", {
-    default: "暫離中的小精靈",
-    bathing: "洗澡中的小精靈",
-    eating: "吃飯中的小精靈",
-    cooking: "煮飯中的小精靈",
-  }[profile]);
+  awayMessage.textContent = profile === "default" ? getDefaultAwayMessage() : "";
+  const description = profile === "default" ? awayMessage.textContent : sceneNotes[profile];
+  awayArt.setAttribute("aria-label", description);
+  awayStorySprite.setAttribute("aria-label", description);
 }
 
 function openAwaySettings(): void {
@@ -641,17 +696,27 @@ async function pollIdleActivity(): Promise<void> {
 
 async function beginAwayTransition(initialIdleMs: number | null = null): Promise<void> {
   if (mode === "away" || awayTransitionActive || awayTransitionPreparing) return;
-  await awayStoryImageReady;
-  if (currentMode() === "away" || awayTransitionActive || awayTransitionPreparing) return;
+  const profile = normalizeAwayProfile(scene.dataset.awayProfile ?? null);
+  let loaded: AwayScene | null = null;
+  try {
+    if (profile === "default") await awayStoryImageReady;
+    else loaded = await loadScene(profile);
+  } catch {
+    speech.textContent = "暫離動畫載入失敗，請重新嘗試。";
+    return;
+  }
   const primary = await primaryMonitor();
   if (!primary) return;
-
+  const position = await appWindow.outerPosition();
+  if (currentMode() === "away" || awayTransitionActive || awayTransitionPreparing ||
+      profile !== scene.dataset.awayProfile) return;
+  activeScene = loaded;
   closeContextMenu();
   scene.dataset.awayStoryStatic = "false";
   scene.dataset.awayStorySign = "false";
   pauseVisibleReminder();
   returnMode = mode;
-  transitionOriginalPosition = await appWindow.outerPosition();
+  transitionOriginalPosition = position;
   if (cycleActive && cycleEndsAt > 0) {
     pausedCycleRemainingMs = Math.max(0, cycleEndsAt - Date.now());
     cycleEndsAt = 0;
@@ -660,6 +725,7 @@ async function beginAwayTransition(initialIdleMs: number | null = null): Promise
 
   awayTransitionPreparing = true;
   scene.dataset.transitioning = "true";
+  if (activeScene) showSceneFrame(0);
   let baselineIdleMs = initialIdleMs;
   if (baselineIdleMs === null && hasActivityWakeConsent()) {
     try {
@@ -684,55 +750,86 @@ async function beginAwayTransition(initialIdleMs: number | null = null): Promise
 
   awayTransitionPreparing = false;
   awayTransitionActive = true;
-  playAwayStoryboard();
+  if (activeScene) {
+    // Built-in scenes are wakeable from the start, even while the curtain moves.
+    await finishAwayTransition();
+  } else {
+    playAwayStoryboard();
+  }
 }
 
+// Pixel-art rendering (spec v0.2, section 5): the frame is enlarged by the
+// largest whole-number factor that fits the screen, with nearest-neighbour
+// sampling, so every source pixel becomes an equal square block. The frame is
+// pinned to the bottom edge (and to the left/right edge for side peeks) so the
+// cut edges of the art sit on the screen edge; spare space stays transparent at
+// the top.
 function showAwayStoryStep(step: AwayStoryStep): void {
-  const column = step.frame % AWAY_STORY_COLUMNS;
-  const row = Math.floor(step.frame / AWAY_STORY_COLUMNS);
-  awayStoryContext.clearRect(0, 0, AWAY_STORY_FRAME_SIZE, AWAY_STORY_FRAME_SIZE);
-  if (awayStoryImage.naturalWidth > 0) {
-    const frameWidth = awayStoryImage.naturalWidth / AWAY_STORY_COLUMNS;
-    const frameHeight = awayStoryImage.naturalHeight / AWAY_STORY_ROWS;
-    awayStoryContext.imageSmoothingEnabled = false;
-    awayStoryContext.drawImage(
-      awayStoryImage,
-      column * frameWidth,
-      row * frameHeight,
-      frameWidth,
-      frameHeight,
-      0,
-      0,
-      AWAY_STORY_FRAME_SIZE,
-      AWAY_STORY_FRAME_SIZE,
-    );
+  awayStoryCurrentStep = step;
+  const bitmap = awayStoryFrames[step.frame];
+  const pixelRatio = window.devicePixelRatio || 1;
+  const viewportWidth = Math.round(window.innerWidth * pixelRatio);
+  const viewportHeight = Math.round(window.innerHeight * pixelRatio);
+  const frameWidth = activeScene ? frameSize : bitmap?.width ?? 1;
+  const frameHeight = activeScene ? frameSize : bitmap?.height ?? 1;
+  const integerScale = Math.max(1, Math.floor(Math.min(viewportWidth / frameWidth, viewportHeight / frameHeight)));
+  const width = frameWidth * integerScale;
+  const height = frameHeight * integerScale;
+  if (awayStoryCanvas.width !== width || awayStoryCanvas.height !== height) {
+    awayStoryCanvas.width = width;
+    awayStoryCanvas.height = height;
   }
+  awayStoryContext.clearRect(0, 0, width, height);
+  if (activeScene) {
+    drawScene(awayStoryContext, activeScene, step.frame);
+  } else if (bitmap) {
+    awayStoryContext.imageSmoothingEnabled = false;
+    awayStoryContext.drawImage(bitmap, 0, 0, width, height);
+  }
+
   awayStorySprite.style.opacity = String(step.visible === false ? 0 : 1);
+  awayStorySprite.style.width = `${width / pixelRatio}px`;
+  awayStorySprite.style.height = `${height / pixelRatio}px`;
+  awayStorySprite.style.top = "auto";
+  awayStorySprite.style.bottom = "0";
   const scale = step.scale ?? 1;
+  awayStorySprite.style.transform = scale === 1 ? "none" : `scale(${scale})`;
   if (step.anchor === "left") {
     awayStorySprite.style.left = "0";
     awayStorySprite.style.right = "auto";
-    awayStorySprite.style.top = "50%";
-    awayStorySprite.style.bottom = "auto";
-    awayStorySprite.style.transform = `translateY(-50%) scale(${scale})`;
-    awayStorySprite.style.transformOrigin = "left center";
+    awayStorySprite.style.transformOrigin = "left bottom";
   } else if (step.anchor === "right") {
     awayStorySprite.style.left = "auto";
     awayStorySprite.style.right = "0";
-    awayStorySprite.style.top = "50%";
-    awayStorySprite.style.bottom = "auto";
-    awayStorySprite.style.transform = `translateY(-50%) scale(${scale})`;
-    awayStorySprite.style.transformOrigin = "right center";
+    awayStorySprite.style.transformOrigin = "right bottom";
   } else {
-    awayStorySprite.style.left = "50%";
+    awayStorySprite.style.left = `${Math.round((viewportWidth - width) / 2) / pixelRatio}px`;
     awayStorySprite.style.right = "auto";
-    awayStorySprite.style.top = "auto";
-    awayStorySprite.style.bottom = "0";
-    awayStorySprite.style.transform = `translateX(-50%) scale(${scale})`;
-    awayStorySprite.style.transformOrigin = "bottom center";
+    awayStorySprite.style.transformOrigin = "center bottom";
   }
   scene.dataset.awayStorySign = String(step.showSign ?? false);
-  if (step.showSign) awayStoryMessage.textContent = awayMessage.textContent;
+  if (step.showSign) {
+    // Fit the custom text (up to 20 characters) inside the blank sign area,
+    // which is 53.125% x 15.625% of the frame (see .away-story-message).
+    const text = awayMessage.textContent ?? "";
+    awayStoryMessage.textContent = text;
+    const signWidth = (width / pixelRatio) * 0.53125;
+    const signHeight = (height / pixelRatio) * 0.15625;
+    const fontSize = Math.min(signHeight * 0.5, (signWidth * 0.9) / Math.max(1, Array.from(text).length));
+    awayStoryMessage.style.fontSize = `${Math.floor(fontSize)}px`;
+  }
+}
+
+function showSceneFrame(frame: number): void {
+  showAwayStoryStep({ frame, anchor: "bottom", durationMs: 0 });
+}
+
+function clearAwayPlayback(): void {
+  stopScene?.();
+  stopScene = null;
+  activeScene = null;
+  awayStoryCurrentStep = null;
+  awayStoryContext.clearRect(0, 0, awayStoryCanvas.width, awayStoryCanvas.height);
 }
 
 function playAwayStoryboard(): void {
@@ -773,13 +870,15 @@ async function finishAwayTransition(): Promise<void> {
   awayTransitionPreparing = false;
   scene.dataset.awayStoryStatic = "true";
   scene.dataset.transitioning = "false";
-  scene.dataset.awayStorySign = "true";
+  scene.dataset.awayStorySign = String(!activeScene);
+  if (activeScene) stopScene = playScene(activeScene.id, showSceneFrame);
 }
 
 async function cancelAwayTransition(): Promise<void> {
   if (!awayTransitionActive && !awayTransitionPreparing) return;
   awayTransitionActive = false;
   awayTransitionPreparing = false;
+  clearAwayPlayback();
   window.clearTimeout(awayTransitionTimer);
   awayTransitionTimer = 0;
   transitionLastIdleMs = null;
@@ -965,6 +1064,7 @@ async function enterAway(positionBeforeTransition: PhysicalPosition | null = nul
 }
 
 async function leaveAway(nextMode: DesktopMode = returnMode): Promise<void> {
+  clearAwayPlayback();
   setAwayWakeListeners(false);
   scene.dataset.awayStoryStatic = "false";
   scene.dataset.awayStorySign = "false";
@@ -1159,7 +1259,17 @@ reminderSettingsForm.addEventListener("submit", (event) => {
 document.querySelector<HTMLButtonElement>("#reminder-settings-cancel")!.addEventListener("click", closeReminderSettings);
 reminderSettingsDialog.addEventListener("close", () => void appWindow.setFocusable(false));
 
-const petArt = document.querySelector<SVGElement>(".pet-art")!;
+void loadDesktopFrames()
+  .then((frames) => {
+    desktopPlayer = createDesktopPlayer(frames, drawPetFrame, { reducedMotion: () => reducedMotionQuery.matches });
+    updateDesktopAnimation();
+  })
+  .catch((error: unknown) => {
+    console.error("Desktop pet frames failed to load", error);
+    speech.textContent = "角色素材載入失敗，請重新啟動。";
+  });
+
+const petArt = petCanvas;
 petArt.addEventListener("pointerenter", showStateControls);
 petArt.addEventListener("pointerleave", scheduleStateControlsHide);
 petArt.addEventListener("pointerdown", (event) => {

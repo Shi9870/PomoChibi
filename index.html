@@ -12,76 +12,12 @@
     <main id="scene" class="scene" data-mode="focus" data-controls-hidden="false">
       <section class="desktop-stage" aria-label="桌面小精靈">
         <p id="status-label" class="status-label"><span id="state-name" aria-live="polite">專注中</span> <span id="cycle-timer" class="cycle-timer" aria-live="off" hidden></span></p>
-        <svg class="pet-art" viewBox="0 0 160 160" role="img" aria-label="在書桌前專注的小精靈" shape-rendering="crispEdges">
-          <g class="pet-focus">
-            <rect x="49" y="23" width="60" height="42" fill="#44304c" />
-            <rect x="41" y="32" width="12" height="30" fill="#44304c" />
-            <rect x="105" y="33" width="10" height="27" fill="#44304c" />
-            <rect x="54" y="35" width="52" height="36" fill="#f2c9a5" />
-            <rect x="48" y="42" width="8" height="18" fill="#f2c9a5" />
-            <rect x="105" y="42" width="8" height="18" fill="#f2c9a5" />
-            <rect x="63" y="48" width="6" height="7" fill="#30253a" />
-            <rect x="91" y="48" width="6" height="7" fill="#30253a" />
-            <rect x="75" y="61" width="12" height="4" fill="#d77a78" />
-            <rect x="58" y="70" width="44" height="34" fill="#729b84" />
-            <rect x="42" y="78" width="16" height="10" fill="#f2c9a5" />
-            <rect x="102" y="78" width="18" height="10" fill="#f2c9a5" />
-            <rect x="61" y="102" width="16" height="11" fill="#44304c" />
-            <rect x="84" y="102" width="16" height="11" fill="#44304c" />
-            <rect x="30" y="113" width="100" height="8" fill="#9a6849" />
-            <rect x="40" y="121" width="8" height="28" fill="#76503c" />
-            <rect x="111" y="121" width="8" height="28" fill="#76503c" />
-            <rect x="66" y="91" width="34" height="21" fill="#ddd8ce" />
-            <rect x="71" y="96" width="24" height="12" fill="#6b7c8f" />
-            <rect x="78" y="106" width="10" height="3" fill="#ddd8ce" />
-          </g>
-          <g class="pet-rest">
-            <rect x="49" y="23" width="60" height="42" fill="#44304c" />
-            <rect x="41" y="32" width="12" height="30" fill="#44304c" />
-            <rect x="105" y="33" width="10" height="27" fill="#44304c" />
-            <rect x="54" y="35" width="52" height="36" fill="#f2c9a5" />
-            <rect x="48" y="42" width="8" height="18" fill="#f2c9a5" />
-            <rect x="105" y="42" width="8" height="18" fill="#f2c9a5" />
-            <rect x="63" y="48" width="6" height="7" fill="#30253a" />
-            <rect x="91" y="48" width="6" height="7" fill="#30253a" />
-            <rect x="75" y="61" width="12" height="4" fill="#d77a78" />
-            <rect x="58" y="70" width="44" height="34" fill="#8f83ae" />
-            <rect x="42" y="80" width="17" height="9" fill="#f2c9a5" />
-            <rect x="101" y="77" width="20" height="9" fill="#f2c9a5" />
-            <rect x="61" y="102" width="16" height="11" fill="#44304c" />
-            <rect x="84" y="102" width="16" height="11" fill="#44304c" />
-            <rect x="30" y="113" width="100" height="8" fill="#9a6849" />
-            <rect x="40" y="121" width="8" height="28" fill="#76503c" />
-            <rect x="111" y="121" width="8" height="28" fill="#76503c" />
-            <rect x="111" y="57" width="18" height="21" fill="#fff4d8" />
-            <rect x="115" y="52" width="10" height="5" fill="#a96e48" />
-            <rect x="115" y="62" width="10" height="3" fill="#8f83ae" />
-          </g>
-          <g class="pet-away">
-            <rect x="48" y="27" width="64" height="46" fill="#44304c" />
-            <rect x="39" y="37" width="12" height="30" fill="#44304c" />
-            <rect x="109" y="37" width="12" height="30" fill="#44304c" />
-            <rect x="54" y="39" width="52" height="38" fill="#f2c9a5" />
-            <rect x="48" y="46" width="8" height="20" fill="#f2c9a5" />
-            <rect x="105" y="46" width="8" height="20" fill="#f2c9a5" />
-            <rect x="64" y="52" width="6" height="8" fill="#30253a" />
-            <rect x="91" y="52" width="6" height="8" fill="#30253a" />
-            <rect x="75" y="67" width="12" height="4" fill="#d77a78" />
-            <rect x="58" y="76" width="44" height="45" fill="#729b84" />
-            <rect x="28" y="56" width="18" height="46" fill="#729b84" />
-            <rect x="22" y="42" width="20" height="18" fill="#f2c9a5" />
-            <rect x="114" y="56" width="18" height="46" fill="#729b84" />
-            <rect x="118" y="42" width="20" height="18" fill="#f2c9a5" />
-            <rect x="62" y="121" width="14" height="24" fill="#44304c" />
-            <rect x="84" y="121" width="14" height="24" fill="#44304c" />
-          </g>
-        </svg>
-        <div class="reminder-sprite" id="reminder-sprite" aria-hidden="true"></div>
+        <canvas class="pet-art" id="pet-canvas" width="128" height="128" role="img" aria-label="專注閱讀中的小精靈"></canvas>
         <p class="speech" id="speech">一起安靜專注吧。</p>
       </section>
 
       <section class="away-stage" aria-label="暫離畫面">
-        <div class="away-story-sprite" id="away-story-sprite" aria-hidden="true">
+        <div class="away-story-sprite" id="away-story-sprite" role="img">
           <canvas id="away-story-frame" width="1024" height="1024"></canvas>
           <span class="away-story-message" id="away-story-message">暫離中</span>
         </div>
@@ -151,10 +87,12 @@
             <option value="eating">吃飯（固定）</option>
             <option value="cooking">煮飯（固定）</option>
           </select>
-          <label for="away-message-input">預設情境文字（最多 20 字）</label>
-          <input id="away-message-input" type="text" maxlength="40" autocomplete="off" />
-          <p id="away-message-count" class="character-count" aria-live="polite">0 / 20</p>
-          <p id="away-profile-note" class="character-count" hidden>此為固定內建情境，文字不能修改。</p>
+          <div id="away-message-editor">
+            <label for="away-message-input">預設情境文字（最多 20 字）</label>
+            <input id="away-message-input" type="text" maxlength="40" autocomplete="off" />
+            <p id="away-message-count" class="character-count" aria-live="polite">0 / 20</p>
+          </div>
+          <p id="away-profile-note" class="privacy-explanation" aria-live="polite" hidden></p>
           <div class="dialog-actions">
             <button type="button" id="away-settings-cancel">取消</button>
             <button type="submit" class="primary-action">儲存</button>
