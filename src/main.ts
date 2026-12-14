@@ -349,15 +349,17 @@ function showPendingReminders(): void {
   pendingReminders.clear();
   activeReminderText = activeReminderIds.map((id) => REMINDER_COPY[id]).join("　");
   scene.dataset.reminding = "true";
+  scene.dataset.reminderKind = activeReminderIds.join(" ");
   speech.textContent = activeReminderText;
   activeReminderTimeout = window.setTimeout(() => {
     activeReminderTimeout = 0;
     activeReminderIds = [];
     activeReminderText = null;
     scene.dataset.reminding = "false";
+    scene.dataset.reminderKind = "";
     speech.textContent = mode === "away" ? "" : copy[mode].speech;
     showPendingReminders();
-  }, 6000);
+  }, 8000);
 }
 
 function pauseVisibleReminder(): void {
@@ -368,6 +370,7 @@ function pauseVisibleReminder(): void {
   activeReminderIds = [];
   activeReminderText = null;
   scene.dataset.reminding = "false";
+  scene.dataset.reminderKind = "";
   speech.textContent = mode === "away" ? "" : copy[mode].speech;
 }
 
