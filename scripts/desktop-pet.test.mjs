@@ -153,3 +153,37 @@ test("reminders last at least 8 s and long enough to play once", () => {
   assert.equal(reminderDurationMs("movement"), 8000);
   assert.equal(reminderDurationMs("water movement"), 12800);
 });
+
+test("skipping rest advances the same shuffle bag without leaving old timers", (t) => {
+  const clock = fakeClock(t);
+  const seen = [];
+  const player = createDesktopPlayer(frames, (frame) => seen.push(frame), { random: () => 0 });
+  player.play("rest");
+  const order = [...pack.restPlayback.repeat, ...pack.restPlayback.playOnce];
+  for (const id of order) {
+    assert.equal(seen.at(-1), frames[id][0]);
+    assert.equal(clock.pending(), 2);
+    player.nextRest();
+  }
+  assert.equal(clock.pending(), 2);
+  player.stop();
+  assert.equal(clock.pending(), 0);
+});
+
+test("rest skip cannot interrupt focus, reminders or reduced motion", (t) => {
+  const clock = fakeClock(t);
+  const seen = [];
+  for (const reduced of [false, true]) {
+    const player = createDesktopPlayer(frames, (frame) => seen.push(frame), { reducedMotion: () => reduced });
+    for (const state of ["focus", "movement", "water", "water movement", "hidden", "rest"]) {
+      if (state === "rest" && !reduced) continue;
+      player.play(state);
+      const count = seen.length;
+      const timers = clock.pending();
+      player.nextRest();
+      assert.equal(seen.length, count, state);
+      assert.equal(clock.pending(), timers, state);
+    }
+    player.stop();
+  }
+});

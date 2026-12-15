@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { invoke } from "@tauri-apps/api/core";
 import {
   availableMonitors,
@@ -182,6 +183,7 @@ let pendingReminders = new Set<ReminderId>();
 let activeReminderIds: ReminderId[] = [];
 let activeReminderText: string | null = null;
 let activeReminderTimeout = 0;
+let previewingReminder = false;
 let reminderInterval = 0;
 
 const copy: Record<Mode, { label: string; speech: string }> = {
@@ -502,30 +504,36 @@ function canShowReminderNow(): boolean {
 
 function showPendingReminders(): void {
   if (activeReminderTimeout !== 0 || pendingReminders.size === 0 || !canShowReminderNow()) return;
-  activeReminderIds = [...pendingReminders];
+  const ids = [...pendingReminders];
   pendingReminders.clear();
+  showReminder(ids);
+}
+
+function showReminder(ids: ReminderId[]): void {
+  activeReminderIds = ids;
   activeReminderText = activeReminderIds.map((id) => REMINDER_COPY[id]).join("　");
   scene.dataset.reminding = "true";
   scene.dataset.reminderKind = activeReminderIds.join(" ");
   speech.textContent = activeReminderText;
   updateDesktopAnimation();
   activeReminderTimeout = window.setTimeout(() => {
-    activeReminderTimeout = 0;
-    activeReminderIds = [];
-    activeReminderText = null;
-    scene.dataset.reminding = "false";
-    scene.dataset.reminderKind = "";
-    speech.textContent = mode === "away" ? "" : copy[mode].speech;
-    updateDesktopAnimation();
+    clearVisibleReminder();
     showPendingReminders();
   }, reminderDurationMs(desktopStateNow()));
 }
 
 function pauseVisibleReminder(): void {
   if (activeReminderTimeout === 0) return;
+  if (!(import.meta.env.DEV && previewingReminder)) {
+    activeReminderIds.forEach((id) => pendingReminders.add(id));
+  }
+  clearVisibleReminder();
+}
+
+function clearVisibleReminder(): void {
   window.clearTimeout(activeReminderTimeout);
   activeReminderTimeout = 0;
-  activeReminderIds.forEach((id) => pendingReminders.add(id));
+  if (import.meta.env.DEV) previewingReminder = false;
   activeReminderIds = [];
   activeReminderText = null;
   scene.dataset.reminding = "false";
@@ -694,9 +702,10 @@ async function pollIdleActivity(): Promise<void> {
   }
 }
 
-async function beginAwayTransition(initialIdleMs: number | null = null): Promise<void> {
+async function beginAwayTransition(initialIdleMs: number | null = null, preview?: AwayProfileId): Promise<void> {
   if (mode === "away" || awayTransitionActive || awayTransitionPreparing) return;
-  const profile = normalizeAwayProfile(scene.dataset.awayProfile ?? null);
+  const selected = normalizeAwayProfile(scene.dataset.awayProfile ?? null);
+  const profile = import.meta.env.DEV && preview ? preview : selected;
   let loaded: AwayScene | null = null;
   try {
     if (profile === "default") await awayStoryImageReady;
@@ -709,7 +718,8 @@ async function beginAwayTransition(initialIdleMs: number | null = null): Promise
   if (!primary) return;
   const position = await appWindow.outerPosition();
   if (currentMode() === "away" || awayTransitionActive || awayTransitionPreparing ||
-      profile !== scene.dataset.awayProfile) return;
+      selected !== scene.dataset.awayProfile) return;
+  if (import.meta.env.DEV && preview) applyAwayProfile(preview);
   activeScene = loaded;
   closeContextMenu();
   scene.dataset.awayStoryStatic = "false";
@@ -825,6 +835,7 @@ function showSceneFrame(frame: number): void {
 }
 
 function clearAwayPlayback(): void {
+  if (import.meta.env.DEV) applyAwayProfile(normalizeAwayProfile(localStorage.getItem(AWAY_PROFILE_STORAGE_KEY)));
   stopScene?.();
   stopScene = null;
   activeScene = null;
@@ -1113,14 +1124,62 @@ function closeContextMenu(): void {
   contextMenu.replaceChildren();
 }
 
-function addMenuButton(label: string, action: () => void, disabled = false): void {
+function addMenuButton(label: string, action: () => void, disabled = false, parent = contextMenu): void {
   const button = document.createElement("button");
   button.type = "button";
   button.role = "menuitem";
   button.textContent = label;
   button.disabled = disabled;
   button.addEventListener("click", () => void action());
-  contextMenu.append(button);
+  parent.append(button);
+}
+
+function openQuickMenu(event: MouseEvent): void {
+  closeContextMenu();
+  addMenuButton("‹ 返回主選單", () => openContextMenu(event));
+  const grid = document.createElement("div");
+  grid.style.display = "grid";
+  grid.style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
+  contextMenu.append(grid);
+
+  function item(label: string, run: () => void, disabled = false): void {
+    addMenuButton(label, () => {
+      closeContextMenu();
+      run();
+    }, disabled, grid);
+  }
+
+  function previewReminder(...ids: ReminderId[]): void {
+    pauseVisibleReminder();
+    previewingReminder = true;
+    showReminder(ids);
+  }
+
+  function switchMode(next: DesktopMode): void {
+    if (previewingReminder) pauseVisibleReminder();
+    if (!cycleActive) {
+      void setMode(next);
+    } else if (mode !== next) {
+      // Expire the current phase so the actual cycle settings and cue apply.
+      cycleEndsAt = Date.now();
+      cycleTick();
+    } else {
+      showPendingReminders();
+    }
+  }
+
+  item("喝水提醒", () => previewReminder("water"));
+  item("走動提醒", () => previewReminder("movement"));
+  item("同時提醒", () => previewReminder("water", "movement"));
+  item("下一個休息動作", () => desktopPlayer?.nextRest?.(),
+    desktopStateNow() !== "rest" || !desktopPlayer || reducedMotionQuery.matches);
+  item("暫離 · 預設", () => void beginAwayTransition(null, "default"));
+  item("暫離 · 洗澡", () => void beginAwayTransition(null, "bathing"));
+  item("暫離 · 吃飯", () => void beginAwayTransition(null, "eating"));
+  item("暫離 · 煮飯", () => void beginAwayTransition(null, "cooking"));
+  item("強制專注", () => switchMode("focus"));
+  item("強制休息", () => switchMode("rest"));
+  placeContextMenu(event, 296);
 }
 
 function openContextMenu(event: MouseEvent): void {
@@ -1139,10 +1198,17 @@ function openContextMenu(event: MouseEvent): void {
   addMenuButton("切換到休息", () => void setMode("rest"), cycleActive);
   addMenuButton("切換到暫離", () => void setMode("away"));
   addMenuButton("設定", openSettingsHome);
+  if (import.meta.env.DEV) addMenuButton("開發測試 ›", () => openQuickMenu(event));
   addMenuButton("隱藏小精靈", () => void hideCompanion());
   addMenuButton("結束程式", () => void appWindow.close());
 
-  const menuWidth = 190;
+  placeContextMenu(event, 190);
+}
+
+function placeContextMenu(event: MouseEvent, width: number): void {
+  const menuWidth = Math.min(width, window.innerWidth - 16);
+  contextMenu.style.width = menuWidth + "px";
+  contextMenu.scrollTop = 0;
   contextMenu.style.maxHeight = `${Math.max(80, window.innerHeight - 16)}px`;
   contextMenu.style.left = `${Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8))}px`;
   contextMenu.style.top = "8px";
@@ -1280,7 +1346,7 @@ petArt.addEventListener("pointerdown", (event) => {
 
 void appWindow.onMoved(({ payload }) => schedulePositionSave(payload));
 window.addEventListener("click", (event) => {
-  if (!contextMenu.hidden && !contextMenu.contains(event.target as Node)) closeContextMenu();
+  if (!contextMenu.hidden && !event.composedPath().includes(contextMenu)) closeContextMenu();
 });
 stateControls.addEventListener("pointerenter", pauseStateControlsHide);
 stateControls.addEventListener("pointerleave", scheduleStateControlsHide);

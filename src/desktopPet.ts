@@ -4,7 +4,7 @@ export type DesktopActionId = keyof typeof pack.actions;
 // What the desktop pet is doing. Reminder states combine when both are due.
 export type DesktopState = "focus" | "rest" | "water" | "movement" | "water movement" | "hidden";
 export type DesktopFrames<T> = Record<DesktopActionId, T[]>;
-export type DesktopPlayer = { play(state: DesktopState): void; stop(): void };
+export type DesktopPlayer = { play(state: DesktopState): void; stop(): void; nextRest?(): void };
 
 type Step<T> = { frame: T; ms: number };
 type PlayerOptions = { random?: () => number; reducedMotion?: () => boolean };
@@ -172,6 +172,13 @@ export function createDesktopPlayer<T>(
 
   return {
     play,
+    ...(import.meta.env?.PROD ? {} : {
+      nextRest(): void {
+        if (state !== "rest" || reducedMotion()) return;
+        stop();
+        nextRest();
+      },
+    }),
     stop(): void {
       stop();
       state = null;
