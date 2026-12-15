@@ -89,6 +89,9 @@ test("a pack that breaks the rules is refused with the reason", () => {
   assert.match(broken((m) => { m.restPlayback.repeat.push("nap"); }), /restPlayback\.repeat/);
   assert.match(broken((m) => { m.restPlayback.afterOnce = "rest/99.png"; }), /afterOnce/);
   assert.match(broken((m) => { m.actions["Bad Name"] = m.actions.idle; }), /Bad Name/);
+  assert.match(broken((m) => { m.actions["rest-game"].start = "rest-game-start"; }), /rest-game：start/);
+  assert.match(broken((m) => { m.actions["rest-game"].end = "rest-game"; }), /rest-game：end/);
+  assert.match(broken((m) => { m.actions["rest-game"].end = "rest"; }), /rest-game：end 指向的 rest 必須只播一次/);
   // Every problem is reported at once.
   const all = broken((m) => { m.specVersion = 0; delete m.actions.idle; });
   assert.match(all, /specVersion/);

@@ -18,6 +18,9 @@ export type PackAction = {
   signFrom: number;
   /** Text drawn by the program onto a paper in the art (in frame pixels, per frame). */
   notice?: { text: string; paperColor: number; rects: Map<number, Rect> };
+  /** Actions played once before (start) and after (end) this one, e.g. putting props on and away. */
+  start?: string;
+  end?: string;
 };
 
 export type RestPlayback = {
@@ -103,6 +106,17 @@ export function parseManifest(raw: unknown, base: string): Pack {
       if (action) actions[id] = action;
     }
     if (!("idle" in raw.actions)) problems.push("缺少必要動作 idle");
+    for (const [id, action] of Object.entries(actions)) {
+      const value = raw.actions[id] as Record<string, unknown>;
+      for (const key of ["start", "end"] as const) {
+        const ref = value[key];
+        if (ref === undefined) continue;
+        const target = typeof ref === "string" ? actions[ref] : undefined;
+        if (!target || ref === id) problems.push(`動作 ${id}：${key} 必須是另一個已定義的動作`);
+        else if (target.loop) problems.push(`動作 ${id}：${key} 指向的 ${ref} 必須只播一次（loop: false）`);
+        else action[key] = ref as string;
+      }
+    }
   }
 
   let restPlayback: RestPlayback | undefined;

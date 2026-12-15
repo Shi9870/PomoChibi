@@ -33,10 +33,15 @@ function restPlaybackOf(pack: Pack): RestPlayback {
   return { ...DEFAULT_REST, repeat: [rest], afterOnce: pack.actions[rest].frames[0] };
 }
 
-/** Every action the desktop pet may play, in the pack's order. */
+/** Every action the desktop pet may play (with their start and end actions), in the pack's order. */
 export function desktopActionIds(pack: Pack): string[] {
   const { repeat, playOnce } = restPlaybackOf(pack);
   const wanted = new Set<string>([...DESKTOP_ACTIONS, ...repeat, ...playOnce]);
+  for (const id of [...wanted]) {
+    const { start, end } = pack.actions[id] ?? {};
+    if (start) wanted.add(start);
+    if (end) wanted.add(end);
+  }
   return Object.keys(pack.actions).filter((id) => wanted.has(id));
 }
 
@@ -52,6 +57,9 @@ export const stateLabels: Record<DesktopState, string> = {
 function durations(pack: Pack, id: string): number[] {
   return action(pack, id).frameMs;
 }
+
+const totalMs = (pack: Pack, id: string | undefined): number =>
+  id === undefined ? 0 : durations(pack, id).reduce((sum, ms) => sum + ms, 0);
 
 function steps<T>(pack: Pack, frames: DesktopFrames<T>, id: string): Step<T>[] {
   const resolved = actionId(pack, id);
@@ -108,8 +116,9 @@ export function reminderDurationMs(pack: Pack, state: DesktopState): number {
 export type RestChoice = { id: string; once: boolean; ms: number };
 
 // Shuffle bag over the rest actions, never the same action twice in a row.
-// Each action lasts at least its own length and otherwise a random 8–18 s:
-// looping actions repeat for that time, play-once actions then sit on rest/00.
+// Each action lasts at least its own length (with its start and end) and
+// otherwise a random 8–18 s: looping actions repeat for that time, play-once
+// actions then sit on rest/00.
 export function createRestPicker(pack: Pack, random: () => number = Math.random): () => RestChoice {
   const { repeat, playOnce, minMs, maxMs } = restPlaybackOf(pack);
   let bag: string[] = [];
@@ -121,7 +130,8 @@ export function createRestPicker(pack: Pack, random: () => number = Math.random)
     const id = pool[Math.floor(random() * pool.length)];
     bag.splice(bag.indexOf(id), 1);
     current = id;
-    const length = durations(pack, id).reduce((sum, ms) => sum + ms, 0);
+    const { start, end } = pack.actions[id];
+    const length = totalMs(pack, start) + totalMs(pack, id) + totalMs(pack, end);
     return { id, once: playOnce.includes(id), ms: Math.max(length, minMs + random() * (maxMs - minMs)) };
   };
 }
@@ -140,17 +150,24 @@ export function createDesktopPlayer<T>(
   let restTimer = 0;
   let pickRest = createRestPicker(pack, random);
   const restIdle = frameAt(pack, frames, restPlaybackOf(pack).afterOnce);
+  // A looping rest action with an end action: its end, while the loop plays.
+  let pendingEnd: Step<T>[] | null = null;
+  // Set once the loop should stop at its next boundary (so the end starts from
+  // the loop's last frame), and cleared when that happens.
+  let finishLoop: (() => void) | null = null;
 
   function stop(): void {
     window.clearTimeout(frameTimer);
     window.clearTimeout(restTimer);
     frameTimer = 0;
     restTimer = 0;
+    pendingEnd = null;
+    finishLoop = null;
   }
 
   // Plays the steps in order. With loopFrom it then repeats from that step;
-  // without it the last frame (or `hold`) stays on screen.
-  function playSteps(sequence: Step<T>[], loopFrom: number | null, hold?: T): void {
+  // without it the last frame (or `hold`) stays on screen, then onDone runs.
+  function playSteps(sequence: Step<T>[], loopFrom: number | null, hold?: T, onDone?: () => void): void {
     window.clearTimeout(frameTimer);
     frameTimer = 0;
     if (reducedMotion()) {
@@ -163,6 +180,13 @@ export function createDesktopPlayer<T>(
         frameTimer = 0;
         if (loopFrom === null) {
           if (hold !== undefined) show(hold);
+          onDone?.();
+          return;
+        }
+        if (finishLoop) {
+          const finish = finishLoop;
+          finishLoop = null;
+          finish();
           return;
         }
         index = loopFrom;
@@ -180,8 +204,32 @@ export function createDesktopPlayer<T>(
       return;
     }
     const { id, once, ms } = pickRest();
-    playSteps(steps(pack, frames, id), once ? null : 0, once ? restIdle : undefined);
-    restTimer = window.setTimeout(nextRest, ms);
+    const { start, end } = pack.actions[id];
+    const intro = start ? steps(pack, frames, start) : [];
+    const outro = end ? steps(pack, frames, end) : [];
+    const body = steps(pack, frames, id);
+    if (once) {
+      playSteps([...intro, ...body, ...outro], null, restIdle);
+      restTimer = window.setTimeout(nextRest, ms);
+    } else if (outro.length === 0) {
+      playSteps([...intro, ...body], intro.length);
+      restTimer = window.setTimeout(nextRest, ms);
+    } else {
+      // The start plays once, then the body loops. When time is up the loop
+      // finishes its round, the end plays, and only then the next action starts.
+      playSteps([...intro, ...body], intro.length);
+      pendingEnd = outro;
+      restTimer = window.setTimeout(endRest, Math.max(0, ms - totalMs(pack, end)));
+    }
+  }
+
+  function endRest(): void {
+    const outro = pendingEnd;
+    window.clearTimeout(restTimer);
+    restTimer = 0;
+    pendingEnd = null;
+    if (!outro) return;
+    finishLoop = () => playSteps(outro, null, undefined, nextRest);
   }
 
   function play(next: DesktopState): void {
@@ -207,6 +255,12 @@ export function createDesktopPlayer<T>(
     ...(import.meta.env?.PROD ? {} : {
       nextRest(): void {
         if (state !== "rest" || reducedMotion()) return;
+        // An action with an end still puts its props away first.
+        if (pendingEnd) {
+          endRest();
+          return;
+        }
+        if (finishLoop || restTimer === 0) return; // already ending
         stop();
         nextRest();
       },

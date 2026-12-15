@@ -212,3 +212,86 @@ test("a late background load failure does not erase the first pose", async () =>
   }, (frame) => seen.push(frame)), /Missing frame/);
   assert.deepEqual(seen, [frames.focus[0]]);
 });
+
+// The built-in pack plus an entry and exit for the game (art still to come).
+function packWithGameProps() {
+  const raw = JSON.parse(readFileSync(manifestUrl, "utf8"));
+  raw.actions["rest-game-start"] = { frames: ["rest-game-start/00.png", "rest-game-start/01.png"], frameMs: [300, 300] };
+  raw.actions["rest-game-end"] = { frames: ["rest-game-end/00.png", "rest-game-end/01.png", "rest-game-end/02.png"], frameMs: 200 };
+  raw.actions["rest-game"].start = "rest-game-start";
+  raw.actions["rest-game"].end = "rest-game-end";
+  return parseManifest(raw, "/packs/ryder/");
+}
+
+test("the game puts its props on first, and away before the next rest action", (t) => {
+  const clock = fakeClock(t);
+  const props = packWithGameProps();
+  const propFrames = Object.fromEntries(desktopActionIds(props).map((id) => [id, props.actions[id].frames]));
+  assert.ok("rest-game-start" in propFrames && "rest-game-end" in propFrames, "entry and exit are loaded");
+  const seen = [];
+  // random 0: rest-game first, for the minimum 8 s.
+  createDesktopPlayer(props, propFrames, (frame) => seen.push(frame), { random: () => 0 }).play("rest");
+  const game = props.actions["rest-game"].frames;
+  clock.advance(600);
+  assert.deepEqual(seen, ["rest-game-start/00.png", "rest-game-start/01.png", game[0]]);
+
+  // Time is up at 8 s minus the 600 ms exit = 7.4 s, inside the second round of play.
+  clock.advance(7400 - 600);
+  assert.ok(!seen.some((frame) => frame.startsWith("rest-game-end/")));
+  // The round finishes (600 ms entry + 2 x 3560 ms = 7720 ms) before the exit starts.
+  clock.advance(7720 - 7400 - 1);
+  assert.equal(seen.at(-1), game.at(-1));
+  clock.advance(1);
+  assert.equal(seen.at(-1), "rest-game-end/00.png");
+  clock.advance(600 - 1);
+  assert.equal(seen.at(-1), "rest-game-end/02.png");
+  clock.advance(1);
+  assert.equal(seen.at(-1), "rest/00.png", "the next rest action starts after the exit");
+  const exit = seen.indexOf("rest-game-end/00.png");
+  assert.deepEqual(seen.slice(exit - 1, exit + 4),
+    [game.at(-1), "rest-game-end/00.png", "rest-game-end/01.png", "rest-game-end/02.png", "rest/00.png"]);
+});
+
+test("the rest slot counts the game's entry and exit", () => {
+  const props = packWithGameProps();
+  // A long entry and exit make the action outgrow the 18 s maximum slot.
+  props.actions["rest-game-start"].frameMs = [6000, 6000];
+  props.actions["rest-game-end"].frameMs = [3000, 3000, 3000];
+  const game = createRestPicker(props, () => 0)();
+  assert.equal(game.id, "rest-game");
+  assert.equal(game.ms, 12000 + total("rest-game") + 9000);
+});
+
+test("leaving rest during the game stops at once, without its exit", (t) => {
+  const clock = fakeClock(t);
+  const props = packWithGameProps();
+  const propFrames = Object.fromEntries(desktopActionIds(props).map((id) => [id, props.actions[id].frames]));
+  const seen = [];
+  const player = createDesktopPlayer(props, propFrames, (frame) => seen.push(frame), { random: () => 0 });
+  player.play("rest");
+  clock.advance(7500);
+  player.play("focus");
+  clock.advance(20000);
+  assert.ok(!seen.some((frame) => frame.startsWith("rest-game-end/")));
+  player.stop();
+  assert.equal(clock.pending(), 0);
+});
+
+test("skipping the game (developer menu) still plays its exit, once", (t) => {
+  const clock = fakeClock(t);
+  const props = packWithGameProps();
+  const propFrames = Object.fromEntries(desktopActionIds(props).map((id) => [id, props.actions[id].frames]));
+  const seen = [];
+  const player = createDesktopPlayer(props, propFrames, (frame) => seen.push(frame), { random: () => 0 });
+  player.play("rest");
+  clock.advance(1000);
+  player.nextRest();
+  player.nextRest();
+  clock.advance(4160 - 1000);
+  assert.equal(seen.at(-1), "rest-game-end/00.png", "the exit starts when the round ends at 4.16 s");
+  player.nextRest();
+  clock.advance(600);
+  assert.equal(seen.filter((frame) => frame === "rest-game-end/00.png").length, 1);
+  assert.equal(seen.at(-1), "rest/00.png");
+  player.stop();
+});
