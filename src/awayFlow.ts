@@ -1,0 +1,227 @@
+import { normalizeAwayProfile, type AwayProfileId } from "./awayProfile.ts";
+import type { AwayScene } from "./awayScenes";
+import type { AwayStage } from "./awayStage";
+import type { Cycle } from "./cycle";
+import type { Reminders } from "./reminders";
+import type { DesktopMode, Mode } from "./types";
+import type { WindowPosition, createWindowManager } from "./windowManager";
+
+// Going away and coming back. Going away first plays a transition (the
+// storyboard, or straight into a built-in scene) across the primary screen,
+// then shows the full-screen away screen. While the transition plays it can
+// still be cancelled, by new input (when wake on activity is allowed) or a
+// right click, which puts the pet back where it was.
+type WindowManager = ReturnType<typeof createWindowManager>;
+
+export type AwayFlowDeps = {
+  scene: HTMLElement;
+  hint: HTMLElement;
+  speech: Pick<HTMLElement, "textContent">;
+  appWindow: Pick<WindowManager, "primaryMonitor" | "outerPosition" | "showAway" | "placeDesktopWindow" | "restoreDesktop">;
+  stage: AwayStage;
+  cycle: Pick<Cycle, "pause" | "resume">;
+  reminders: Pick<Reminders, "pauseVisible" | "showPending">;
+  getMode(): Mode;
+  renderMode(mode: Mode): void;
+  hasWakeConsent(): boolean;
+  readIdleMs(): Promise<number>;
+  closeContextMenu(): void;
+  /** Called after the away animation is cleared (the developer menu restores the saved profile). */
+  onPlaybackCleared?(): void;
+};
+
+export type AwayFlow = ReturnType<typeof createAwayFlow>;
+
+export function createAwayFlow(deps: AwayFlowDeps) {
+  const { scene, stage, cycle, reminders, appWindow } = deps;
+  let returnMode: DesktopMode = "focus";
+  let savedPosition: WindowPosition | null = null;
+  let wakeAfter = Number.POSITIVE_INFINITY;
+  let wakeListenersActive = false;
+  let preparing = false;
+  let active = false;
+  let lastIdleMs: number | null = null;
+  let originalPosition: WindowPosition | null = null;
+
+  function clearPlayback(): void {
+    deps.onPlaybackCleared?.();
+    stage.clear();
+  }
+
+  async function begin(initialIdleMs: number | null = null, preview?: AwayProfileId): Promise<void> {
+    if (deps.getMode() === "away" || active || preparing) return;
+    const selected = normalizeAwayProfile(stage.profile());
+    const profile = preview ?? selected;
+    let loaded: AwayScene | null;
+    try {
+      loaded = await stage.load(profile);
+    } catch {
+      deps.speech.textContent = "暫離動畫載入失敗，請重新嘗試。";
+      return;
+    }
+    const primary = await appWindow.primaryMonitor();
+    if (!primary) return;
+    const position = await appWindow.outerPosition();
+    if (deps.getMode() === "away" || active || preparing || selected !== stage.profile()) return;
+    if (preview) stage.applyProfile(preview);
+    stage.setScene(loaded);
+    deps.closeContextMenu();
+    scene.dataset.awayStoryStatic = "false";
+    scene.dataset.awayStorySign = "false";
+    reminders.pauseVisible();
+    returnMode = deps.getMode() as DesktopMode;
+    originalPosition = position;
+    cycle.pause();
+
+    preparing = true;
+    scene.dataset.transitioning = "true";
+    if (stage.hasScene()) stage.showSceneFrame(0);
+    let baselineIdleMs = initialIdleMs;
+    if (baselineIdleMs === null && deps.hasWakeConsent()) {
+      try {
+        baselineIdleMs = await deps.readIdleMs();
+      } catch {
+        baselineIdleMs = null;
+      }
+    }
+    lastIdleMs = baselineIdleMs;
+
+    try {
+      await appWindow.showAway(primary, "transition");
+    } catch {
+      await cancel();
+      return;
+    }
+
+    preparing = false;
+    active = true;
+    if (stage.hasScene()) {
+      // Built-in scenes are wakeable from the start, even while the curtain moves.
+      await finish();
+    } else {
+      stage.playStoryboard(() => active, () => void finish());
+    }
+  }
+
+  async function finish(): Promise<void> {
+    if (!active) return;
+    const primary = await appWindow.primaryMonitor();
+    if (!primary) {
+      await cancel();
+      return;
+    }
+    const position = originalPosition;
+    active = false;
+    preparing = true;
+    lastIdleMs = null;
+    originalPosition = null;
+    await enter(position);
+    if (deps.getMode() !== "away") {
+      await cancel();
+      return;
+    }
+    preparing = false;
+    scene.dataset.awayStoryStatic = "true";
+    scene.dataset.transitioning = "false";
+    scene.dataset.awayStorySign = String(!stage.hasScene());
+    stage.playScene();
+  }
+
+  async function cancel(): Promise<void> {
+    if (!active && !preparing) return;
+    active = false;
+    preparing = false;
+    clearPlayback();
+    stage.stopStoryboard();
+    lastIdleMs = null;
+    scene.dataset.transitioning = "false";
+    scene.dataset.awayStorySign = "false";
+    scene.dataset.awayStoryStatic = "false";
+    const position = originalPosition;
+    originalPosition = null;
+    await appWindow.placeDesktopWindow(position);
+    cycle.resume();
+    deps.renderMode(deps.getMode());
+    reminders.showPending();
+  }
+
+  async function enter(positionBeforeTransition: WindowPosition | null = null): Promise<void> {
+    const primary = await appWindow.primaryMonitor();
+    if (!primary) return;
+
+    reminders.pauseVisible();
+    cycle.pause();
+    const mode = deps.getMode();
+    returnMode = mode === "away" ? returnMode : mode;
+    savedPosition = positionBeforeTransition ?? await appWindow.outerPosition();
+    deps.renderMode("away");
+    wakeAfter = Date.now() + 700;
+    const wakeEnabled = deps.hasWakeConsent();
+    deps.hint.textContent = wakeEnabled
+      ? "移動滑鼠或按任意鍵回來 · 右鍵結束暫離"
+      : "隱私喚回已關閉，請按右鍵結束暫離";
+    setWakeListeners(wakeEnabled);
+    await appWindow.showAway(primary, "away");
+  }
+
+  async function leave(nextMode: DesktopMode = returnMode): Promise<void> {
+    clearPlayback();
+    setWakeListeners(false);
+    scene.dataset.awayStoryStatic = "false";
+    scene.dataset.awayStorySign = "false";
+    deps.renderMode(nextMode);
+    await appWindow.restoreDesktop(savedPosition);
+    cycle.resume();
+    reminders.showPending();
+    wakeAfter = Number.POSITIVE_INFINITY;
+  }
+
+  function handlePointerMove(): void {
+    if (deps.getMode() === "away" && Date.now() >= wakeAfter) void leave();
+  }
+
+  function handleKeydown(event: KeyboardEvent): void {
+    if (deps.getMode() !== "away" || ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    void leave();
+  }
+
+  function setWakeListeners(enabled: boolean): void {
+    if (enabled === wakeListenersActive) return;
+    wakeListenersActive = enabled;
+    if (enabled) {
+      window.addEventListener("pointermove", handlePointerMove);
+      window.addEventListener("keydown", handleKeydown, true);
+    } else {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("keydown", handleKeydown, true);
+    }
+  }
+
+  return {
+    /** The transition has started but is not yet playing on screen. */
+    isPreparing: (): boolean => preparing,
+    /** The transition is playing and can be cancelled by input. */
+    isTransitionActive: (): boolean => active,
+    isTransitioning: (): boolean => active || preparing,
+    begin,
+    cancel,
+    leave,
+    setWakeListeners,
+
+    /** Cancels the playing transition once the idle time drops, i.e. on new input. */
+    async noteTransitionIdle(idleMs: number): Promise<void> {
+      if (lastIdleMs !== null && idleMs < lastIdleMs) {
+        await cancel();
+        return;
+      }
+      lastIdleMs = idleMs;
+    },
+
+    /** Forgets the idle time seen so far (after the window was hidden). */
+    resetIdleBaseline(): void {
+      lastIdleMs = null;
+    },
+  };
+}

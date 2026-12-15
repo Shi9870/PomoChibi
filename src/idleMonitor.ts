@@ -1,0 +1,114 @@
+import type { AwayFlow } from "./awayFlow";
+import type { Mode } from "./types";
+
+// Automatic away (privacy settings). Only with the user's consent, the app asks
+// Windows once a second how long the system has had no input; after the chosen
+// threshold it goes away, and new input during the transition cancels it.
+const CONSENT_STORAGE_KEY = "pomo-chibi.activity-wake-consent.v2";
+const LEGACY_CONSENT_STORAGE_KEY = "pomo-chibi.activity-wake-consent.v1";
+const THRESHOLD_STORAGE_KEY = "pomo-chibi.idle-threshold-minutes.v1";
+const CHECK_INTERVAL_MS = 1000;
+
+export function hasActivityWakeConsent(): boolean {
+  return localStorage.getItem(CONSENT_STORAGE_KEY) === "true";
+}
+
+/** The v1 consent was asked with different wording, so it no longer counts. */
+export function forgetLegacyConsent(): void {
+  localStorage.removeItem(LEGACY_CONSENT_STORAGE_KEY);
+}
+
+export type IdleMonitorDeps = {
+  isWindowVisible(): Promise<boolean>;
+  readIdleMs(): Promise<number>;
+  getMode(): Mode;
+  away: Pick<AwayFlow, "isPreparing" | "isTransitionActive" | "isTransitioning" | "begin" | "cancel" | "noteTransitionIdle" | "resetIdleBaseline">;
+};
+
+export type IdleMonitor = ReturnType<typeof createIdleMonitor>;
+
+export function createIdleMonitor(deps: IdleMonitorDeps) {
+  const { away } = deps;
+  let thresholdMinutes: number | null = null;
+  let interval = 0;
+  let startedAt = 0;
+  let wasVisible = true;
+  let checkInFlight = false;
+
+  async function poll(): Promise<void> {
+    if (checkInFlight || !hasActivityWakeConsent() || thresholdMinutes === null) return;
+    checkInFlight = true;
+    try {
+      const visible = await deps.isWindowVisible();
+      if (!visible) {
+        wasVisible = false;
+        startedAt = Date.now();
+        return;
+      }
+      if (!wasVisible) {
+        // Shown again from the tray: start counting from now.
+        wasVisible = true;
+        startedAt = Date.now();
+        away.resetIdleBaseline();
+        return;
+      }
+      const mode = deps.getMode();
+      if (mode === "away" && !away.isTransitionActive() && !away.isPreparing()) return;
+      if (away.isPreparing()) return;
+
+      const idleDurationMs = await deps.readIdleMs();
+      if (!Number.isFinite(idleDurationMs) || idleDurationMs < 0) return;
+
+      if (away.isTransitionActive()) {
+        await away.noteTransitionIdle(idleDurationMs);
+        return;
+      }
+
+      if (deps.getMode() === "away" || Date.now() - startedAt < thresholdMinutes * 60_000) return;
+      if (idleDurationMs >= thresholdMinutes * 60_000) await away.begin(idleDurationMs);
+    } catch {
+      // Fail closed: API errors never trigger automatic away.
+    } finally {
+      checkInFlight = false;
+    }
+  }
+
+  function start(): void {
+    window.clearInterval(interval);
+    interval = 0;
+    if (!hasActivityWakeConsent() || thresholdMinutes === null) return;
+    startedAt = Date.now();
+    wasVisible = true;
+    interval = window.setInterval(() => void poll(), CHECK_INTERVAL_MS);
+  }
+
+  function stop(): void {
+    window.clearInterval(interval);
+    interval = 0;
+    startedAt = 0;
+    if (away.isTransitioning()) void away.cancel();
+  }
+
+  return {
+    thresholdMinutes: (): number | null => thresholdMinutes,
+
+    loadThreshold(): void {
+      const saved = Number(localStorage.getItem(THRESHOLD_STORAGE_KEY));
+      thresholdMinutes = Number.isInteger(saved) && saved >= 1 && saved <= 240 ? saved : null;
+    },
+
+    /** Saves the consent and threshold, then starts or stops watching. */
+    saveSettings(enabled: boolean, minutes: number): void {
+      localStorage.setItem(CONSENT_STORAGE_KEY, String(enabled));
+      if (enabled) {
+        thresholdMinutes = minutes;
+        localStorage.setItem(THRESHOLD_STORAGE_KEY, String(minutes));
+        start();
+      } else {
+        stop();
+      }
+    },
+
+    start,
+  };
+}

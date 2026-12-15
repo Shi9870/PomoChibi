@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createAwayFlow } from "../src/awayFlow.ts";
+import { createIdleMonitor } from "../src/idleMonitor.ts";
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const CONSENT_KEY = "pomo-chibi.activity-wake-consent.v2";
+const THRESHOLD_KEY = "pomo-chibi.idle-threshold-minutes.v1";
+
+function storage(values = {}) {
+  const map = new Map(Object.entries(values));
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: (key) => map.delete(key),
+  };
+}
+
+function flowFixture({ consent = true, profile = "default", loadFails = false } = {}) {
+  const listeners = new Map();
+  globalThis.window = {
+    addEventListener: (type, handler) => listeners.set(type, handler),
+    removeEventListener: (type) => listeners.delete(type),
+  };
+  const state = { mode: "focus", calls: [], story: null, sceneActive: false };
+  const scene = { dataset: { awayProfile: profile } };
+  const hint = { textContent: "" };
+  const speech = { textContent: "" };
+  const log = (...entry) => state.calls.push(entry.length === 1 ? entry[0] : entry);
+  const stage = {
+    profile: () => scene.dataset.awayProfile,
+    hasScene: () => state.sceneActive,
+    applyProfile: (next) => { scene.dataset.awayProfile = next; },
+    async load(id) {
+      if (loadFails) throw new Error("missing art");
+      return id === "default" ? null : { id };
+    },
+    setScene: (loaded) => { state.sceneActive = loaded !== null; },
+    showSceneFrame: () => {},
+    playStoryboard: (isPlaying, onDone) => { state.story = { isPlaying, onDone }; },
+    stopStoryboard: () => log("stopStoryboard"),
+    playScene: () => log("playScene"),
+    clear: () => { state.sceneActive = false; log("clear"); },
+  };
+  const away = createAwayFlow({
+    scene, hint, speech, stage,
+    appWindow: {
+      primaryMonitor: async () => ({ name: "primary" }),
+      outerPosition: async () => ({ x: 10, y: 20 }),
+      showAway: async (_monitor, kind) => log("showAway", kind),
+      placeDesktopWindow: async (position) => log("place", position),
+      restoreDesktop: async (position) => log("restore", position),
+    },
+    cycle: { pause: () => log("cycle.pause"), resume: () => log("cycle.resume") },
+    reminders: { pauseVisible: () => log("reminders.pause"), showPending: () => log("reminders.show") },
+    getMode: () => state.mode,
+    renderMode: (next) => { state.mode = next; },
+    hasWakeConsent: () => consent,
+    readIdleMs: async () => 5000,
+    closeContextMenu: () => {},
+  });
+  return { away, state, scene, hint, speech, listeners };
+}
+
+test("the default storyboard plays, then the away screen shows and waking restores the pet", async () => {
+  const { away, state, scene, listeners } = flowFixture();
+  await away.begin();
+  assert.equal(away.isTransitionActive(), true);
+  assert.equal(scene.dataset.transitioning, "true");
+  assert.ok(state.calls.some((call) => call[0] === "showAway" && call[1] === "transition"));
+
+  state.story.onDone();
+  await flush();
+  assert.equal(state.mode, "away");
+  assert.equal(away.isTransitioning(), false);
+  assert.equal(scene.dataset.awayStoryStatic, "true");
+  assert.equal(scene.dataset.awayStorySign, "true", "the storyboard ends holding the sign");
+  assert.ok(listeners.has("pointermove") && listeners.has("keydown"));
+
+  state.calls.length = 0;
+  await away.leave();
+  assert.equal(state.mode, "focus");
+  assert.deepEqual(state.calls.filter((call) => call[0] === "restore"), [["restore", { x: 10, y: 20 }]]);
+  assert.ok(state.calls.includes("cycle.resume"));
+  assert.equal(listeners.size, 0);
+});
+
+test("a built-in scene goes straight to the away screen and loops", async () => {
+  const { away, state, scene } = flowFixture({ profile: "eating" });
+  state.mode = "rest";
+  await away.begin();
+  assert.equal(state.mode, "away");
+  assert.equal(scene.dataset.awayStorySign, "false");
+  assert.ok(state.calls.includes("playScene"));
+  await away.leave();
+  assert.equal(state.mode, "rest", "returns to the mode it left from");
+});
+
+test("new input during the transition cancels it and puts the pet back", async () => {
+  const { away, state, scene } = flowFixture();
+  await away.begin();
+  await away.noteTransitionIdle(6000);
+  assert.equal(away.isTransitionActive(), true, "idle time still growing");
+  await away.noteTransitionIdle(200);
+  assert.equal(away.isTransitioning(), false);
+  assert.equal(state.mode, "focus");
+  assert.equal(scene.dataset.transitioning, "false");
+  assert.deepEqual(state.calls.filter((call) => call[0] === "place"), [["place", { x: 10, y: 20 }]]);
+  assert.ok(state.calls.includes("cycle.resume"));
+  assert.equal(state.story.isPlaying(), false, "the storyboard stops");
+});
+
+test("without consent there is no wake on input, only the right-click hint", async () => {
+  const { away, state, hint, listeners } = flowFixture({ consent: false, profile: "cooking" });
+  await away.begin();
+  assert.equal(state.mode, "away");
+  assert.equal(listeners.size, 0);
+  assert.match(hint.textContent, /右鍵/);
+});
+
+test("art that fails to load leaves the pet on the desktop", async () => {
+  const { away, state, speech } = flowFixture({ loadFails: true });
+  await away.begin();
+  assert.equal(state.mode, "focus");
+  assert.equal(away.isTransitioning(), false);
+  assert.match(speech.textContent, /載入失敗/);
+});
+
+function idleFixture(t, { visible = () => true } = {}) {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 0 });
+  globalThis.window = globalThis;
+  globalThis.localStorage = storage({ [CONSENT_KEY]: "true", [THRESHOLD_KEY]: "1" });
+  const state = { idleMs: 0, begun: [], resets: 0 };
+  const idle = createIdleMonitor({
+    isWindowVisible: async () => visible(),
+    readIdleMs: async () => state.idleMs,
+    getMode: () => "focus",
+    away: {
+      isPreparing: () => false,
+      isTransitionActive: () => false,
+      isTransitioning: () => false,
+      begin: async (ms) => { state.begun.push(ms); },
+      cancel: async () => {},
+      noteTransitionIdle: async () => {},
+      resetIdleBaseline: () => { state.resets += 1; },
+    },
+  });
+  idle.loadThreshold();
+  return { idle, state };
+}
+
+async function idleFor(t, state, seconds) {
+  for (let i = 0; i < seconds; i += 1) {
+    state.idleMs += 1000;
+    t.mock.timers.tick(1000);
+    await flush();
+  }
+}
+
+test("automatic away starts once the threshold passes with no input", async (t) => {
+  const { idle, state } = idleFixture(t);
+  idle.start();
+  await idleFor(t, state, 59);
+  assert.deepEqual(state.begun, []);
+  await idleFor(t, state, 1);
+  assert.deepEqual(state.begun, [60_000]);
+});
+
+test("time while the window is hidden does not count toward automatic away", async (t) => {
+  let visible = true;
+  const { idle, state } = idleFixture(t, { visible: () => visible });
+  idle.start();
+  visible = false;
+  await idleFor(t, state, 90);
+  visible = true;
+  await idleFor(t, state, 1);
+  assert.equal(state.resets, 1);
+  await idleFor(t, state, 59);
+  assert.deepEqual(state.begun, [], "the count restarts when the window is shown");
+  await idleFor(t, state, 1);
+  assert.equal(state.begun.length, 1);
+});
+
+test("without a saved threshold the monitor does not start", async (t) => {
+  const { idle, state } = idleFixture(t);
+  globalThis.localStorage.removeItem(THRESHOLD_KEY);
+  idle.loadThreshold();
+  idle.start();
+  await idleFor(t, state, 120);
+  assert.deepEqual(state.begun, []);
+});
