@@ -11,7 +11,7 @@ import {
 } from "@tauri-apps/api/window";
 
 import { drawScene, frameSize, loadScene, playScene, sceneNotes, type AwayScene, type SceneId } from "./awayScenes";
-import { createDesktopPlayer, loadDesktopFrames, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
+import { createDesktopPlayer, loadDesktopFrame, loadDesktopFrames, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
 
 type Mode = "focus" | "rest" | "away";
 type DesktopMode = Exclude<Mode, "away">;
@@ -88,31 +88,22 @@ let activeScene: AwayScene | null = null;
 let stopScene: (() => void) | null = null;
 let awayStoryFrames: ImageBitmap[] = [];
 let awayStoryCurrentStep: AwayStoryStep | null = null;
-const awayStoryImage = new Image();
-awayStoryImage.src = "/assets/away/default.png";
-const awayStoryImageReady: Promise<void> = awayStoryImage
-  .decode()
-  .then(() => {
-    const frameWidth = Math.floor(awayStoryImage.naturalWidth / AWAY_STORY_COLUMNS);
-    const frameHeight = Math.floor(awayStoryImage.naturalHeight / AWAY_STORY_ROWS);
-    return Promise.all(
-      Array.from({ length: AWAY_STORY_FRAME_COUNT }, (_, frame) =>
-        createImageBitmap(
-          awayStoryImage,
-          (frame % AWAY_STORY_COLUMNS) * frameWidth,
-          Math.floor(frame / AWAY_STORY_COLUMNS) * frameHeight,
-          frameWidth,
-          frameHeight,
-        ),
-      ),
-    );
-  })
-  .then((frames) => {
-    awayStoryFrames = frames;
-  })
-  .catch(() => {
-    awayStoryFrames = [];
-  });
+let awayStoryImageReady: Promise<void> | undefined;
+
+async function loadAwayStory(): Promise<void> {
+  const image = new Image();
+  image.src = "/assets/away/default.png";
+  await image.decode();
+  const width = Math.floor(image.naturalWidth / AWAY_STORY_COLUMNS);
+  const height = Math.floor(image.naturalHeight / AWAY_STORY_ROWS);
+  awayStoryFrames = await Promise.all(
+    Array.from({ length: AWAY_STORY_FRAME_COUNT }, (_, frame) =>
+      createImageBitmap(image, (frame % AWAY_STORY_COLUMNS) * width,
+        Math.floor(frame / AWAY_STORY_COLUMNS) * height, width, height),
+    ),
+  );
+}
+
 window.addEventListener("resize", () => {
   if (awayStoryCurrentStep && awayStorySprite.getClientRects().length > 0) showAwayStoryStep(awayStoryCurrentStep);
 });
@@ -708,9 +699,14 @@ async function beginAwayTransition(initialIdleMs: number | null = null, preview?
   const profile = import.meta.env.DEV && preview ? preview : selected;
   let loaded: AwayScene | null = null;
   try {
-    if (profile === "default") await awayStoryImageReady;
-    else loaded = await loadScene(profile);
+    if (profile === "default") {
+      awayStoryImageReady ??= loadAwayStory();
+      await awayStoryImageReady;
+    } else {
+      loaded = await loadScene(profile);
+    }
   } catch {
+    if (profile === "default") awayStoryImageReady = undefined;
     speech.textContent = "暫離動畫載入失敗，請重新嘗試。";
     return;
   }
@@ -1325,7 +1321,11 @@ reminderSettingsForm.addEventListener("submit", (event) => {
 document.querySelector<HTMLButtonElement>("#reminder-settings-cancel")!.addEventListener("click", closeReminderSettings);
 reminderSettingsDialog.addEventListener("close", () => void appWindow.setFocusable(false));
 
-void loadDesktopFrames()
+void loadDesktopFrames(loadDesktopFrame, (frame) => {
+  if (desktopStateNow() === "focus" && !awayTransitionPreparing && !awayTransitionActive) {
+    drawPetFrame(frame);
+  }
+})
   .then((frames) => {
     desktopPlayer = createDesktopPlayer(frames, drawPetFrame, { reducedMotion: () => reducedMotionQuery.matches });
     updateDesktopAnimation();

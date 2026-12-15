@@ -23,8 +23,8 @@ export default defineConfig(() => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // 3. Keep Rust build output, package caches and bootstrap files out of the web watcher.
+      ignored: ["**/src-tauri/**", "**/.tools/**", "**/.bootstrap/**"],
     },
   },
 }));

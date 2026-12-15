@@ -40,20 +40,32 @@ function frameAt<T>(frames: DesktopFrames<T>, path: string): T {
   return frames.idle[0];
 }
 
-export async function loadDesktopFrames(): Promise<DesktopFrames<ImageBitmap>> {
-  const loadFrame = async (path: string): Promise<ImageBitmap> => {
-    const image = new Image();
-    image.src = `/assets/desktop/${path}`;
-    await image.decode();
-    if (image.naturalWidth !== frameSize || image.naturalHeight !== frameSize) {
-      throw new Error(`Unexpected desktop frame size: ${path}`);
-    }
-    return createImageBitmap(image);
-  };
-  const entries = await Promise.all(
-    (Object.keys(actions) as DesktopActionId[]).map(async (id) => [id, await Promise.all(actions[id].frames.map(loadFrame))] as const),
-  );
-  return Object.fromEntries(entries) as DesktopFrames<ImageBitmap>;
+export async function loadDesktopFrame(path: string): Promise<ImageBitmap> {
+  const image = new Image();
+  image.src = `/assets/desktop/${path}`;
+  await image.decode();
+  if (image.naturalWidth !== frameSize || image.naturalHeight !== frameSize) {
+    throw new Error(`Unexpected desktop frame size: ${path}`);
+  }
+  return createImageBitmap(image);
+}
+
+// Show the initial pose as soon as it decodes. Reuse it in the animation,
+// and keep the rest of the pack out of the first batch of image requests.
+export async function loadDesktopFrames<T>(
+  load: (path: string) => Promise<T>,
+  showFirst: (frame: T) => void,
+): Promise<DesktopFrames<T>> {
+  const focus = await Promise.all(actions.focus.frames.map(async (path, index) => {
+    const frame = await load(path);
+    if (index === 0) showFirst(frame);
+    return frame;
+  }));
+  const others = (Object.keys(actions) as DesktopActionId[]).filter((id) => id !== "focus");
+  const entries = await Promise.all(others.map(async (id) =>
+    [id, await Promise.all(actions[id].frames.map(load))] as const,
+  ));
+  return { ...Object.fromEntries(entries), focus } as DesktopFrames<T>;
 }
 
 const MIN_REMINDER_MS = 8000;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { createDesktopPlayer, createRestPicker, frameSize, reminderDurationMs } from "../src/desktopPet.ts";
+import { createDesktopPlayer, createRestPicker, frameSize, loadDesktopFrames, reminderDurationMs } from "../src/desktopPet.ts";
 import pack from "../src/desktopPet.json" with { type: "json" };
 
 const ms = (id) => pack.actions[id].frames.map((_, i) => {
@@ -186,4 +186,43 @@ test("rest skip cannot interrupt focus, reminders or reduced motion", (t) => {
     }
     player.stop();
   }
+});
+
+test("first focus pose renders before the rest of the pack and is reused", async () => {
+  const slowFocus = Promise.withResolvers();
+  const slowBackground = Promise.withResolvers();
+  const backgroundStarted = Promise.withResolvers();
+  const visible = Promise.withResolvers();
+  const requested = [];
+  const first = { path: "focus/00.png" };
+  const loading = loadDesktopFrames(async (path) => {
+    requested.push(path);
+    if (path === first.path) return first;
+    if (path === "focus/01.png") await slowFocus.promise;
+    if (path === "rest/00.png") {
+      backgroundStarted.resolve();
+      await slowBackground.promise;
+    }
+    return { path };
+  }, visible.resolve);
+  assert.equal(await visible.promise, first);
+  assert.deepEqual(requested, frames.focus);
+  slowFocus.resolve();
+  await backgroundStarted.promise;
+  slowBackground.resolve();
+  const loaded = await loading;
+  assert.equal(loaded.focus[0], first);
+  assert.deepEqual(requested.sort(), Object.values(frames).flat().sort());
+  for (const [id, images] of Object.entries(loaded)) {
+    assert.deepEqual(images.map((image) => image.path), frames[id]);
+  }
+});
+
+test("a late background load failure does not erase the first pose", async () => {
+  const seen = [];
+  await assert.rejects(loadDesktopFrames(async (path) => {
+    if (path === "rest/00.png") throw new Error("Missing frame");
+    return path;
+  }, (frame) => seen.push(frame)), /Missing frame/);
+  assert.deepEqual(seen, [frames.focus[0]]);
 });
