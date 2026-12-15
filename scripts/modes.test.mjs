@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createCycle, DEFAULT_CYCLE_SETTINGS } from "../src/cycle.ts";
+import { reminderDurationMs } from "../src/desktopPet.ts";
+import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } from "../src/modes.ts";
+import { createReminders } from "../src/reminders.ts";
+
+test("mode changes from the buttons and the menu", () => {
+  const cases = [
+    // current, next, transitioning, cycle → result
+    ["focus", "rest", false, false, "switch"],
+    ["rest", "focus", false, false, "switch"],
+    ["focus", "focus", false, false, "switch"],
+    ["focus", "away", false, false, "begin-away"],
+    ["rest", "away", false, true, "begin-away"],
+    ["away", "away", false, false, "none"],
+    ["away", "focus", false, false, "leave-away"],
+    ["away", "rest", false, false, "leave-away"],
+    // During a cycle only going away is allowed.
+    ["focus", "rest", false, true, "ignore"],
+    ["away", "focus", false, true, "ignore"],
+    // While the away transition plays, everything waits.
+    ["focus", "away", true, false, "ignore"],
+    ["focus", "rest", true, false, "ignore"],
+  ];
+  for (const [current, next, transitioning, cycle, expected] of cases) {
+    assert.equal(modeChange(current, next, transitioning, cycle), expected, `${current} → ${next} (transition ${transitioning}, cycle ${cycle})`);
+  }
+});
+
+test("the desktop pet plays the reminder action while one is visible", () => {
+  assert.equal(desktopStateFor("focus", []), "focus");
+  assert.equal(desktopStateFor("rest", []), "rest");
+  assert.equal(desktopStateFor("rest", ["water"]), "water");
+  assert.equal(desktopStateFor("focus", ["movement"]), "movement");
+  assert.equal(desktopStateFor("rest", ["water", "movement"]), "water movement");
+  assert.equal(desktopStateFor("rest", ["movement", "water"]), "water movement");
+  assert.equal(desktopStateFor("away", ["water"]), "hidden");
+});
+
+test("the speech bubble shows the reminder, else the mode's line, and nothing when away", () => {
+  assert.equal(speechFor("focus", null), modeCopy.focus.speech);
+  assert.equal(speechFor("rest", "喝口水吧！"), "喝口水吧！");
+  assert.equal(speechFor("away", "喝口水吧！"), "");
+});
+
+test("reminders show only on the desktop and, during a cycle, only in rest", () => {
+  assert.equal(canShowReminder("focus", false, false), true);
+  assert.equal(canShowReminder("rest", false, false), true);
+  assert.equal(canShowReminder("away", false, false), false);
+  assert.equal(canShowReminder("focus", true, false), false);
+  assert.equal(canShowReminder("focus", false, true), false);
+  assert.equal(canShowReminder("rest", false, true), true);
+});
+
+// The cycle and reminder modules wired as main.ts wires them, with fake time.
+function app(t, reminderSettings) {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 0 });
+  globalThis.window = globalThis;
+  const store = new Map([["pomo-chibi.reminder-settings.v1", JSON.stringify(reminderSettings)]]);
+  globalThis.localStorage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
+  const state = { mode: "focus", pet: "focus" };
+  const scene = { dataset: {} };
+  const speech = { textContent: "" };
+  const updatePet = () => { state.pet = desktopStateFor(state.mode, reminders.activeIds()); };
+  const renderMode = (next) => {
+    state.mode = next;
+    speech.textContent = speechFor(next, reminders.activeText());
+    updatePet();
+  };
+  const cycle = createCycle({
+    timer: { hidden: true, textContent: "" },
+    getMode: () => state.mode,
+    renderMode,
+    showPendingReminders: () => reminders.showPending(),
+    pauseVisibleReminder: () => reminders.pauseVisible(),
+  });
+  const reminders = createReminders({
+    scene, speech,
+    canShow: () => canShowReminder(state.mode, false, cycle.isActive()),
+    idleSpeech: () => speechFor(state.mode, null),
+    onChange: updatePet,
+    durationMs: () => reminderDurationMs(desktopStateFor(state.mode, reminders.activeIds())),
+  });
+  cycle.saveSettings({ ...DEFAULT_CYCLE_SETTINGS, focusMinutes: 3, restMinutes: 2, soundEnabled: false });
+  reminders.loadSettings();
+  return { cycle, reminders, state, speech };
+}
+
+test("a reminder due in a focus phase waits for the rest phase", (t) => {
+  const { cycle, state, speech } = app(t, { water: { enabled: true, intervalMinutes: 1 } });
+  cycle.start();
+  t.mock.timers.tick(2 * 60_000);
+  assert.equal(state.mode, "focus");
+  assert.equal(state.pet, "focus", "no reminder during focus");
+  t.mock.timers.tick(60_000);
+  assert.equal(state.mode, "rest");
+  assert.equal(state.pet, "water");
+  assert.equal(speech.textContent, "喝口水吧！");
+  t.mock.timers.tick(8000);
+  assert.equal(state.pet, "rest");
+  assert.equal(speech.textContent, modeCopy.rest.speech);
+});
+
+test("a reminder cut short by the end of rest comes back in the next rest", (t) => {
+  const { cycle, reminders, state } = app(t, { water: { enabled: true, intervalMinutes: 1 } });
+  cycle.start();
+  t.mock.timers.tick(3 * 60_000);
+  assert.equal(state.mode, "rest");
+  assert.equal(state.pet, "water");
+  t.mock.timers.tick(4000);
+  cycle.expire(); // rest ends while the reminder is still on screen
+  assert.equal(state.mode, "focus");
+  assert.equal(state.pet, "focus");
+  assert.deepEqual(reminders.activeIds(), []);
+  t.mock.timers.tick(3 * 60_000);
+  assert.equal(state.mode, "rest");
+  assert.equal(state.pet, "water");
+});
+
+test("two reminders that meet are shown together for the longer combined time", (t) => {
+  const { state } = app(t, {
+    water: { enabled: true, intervalMinutes: 1 },
+    movement: { enabled: true, intervalMinutes: 1 },
+  });
+  t.mock.timers.tick(60_000);
+  assert.equal(state.pet, "water movement");
+  t.mock.timers.tick(8000);
+  assert.equal(state.pet, "water movement", "still showing after 8 s");
+  t.mock.timers.tick(4800);
+  assert.equal(state.pet, "focus", "ends at 12.8 s");
+});

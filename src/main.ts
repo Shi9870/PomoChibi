@@ -8,10 +8,11 @@ import { createCycle } from "./cycle";
 import { createDesktopPlayer, loadDesktopFrame, loadDesktopFrames, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
 import { createDevMenu } from "./devMenu";
 import { createIdleMonitor, forgetLegacyConsent, hasActivityWakeConsent } from "./idleMonitor";
+import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } from "./modes";
 import { createReminders } from "./reminders";
 import { createSettings } from "./settings";
 import { createStateControls } from "./stateControls";
-import type { Mode } from "./types";
+import type { DesktopMode, Mode } from "./types";
 import { createWindowManager } from "./windowManager";
 
 // Entry point: owns the current mode and the desktop pet, and wires the
@@ -24,12 +25,6 @@ const speech = document.querySelector<HTMLElement>("#speech")!;
 const petCanvas = document.querySelector<HTMLCanvasElement>("#pet-canvas")!;
 const petContext = petCanvas.getContext("2d", { alpha: true })!;
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-
-const copy: Record<Mode, { label: string; speech: string }> = {
-  focus: { label: "專注中", speech: "一起安靜專注吧。" },
-  rest: { label: "休息中", speech: "喝口水，伸展一下。" },
-  away: { label: "暫離中", speech: "主人暫離中" },
-};
 
 let mode: Mode = "focus";
 let desktopPlayer: DesktopPlayer | null = null;
@@ -53,9 +48,8 @@ const cycle = createCycle({
 const reminders = createReminders({
   scene,
   speech,
-  // Reminders wait while away and, during a cycle, until the rest phase.
-  canShow: () => mode !== "away" && !away.isTransitioning() && (!cycle.isActive() || mode === "rest"),
-  idleSpeech: () => (mode === "away" ? "" : copy[mode].speech),
+  canShow: () => canShowReminder(mode, away.isTransitioning(), cycle.isActive()),
+  idleSpeech: () => speechFor(mode, null),
   onChange: updateDesktopAnimation,
   durationMs: () => reminderDurationMs(desktopStateNow()),
 });
@@ -132,8 +126,8 @@ const menu = createContextMenu({
 function renderMode(nextMode: Mode): void {
   mode = nextMode;
   scene.dataset.mode = nextMode;
-  stateName.textContent = copy[nextMode].label;
-  speech.textContent = nextMode === "away" ? "" : reminders.activeText() ?? copy[nextMode].speech;
+  stateName.textContent = modeCopy[nextMode].label;
+  speech.textContent = speechFor(nextMode, reminders.activeText());
   document.querySelectorAll<HTMLButtonElement>("[data-state]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.state === nextMode));
     button.disabled = cycle.isActive();
@@ -142,32 +136,22 @@ function renderMode(nextMode: Mode): void {
 }
 
 async function setMode(nextMode: Mode): Promise<void> {
-  if (away.isTransitioning()) return;
-  if (cycle.isActive() && nextMode !== "away") return;
+  const change = modeChange(mode, nextMode, away.isTransitioning(), cycle.isActive());
+  if (change === "ignore") return;
   menu.close();
-  if (nextMode === "away") {
-    if (mode !== "away") await away.begin();
-    return;
+  if (change === "begin-away") {
+    await away.begin();
+  } else if (change === "leave-away") {
+    await away.leave(nextMode as DesktopMode);
+  } else if (change === "switch") {
+    renderMode(nextMode);
+    reminders.showPending();
   }
-  if (mode === "away") {
-    await away.leave(nextMode);
-    return;
-  }
-  renderMode(nextMode);
-  reminders.showPending();
 }
 
-// The desktop pet shows the reminder action while a reminder is visible,
-// otherwise the current mode's animation (desktop-v5 frames, see desktopPet.ts).
+// desktop-v5 frames, see desktopPet.ts.
 function desktopStateNow(): DesktopState {
-  if (mode === "away") return "hidden";
-  const activeIds = reminders.activeIds();
-  const water = activeIds.includes("water");
-  const movement = activeIds.includes("movement");
-  if (water && movement) return "water movement";
-  if (water) return "water";
-  if (movement) return "movement";
-  return mode === "rest" ? "rest" : "focus";
+  return desktopStateFor(mode, reminders.activeIds());
 }
 
 function updateDesktopAnimation(): void {
