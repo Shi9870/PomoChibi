@@ -130,7 +130,10 @@ function renderMode(nextMode: Mode): void {
   speech.textContent = speechFor(nextMode, reminders.activeText());
   document.querySelectorAll<HTMLButtonElement>("[data-state]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.state === nextMode));
-    button.disabled = cycle.isActive();
+    // Disabled exactly when setMode would refuse it: during a cycle that is
+    // focus and rest (the cycle switches those), but going away still works.
+    const target = button.dataset.state as Mode;
+    button.disabled = modeChange(nextMode, target, false, cycle.isActive()) === "ignore";
   });
   updateDesktopAnimation();
 }

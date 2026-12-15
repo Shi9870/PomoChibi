@@ -19,6 +19,8 @@ test("mode changes from the buttons and the menu", () => {
     // During a cycle only going away is allowed.
     ["focus", "rest", false, true, "ignore"],
     ["away", "focus", false, true, "ignore"],
+    ["focus", "focus", false, true, "ignore"],
+    ["focus", "away", false, true, "begin-away"],
     // While the away transition plays, everything waits.
     ["focus", "away", true, false, "ignore"],
     ["focus", "rest", true, false, "ignore"],
