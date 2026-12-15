@@ -1,14 +1,6 @@
 /// <reference types="vite/client" />
 import { invoke } from "@tauri-apps/api/core";
-import {
-  availableMonitors,
-  getCurrentWindow,
-  LogicalSize,
-  PhysicalPosition,
-  PhysicalSize,
-  primaryMonitor,
-  type Monitor,
-} from "@tauri-apps/api/window";
+import { createWindowManager, type WindowPosition } from "./windowManager";
 
 import { drawScene, frameSize, loadScene, playScene, sceneNotes, type AwayScene, type SceneId } from "./awayScenes";
 import { createDesktopPlayer, loadDesktopFrame, loadDesktopFrames, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
@@ -21,8 +13,6 @@ type ReminderConfig = { enabled: boolean; intervalMinutes: number };
 type AwayStoryAnchor = "left" | "right" | "bottom";
 type AwayStoryStep = { frame: number; anchor: AwayStoryAnchor; durationMs: number; scale?: number; showSign?: boolean; visible?: boolean };
 
-const DESKTOP_SIZE = new LogicalSize(320, 280);
-const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
 const AWAY_MESSAGE_STORAGE_KEY = "pomo-chibi.away-message.v1";
 const AWAY_PROFILE_STORAGE_KEY = "pomo-chibi.away-profile.v1";
 const ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v2";
@@ -138,14 +128,11 @@ const waterReminderEnabled = document.querySelector<HTMLInputElement>("#water-re
 const waterReminderInterval = document.querySelector<HTMLInputElement>("#water-reminder-interval")!;
 const movementReminderEnabled = document.querySelector<HTMLInputElement>("#movement-reminder-enabled")!;
 const movementReminderInterval = document.querySelector<HTMLInputElement>("#movement-reminder-interval")!;
-const appWindow = getCurrentWindow();
 
 let mode: Mode = "focus";
 let returnMode: DesktopMode = "focus";
-let savedPosition: PhysicalPosition | null = null;
+let savedPosition: WindowPosition | null = null;
 let wakeAfter = Number.POSITIVE_INFINITY;
-let monitorSignature = "";
-let positionSaveTimer = 0;
 let awayWakeListenersActive = false;
 let idleThresholdMinutes: number | null = null;
 let idleMonitorInterval = 0;
@@ -156,7 +143,7 @@ let awayTransitionPreparing = false;
 let awayTransitionActive = false;
 let awayTransitionTimer = 0;
 let transitionLastIdleMs: number | null = null;
-let transitionOriginalPosition: PhysicalPosition | null = null;
+let transitionOriginalPosition: WindowPosition | null = null;
 let stateControlsHideTimer = 0;
 let pendingSettingsPage: string | null = null;
 let cycleSettingsValue = { ...DEFAULT_CYCLE_SETTINGS };
@@ -176,6 +163,11 @@ let activeReminderText: string | null = null;
 let activeReminderTimeout = 0;
 let previewingReminder = false;
 let reminderInterval = 0;
+
+const appWindow = createWindowManager(() => {
+  if (mode === "away") return "away";
+  return awayTransitionPreparing || awayTransitionActive ? "transition" : "desktop";
+});
 
 const copy: Record<Mode, { label: string; speech: string }> = {
   focus: { label: "專注中", speech: "一起安靜專注吧。" },
@@ -710,7 +702,7 @@ async function beginAwayTransition(initialIdleMs: number | null = null, preview?
     speech.textContent = "暫離動畫載入失敗，請重新嘗試。";
     return;
   }
-  const primary = await primaryMonitor();
+  const primary = await appWindow.primaryMonitor();
   if (!primary) return;
   const position = await appWindow.outerPosition();
   if (currentMode() === "away" || awayTransitionActive || awayTransitionPreparing ||
@@ -743,12 +735,7 @@ async function beginAwayTransition(initialIdleMs: number | null = null, preview?
   transitionLastIdleMs = baselineIdleMs;
 
   try {
-    await appWindow.setFullscreen(false);
-    await appWindow.setFocusable(false);
-    await appWindow.setPosition(primary.position);
-    await appWindow.setSize(new PhysicalSize(primary.size.width, primary.size.height));
-    await appWindow.setAlwaysOnTop(true);
-    await appWindow.show();
+    await appWindow.showAway(primary, "transition");
   } catch {
     await cancelAwayTransition();
     return;
@@ -858,7 +845,7 @@ function playAwayStoryboard(): void {
 
 async function finishAwayTransition(): Promise<void> {
   if (!awayTransitionActive) return;
-  const primary = await primaryMonitor();
+  const primary = await appWindow.primaryMonitor();
   if (!primary) {
     await cancelAwayTransition();
     return;
@@ -894,7 +881,7 @@ async function cancelAwayTransition(): Promise<void> {
   scene.dataset.awayStoryStatic = "false";
   const originalPosition = transitionOriginalPosition;
   transitionOriginalPosition = null;
-  await placeDesktopWindow(originalPosition);
+  await appWindow.placeDesktopWindow(originalPosition);
   if (cycleActive) {
     cycleEndsAt = Date.now() + pausedCycleRemainingMs;
     pausedCycleRemainingMs = 0;
@@ -975,76 +962,8 @@ function closePrivacySettings(): void {
   void appWindow.setFocusable(false);
 }
 
-function containsRect(monitor: Monitor, position: PhysicalPosition, size: PhysicalSize): boolean {
-  const left = monitor.position.x;
-  const top = monitor.position.y;
-  const right = left + monitor.size.width;
-  const bottom = top + monitor.size.height;
-  return (
-    position.x >= left &&
-    position.y >= top &&
-    position.x + size.width <= right &&
-    position.y + size.height <= bottom
-  );
-}
-
-function centeredDesktopPosition(monitor: Monitor): PhysicalPosition {
-  const scale = monitor.scaleFactor;
-  const width = DESKTOP_SIZE.width * scale;
-  const height = DESKTOP_SIZE.height * scale;
-  return new PhysicalPosition(
-    monitor.position.x + Math.round((monitor.size.width - width) / 2),
-    monitor.position.y + Math.round((monitor.size.height - height) / 2),
-  );
-}
-
-function desktopPosition(monitor: Monitor): PhysicalPosition {
-  const scale = monitor.scaleFactor;
-  const width = DESKTOP_SIZE.width * scale;
-  const height = DESKTOP_SIZE.height * scale;
-  const margin = 20 * scale;
-  return new PhysicalPosition(
-    monitor.workArea.position.x + Math.max(0, monitor.workArea.size.width - width - margin),
-    monitor.workArea.position.y + Math.max(0, monitor.workArea.size.height - height - margin),
-  );
-}
-
-function readStoredPosition(): PhysicalPosition | null {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(POSITION_STORAGE_KEY) ?? "null");
-    if (typeof value !== "object" || value === null || !("x" in value) || !("y" in value)) return null;
-    const { x, y } = value as { x: unknown; y: unknown };
-    return typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y)
-      ? new PhysicalPosition(x, y)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function schedulePositionSave(position: PhysicalPosition): void {
-  if (mode === "away" || awayTransitionPreparing || awayTransitionActive) return;
-  window.clearTimeout(positionSaveTimer);
-  positionSaveTimer = window.setTimeout(() => {
-    if (mode !== "away" && !awayTransitionPreparing && !awayTransitionActive) {
-      localStorage.setItem(POSITION_STORAGE_KEY, JSON.stringify({ x: position.x, y: position.y }));
-    }
-  }, 300);
-}
-
-async function placeDesktopWindow(position?: PhysicalPosition | null): Promise<void> {
-  const primary = await primaryMonitor();
-  if (!primary) return;
-
-  await appWindow.setFullscreen(false);
-  await appWindow.setSize(DESKTOP_SIZE);
-  await appWindow.setPosition(position ?? desktopPosition(primary));
-  await appWindow.setAlwaysOnTop(true);
-  await appWindow.setFocusable(false);
-}
-
-async function enterAway(positionBeforeTransition: PhysicalPosition | null = null): Promise<void> {
-  const primary = await primaryMonitor();
+async function enterAway(positionBeforeTransition: WindowPosition | null = null): Promise<void> {
+  const primary = await appWindow.primaryMonitor();
   if (!primary) return;
 
   pauseVisibleReminder();
@@ -1062,12 +981,7 @@ async function enterAway(positionBeforeTransition: PhysicalPosition | null = nul
     ? "移動滑鼠或按任意鍵回來 · 右鍵結束暫離"
     : "隱私喚回已關閉，請按右鍵結束暫離";
   setAwayWakeListeners(wakeEnabled);
-  await appWindow.setFocusable(true);
-  await appWindow.setPosition(primary.position);
-  await appWindow.setSize(new PhysicalSize(primary.size.width, primary.size.height));
-  await appWindow.setAlwaysOnTop(true);
-  await appWindow.show();
-  await appWindow.setFocus();
+  await appWindow.showAway(primary, "away");
 }
 
 async function leaveAway(nextMode: DesktopMode = returnMode): Promise<void> {
@@ -1076,20 +990,7 @@ async function leaveAway(nextMode: DesktopMode = returnMode): Promise<void> {
   scene.dataset.awayStoryStatic = "false";
   scene.dataset.awayStorySign = "false";
   renderMode(nextMode);
-  const monitors = await availableMonitors();
-  const primary = await primaryMonitor();
-  const safePosition = savedPosition && monitors.some((monitor) =>
-    containsRect(
-      monitor,
-      savedPosition!,
-      new PhysicalSize(DESKTOP_SIZE.width * monitor.scaleFactor, DESKTOP_SIZE.height * monitor.scaleFactor),
-    ),
-  )
-    ? savedPosition
-    : primary
-      ? centeredDesktopPosition(primary)
-      : null;
-  await placeDesktopWindow(safePosition);
+  await appWindow.restoreDesktop(savedPosition);
   if (cycleActive) {
     cycleEndsAt = Date.now() + pausedCycleRemainingMs;
     pausedCycleRemainingMs = 0;
@@ -1214,35 +1115,7 @@ function placeContextMenu(event: MouseEvent, width: number): void {
 }
 async function hideCompanion(): Promise<void> {
   closeContextMenu();
-  await appWindow.setFocusable(false);
   await appWindow.hide();
-}
-
-async function reconcilePosition(): Promise<void> {
-  const monitors = await availableMonitors();
-  const primary = await primaryMonitor();
-  if (!primary || monitors.length === 0) return;
-
-  const nextSignature = monitors
-    .map((monitor) => `${monitor.position.x},${monitor.position.y}:${monitor.size.width}x${monitor.size.height}:${monitor.scaleFactor}`)
-    .sort()
-    .join("|");
-  const changed = nextSignature !== monitorSignature;
-  monitorSignature = nextSignature;
-
-  if (mode === "away") {
-    if (changed) {
-      await appWindow.setPosition(primary.position);
-      await appWindow.setSize(new PhysicalSize(primary.size.width, primary.size.height));
-    }
-    return;
-  }
-
-  const position = await appWindow.outerPosition();
-  const size = await appWindow.outerSize();
-  if (!monitors.some((monitor) => containsRect(monitor, position, size))) {
-    await appWindow.setPosition(centeredDesktopPosition(primary));
-  }
 }
 
 window.addEventListener("contextmenu", openContextMenu);
@@ -1344,7 +1217,6 @@ petArt.addEventListener("pointerdown", (event) => {
   void appWindow.startDragging();
 });
 
-void appWindow.onMoved(({ payload }) => schedulePositionSave(payload));
 window.addEventListener("click", (event) => {
   if (!contextMenu.hidden && !event.composedPath().includes(contextMenu)) closeContextMenu();
 });
@@ -1366,8 +1238,6 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-state]"
   });
 }
 
-window.addEventListener("resize", () => void reconcilePosition());
-
 async function start(): Promise<void> {
   localStorage.removeItem(LEGACY_ACTIVITY_WAKE_CONSENT_KEY);
   loadPrivacySettings();
@@ -1375,31 +1245,10 @@ async function start(): Promise<void> {
   loadCycleSettings();
   loadReminderSettings();
   applyAwayProfile(normalizeAwayProfile(localStorage.getItem(AWAY_PROFILE_STORAGE_KEY)));
-  const monitors = await availableMonitors();
-  const storedPosition = readStoredPosition();
-  const validStoredPosition = storedPosition && monitors.some((monitor) =>
-    containsRect(
-      monitor,
-      storedPosition,
-      new PhysicalSize(DESKTOP_SIZE.width * monitor.scaleFactor, DESKTOP_SIZE.height * monitor.scaleFactor),
-    ),
-  );
-  const primary = await primaryMonitor();
-  const initialPosition = storedPosition
-    ? validStoredPosition && storedPosition
-      ? storedPosition
-      : primary
-        ? centeredDesktopPosition(primary)
-        : null
-    : null;
-  await placeDesktopWindow(initialPosition);
-  await reconcilePosition();
-  await appWindow.show();
+  await appWindow.initialize();
   startStateControlsAutoHide();
   if (hasActivityWakeConsent()) startIdleMonitoring();
-  window.setInterval(() => void reconcilePosition(), 2000);
-  await appWindow.onScaleChanged(() => void reconcilePosition());
-  await appWindow.onResized(() => void reconcilePosition());
+  await appWindow.watchMonitors();
 }
 
 void start();
