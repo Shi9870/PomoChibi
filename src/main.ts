@@ -4,12 +4,12 @@ import { createWindowManager, type WindowPosition } from "./windowManager";
 
 import { drawScene, frameSize, loadScene, playScene, sceneNotes, type AwayScene, type SceneId } from "./awayScenes";
 import { createDesktopPlayer, loadDesktopFrame, loadDesktopFrames, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
+import { createCycle } from "./cycle";
+import { createReminders } from "./reminders";
+import { createStateControls } from "./stateControls";
+import type { DesktopMode, Mode, ReminderId } from "./types";
 
-type Mode = "focus" | "rest" | "away";
-type DesktopMode = Exclude<Mode, "away">;
 type AwayProfileId = "default" | SceneId;
-type ReminderId = "water" | "movement";
-type ReminderConfig = { enabled: boolean; intervalMinutes: number };
 type AwayStoryAnchor = "left" | "right" | "bottom";
 type AwayStoryStep = { frame: number; anchor: AwayStoryAnchor; durationMs: number; scale?: number; showSign?: boolean; visible?: boolean };
 
@@ -19,7 +19,6 @@ const ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v2";
 const LEGACY_ACTIVITY_WAKE_CONSENT_KEY = "pomo-chibi.activity-wake-consent.v1";
 const IDLE_THRESHOLD_STORAGE_KEY = "pomo-chibi.idle-threshold-minutes.v1";
 const IDLE_CHECK_INTERVAL_MS = 1000;
-const STATE_CONTROLS_HIDE_DELAY_MS = 5000;
 const AWAY_STORY_COLUMNS = 8;
 const AWAY_STORY_ROWS = 3;
 const AWAY_STORY_FRAME_COUNT = AWAY_STORY_COLUMNS * AWAY_STORY_ROWS;
@@ -47,18 +46,7 @@ const AWAY_STORY_SEQUENCE: AwayStoryStep[] = [
   { frame: 20, anchor: "bottom", durationMs: 420, scale: 1, showSign: true },
   { frame: 21, anchor: "bottom", durationMs: 2220, scale: 1, showSign: true },
 ];
-const CYCLE_SETTINGS_STORAGE_KEY = "pomo-chibi.cycle-settings.v1";
-const REMINDER_SETTINGS_STORAGE_KEY = "pomo-chibi.reminder-settings.v1";
 const DEFAULT_AWAY_MESSAGE = "主人暫離中";
-const DEFAULT_CYCLE_SETTINGS = { focusMinutes: 50, restMinutes: 10, soundEnabled: true, soundVolumePercent: 70 };
-const DEFAULT_REMINDER_SETTINGS: Record<ReminderId, ReminderConfig> = {
-  water: { enabled: false, intervalMinutes: 30 },
-  movement: { enabled: false, intervalMinutes: 50 },
-};
-const REMINDER_COPY: Record<ReminderId, string> = {
-  water: "喝口水吧！",
-  movement: "起來走動一下！",
-};
 const scene = document.querySelector<HTMLElement>("#scene")!;
 const stateName = document.querySelector<HTMLElement>("#state-name")!;
 const stateControls = document.querySelector<HTMLElement>(".state-controls")!;
@@ -144,30 +132,32 @@ let awayTransitionActive = false;
 let awayTransitionTimer = 0;
 let transitionLastIdleMs: number | null = null;
 let transitionOriginalPosition: WindowPosition | null = null;
-let stateControlsHideTimer = 0;
 let pendingSettingsPage: string | null = null;
-let cycleSettingsValue = { ...DEFAULT_CYCLE_SETTINGS };
-let cycleActive = false;
-let cycleEndsAt = 0;
-let pausedCycleRemainingMs = 0;
-let cycleInterval = 0;
-let cycleAudioContext: AudioContext | null = null;
-let reminderSettings: Record<ReminderId, ReminderConfig> = {
-  water: { ...DEFAULT_REMINDER_SETTINGS.water },
-  movement: { ...DEFAULT_REMINDER_SETTINGS.movement },
-};
-let reminderNextAt: Record<ReminderId, number> = { water: 0, movement: 0 };
-let pendingReminders = new Set<ReminderId>();
-let activeReminderIds: ReminderId[] = [];
-let activeReminderText: string | null = null;
-let activeReminderTimeout = 0;
-let previewingReminder = false;
-let reminderInterval = 0;
 
 const appWindow = createWindowManager(() => {
   if (mode === "away") return "away";
   return awayTransitionPreparing || awayTransitionActive ? "transition" : "desktop";
 }, () => petCanvas.getBoundingClientRect());
+
+const cycle = createCycle({
+  timer: cycleTimer,
+  getMode: currentMode,
+  renderMode,
+  showPendingReminders: () => reminders.showPending(),
+  pauseVisibleReminder: () => reminders.pauseVisible(),
+});
+
+const reminders = createReminders({
+  scene,
+  speech,
+  // Reminders wait while away and, during a cycle, until the rest phase.
+  canShow: () => mode !== "away" && !awayTransitionActive && !awayTransitionPreparing && (!cycle.isActive() || mode === "rest"),
+  idleSpeech: () => (mode === "away" ? "" : copy[mode].speech),
+  onChange: updateDesktopAnimation,
+  durationMs: () => reminderDurationMs(desktopStateNow()),
+});
+
+const stateControlsUi = createStateControls(scene, stateControls, petCanvas);
 
 const copy: Record<Mode, { label: string; speech: string }> = {
   focus: { label: "專注中", speech: "一起安靜專注吧。" },
@@ -179,10 +169,10 @@ function renderMode(nextMode: Mode): void {
   mode = nextMode;
   scene.dataset.mode = nextMode;
   stateName.textContent = copy[nextMode].label;
-  speech.textContent = nextMode === "away" ? "" : activeReminderText ?? copy[nextMode].speech;
+  speech.textContent = nextMode === "away" ? "" : reminders.activeText() ?? copy[nextMode].speech;
   document.querySelectorAll<HTMLButtonElement>("[data-state]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.state === nextMode));
-    button.disabled = cycleActive;
+    button.disabled = cycle.isActive();
   });
   updateDesktopAnimation();
 }
@@ -191,8 +181,9 @@ function renderMode(nextMode: Mode): void {
 // otherwise the current mode's animation (desktop-v5 frames, see desktopPet.ts).
 function desktopStateNow(): DesktopState {
   if (mode === "away") return "hidden";
-  const water = activeReminderIds.includes("water");
-  const movement = activeReminderIds.includes("movement");
+  const activeIds = reminders.activeIds();
+  const water = activeIds.includes("water");
+  const movement = activeIds.includes("movement");
   if (water && movement) return "water movement";
   if (water) return "water";
   if (movement) return "movement";
@@ -214,196 +205,30 @@ function currentMode(): Mode {
   return mode;
 }
 
-function pauseStateControlsHide(): void {
-  window.clearTimeout(stateControlsHideTimer);
-  stateControlsHideTimer = 0;
-}
-
-function showStateControls(): void {
-  pauseStateControlsHide();
-  scene.dataset.controlsHidden = "false";
-  stateControls.inert = false;
-}
-
-function scheduleStateControlsHide(): void {
-  pauseStateControlsHide();
-  if (
-    petArt.matches(":hover") ||
-    stateControls.matches(":hover") ||
-    stateControls.contains(document.activeElement)
-  ) {
-    return;
-  }
-  stateControlsHideTimer = window.setTimeout(() => {
-    stateControlsHideTimer = 0;
-    if (
-      petArt.matches(":hover") ||
-      stateControls.matches(":hover") ||
-      stateControls.contains(document.activeElement)
-    ) {
-      scheduleStateControlsHide();
-      return;
-    }
-    scene.dataset.controlsHidden = "true";
-    stateControls.inert = true;
-  }, STATE_CONTROLS_HIDE_DELAY_MS);
-}
-
-function startStateControlsAutoHide(): void {
-  showStateControls();
-  scheduleStateControlsHide();
-}
-
-function updateCycleTimer(): void {
-  if (!cycleActive || mode === "away" || cycleEndsAt === 0) {
-    cycleTimer.hidden = true;
-    cycleTimer.textContent = "";
-    return;
-  }
-  const totalSeconds = Math.max(0, Math.ceil((cycleEndsAt - Date.now()) / 1000));
-  const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, "0");
-  const seconds = (totalSeconds % 60).toString().padStart(2, "0");
-  cycleTimer.textContent = `${minutes}:${seconds}`;
-  cycleTimer.hidden = false;
-}
-
-function cycleTick(): void {
-  if (!cycleActive || mode === "away" || cycleEndsAt === 0) return;
-  const now = Date.now();
-  if (now >= cycleEndsAt) {
-    const nextMode: DesktopMode = mode === "focus" ? "rest" : "focus";
-    renderMode(nextMode);
-    playCycleTransitionCue(nextMode);
-    cycleEndsAt = now + cycleSettingsValue[`${nextMode}Minutes`] * 60_000;
-    if (nextMode === "rest") showPendingReminders();
-    else pauseVisibleReminder();
-  }
-  updateCycleTimer();
-}
-
-function loadCycleSettings(): void {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(CYCLE_SETTINGS_STORAGE_KEY) ?? "null");
-    if (typeof saved === "object" && saved !== null && "focusMinutes" in saved && "restMinutes" in saved) {
-      const { focusMinutes, restMinutes, soundEnabled, soundVolumePercent } = saved as {
-        focusMinutes: unknown;
-        restMinutes: unknown;
-        soundEnabled: unknown;
-        soundVolumePercent: unknown;
-      };
-      if (typeof focusMinutes === "number" && Number.isInteger(focusMinutes) && focusMinutes >= 1 && focusMinutes <= 180) {
-        cycleSettingsValue.focusMinutes = focusMinutes;
-      }
-      if (typeof restMinutes === "number" && Number.isInteger(restMinutes) && restMinutes >= 1 && restMinutes <= 180) {
-        cycleSettingsValue.restMinutes = restMinutes;
-      }
-      if (typeof soundEnabled === "boolean") cycleSettingsValue.soundEnabled = soundEnabled;
-      if (typeof soundVolumePercent === "number" && Number.isInteger(soundVolumePercent) && soundVolumePercent >= 0 && soundVolumePercent <= 100) {
-        cycleSettingsValue.soundVolumePercent = soundVolumePercent;
-      }
-    }
-  } catch {
-    cycleSettingsValue = { ...DEFAULT_CYCLE_SETTINGS };
-  }
-  focusDurationInput.value = String(cycleSettingsValue.focusMinutes);
-  restDurationInput.value = String(cycleSettingsValue.restMinutes);
-  cycleSoundEnabledInput.checked = cycleSettingsValue.soundEnabled;
-  cycleSoundVolumeInput.value = String(cycleSettingsValue.soundVolumePercent);
-  updateCycleSoundVolumeLabel();
-}
-
-function saveCycleSettings(): boolean {
-  if (!cycleSettingsForm.reportValidity()) return false;
-  cycleSettingsValue = {
-    focusMinutes: Number(focusDurationInput.value),
-    restMinutes: Number(restDurationInput.value),
-    soundEnabled: cycleSoundEnabledInput.checked,
-    soundVolumePercent: Number(cycleSoundVolumeInput.value),
-  };
-  localStorage.setItem(CYCLE_SETTINGS_STORAGE_KEY, JSON.stringify(cycleSettingsValue));
-  if (cycleSettingsValue.soundEnabled) prepareCycleAudio();
-  return true;
-}
-
-function stopCycle(): void {
-  cycleActive = false;
-  cycleEndsAt = 0;
-  pausedCycleRemainingMs = 0;
-  window.clearInterval(cycleInterval);
-  cycleInterval = 0;
-  renderMode(mode);
-  updateCycleTimer();
-  showPendingReminders();
-}
-
-function startCycle(): void {
-  if (mode === "away") return;
-  cycleActive = true;
-  pausedCycleRemainingMs = 0;
-  cycleEndsAt = Date.now() + cycleSettingsValue[`${mode}Minutes`] * 60_000;
-  renderMode(mode);
-  prepareCycleAudio();
-  cycleToggle.textContent = "停止循環";
-  window.clearInterval(cycleInterval);
-  cycleInterval = window.setInterval(cycleTick, 1000);
-  updateCycleTimer();
-}
-
 function openCycleSettings(): void {
   closeContextMenu();
-  focusDurationInput.value = String(cycleSettingsValue.focusMinutes);
-  restDurationInput.value = String(cycleSettingsValue.restMinutes);
-  cycleSoundEnabledInput.checked = cycleSettingsValue.soundEnabled;
-  cycleSoundVolumeInput.value = String(cycleSettingsValue.soundVolumePercent);
+  const settings = cycle.settings();
+  focusDurationInput.value = String(settings.focusMinutes);
+  restDurationInput.value = String(settings.restMinutes);
+  cycleSoundEnabledInput.checked = settings.soundEnabled;
+  cycleSoundVolumeInput.value = String(settings.soundVolumePercent);
   updateCycleSoundVolumeLabel();
-  cycleToggle.textContent = cycleActive ? "停止循環" : "開始循環";
+  cycleToggle.textContent = cycle.isActive() ? "停止循環" : "開始循環";
   void appWindow.setFocusable(true).then(() => {
     cycleSettings.showModal();
     focusDurationInput.focus();
   });
 }
 
-function prepareCycleAudio(force = false): void {
-  if (!force && !cycleSettingsValue.soundEnabled) return;
-  try {
-    cycleAudioContext ??= new AudioContext();
-    if (cycleAudioContext.state === "suspended") void cycleAudioContext.resume();
-  } catch {
-    cycleAudioContext = null;
-  }
-}
-
-function playCycleTransitionCue(
-  nextMode: DesktopMode,
-  volumePercent = cycleSettingsValue.soundVolumePercent,
-  force = false,
-): void {
-  if ((!cycleSettingsValue.soundEnabled && !force) || volumePercent <= 0) return;
-  prepareCycleAudio(force);
-  const context = cycleAudioContext;
-  if (!context) return;
-
-  const play = (): void => {
-    const startAt = context.currentTime;
-    const notes = nextMode === "rest" ? [523.25] : [659.25, 880];
-    notes.forEach((frequency, index) => {
-      const start = startAt + index * 0.16;
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      oscillator.type = "sine";
-      oscillator.frequency.setValueAtTime(frequency, start);
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.4 * (volumePercent / 100), start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
-      oscillator.connect(gain);
-      gain.connect(context.destination);
-      oscillator.start(start);
-      oscillator.stop(start + 0.25);
-    });
-  };
-
-  if (context.state === "running") play();
-  else void context.resume().then(play).catch(() => undefined);
+function saveCycleSettings(): boolean {
+  if (!cycleSettingsForm.reportValidity()) return false;
+  cycle.saveSettings({
+    focusMinutes: Number(focusDurationInput.value),
+    restMinutes: Number(restDurationInput.value),
+    soundEnabled: cycleSoundEnabledInput.checked,
+    soundVolumePercent: Number(cycleSoundVolumeInput.value),
+  });
+  return true;
 }
 
 function closeCycleSettings(): void {
@@ -422,115 +247,13 @@ function updateReminderInputs(id: ReminderId): void {
   inputs.interval.disabled = !inputs.enabled.checked;
 }
 
-function loadReminderSettings(): void {
-  reminderSettings = {
-    water: { ...DEFAULT_REMINDER_SETTINGS.water },
-    movement: { ...DEFAULT_REMINDER_SETTINGS.movement },
-  };
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(REMINDER_SETTINGS_STORAGE_KEY) ?? "null");
-    if (typeof saved === "object" && saved !== null) {
-      for (const id of ["water", "movement"] as const) {
-        if (!(id in saved)) continue;
-        const config = (saved as Record<string, unknown>)[id];
-        if (typeof config !== "object" || config === null) continue;
-        const { enabled, intervalMinutes } = config as { enabled: unknown; intervalMinutes: unknown };
-        if (typeof enabled === "boolean") reminderSettings[id].enabled = enabled;
-        if (typeof intervalMinutes === "number" && Number.isInteger(intervalMinutes) && intervalMinutes >= 1 && intervalMinutes <= 240) {
-          reminderSettings[id].intervalMinutes = intervalMinutes;
-        }
-      }
-    }
-  } catch {
-    reminderSettings = {
-      water: { ...DEFAULT_REMINDER_SETTINGS.water },
-      movement: { ...DEFAULT_REMINDER_SETTINGS.movement },
-    };
-  }
-  waterReminderEnabled.checked = reminderSettings.water.enabled;
-  waterReminderInterval.value = String(reminderSettings.water.intervalMinutes);
-  movementReminderEnabled.checked = reminderSettings.movement.enabled;
-  movementReminderInterval.value = String(reminderSettings.movement.intervalMinutes);
-  updateReminderInputs("water");
-  updateReminderInputs("movement");
-  resetReminderTimers();
-}
-
-function resetReminderTimers(): void {
-  window.clearInterval(reminderInterval);
-  reminderInterval = 0;
-  pendingReminders.clear();
-  const now = Date.now();
-  for (const id of ["water", "movement"] as const) {
-    reminderNextAt[id] = reminderSettings[id].enabled
-      ? now + reminderSettings[id].intervalMinutes * 60_000
-      : 0;
-  }
-  if (Object.values(reminderSettings).some((config) => config.enabled)) {
-    reminderInterval = window.setInterval(tickReminders, 1000);
-  }
-}
-
-function tickReminders(): void {
-  const now = Date.now();
-  for (const id of ["water", "movement"] as const) {
-    if (!reminderSettings[id].enabled || now < reminderNextAt[id]) continue;
-    reminderNextAt[id] = now + reminderSettings[id].intervalMinutes * 60_000;
-    pendingReminders.add(id);
-  }
-  showPendingReminders();
-}
-
-function canShowReminderNow(): boolean {
-  return mode !== "away" && !awayTransitionActive && !awayTransitionPreparing && (!cycleActive || mode === "rest");
-}
-
-function showPendingReminders(): void {
-  if (activeReminderTimeout !== 0 || pendingReminders.size === 0 || !canShowReminderNow()) return;
-  const ids = [...pendingReminders];
-  pendingReminders.clear();
-  showReminder(ids);
-}
-
-function showReminder(ids: ReminderId[]): void {
-  activeReminderIds = ids;
-  activeReminderText = activeReminderIds.map((id) => REMINDER_COPY[id]).join("　");
-  scene.dataset.reminding = "true";
-  scene.dataset.reminderKind = activeReminderIds.join(" ");
-  speech.textContent = activeReminderText;
-  updateDesktopAnimation();
-  activeReminderTimeout = window.setTimeout(() => {
-    clearVisibleReminder();
-    showPendingReminders();
-  }, reminderDurationMs(desktopStateNow()));
-}
-
-function pauseVisibleReminder(): void {
-  if (activeReminderTimeout === 0) return;
-  if (!(import.meta.env.DEV && previewingReminder)) {
-    activeReminderIds.forEach((id) => pendingReminders.add(id));
-  }
-  clearVisibleReminder();
-}
-
-function clearVisibleReminder(): void {
-  window.clearTimeout(activeReminderTimeout);
-  activeReminderTimeout = 0;
-  if (import.meta.env.DEV) previewingReminder = false;
-  activeReminderIds = [];
-  activeReminderText = null;
-  scene.dataset.reminding = "false";
-  scene.dataset.reminderKind = "";
-  speech.textContent = mode === "away" ? "" : copy[mode].speech;
-  updateDesktopAnimation();
-}
-
 function openReminderSettings(): void {
   closeContextMenu();
-  waterReminderEnabled.checked = reminderSettings.water.enabled;
-  waterReminderInterval.value = String(reminderSettings.water.intervalMinutes);
-  movementReminderEnabled.checked = reminderSettings.movement.enabled;
-  movementReminderInterval.value = String(reminderSettings.movement.intervalMinutes);
+  const settings = reminders.settings();
+  waterReminderEnabled.checked = settings.water.enabled;
+  waterReminderInterval.value = String(settings.water.intervalMinutes);
+  movementReminderEnabled.checked = settings.movement.enabled;
+  movementReminderInterval.value = String(settings.movement.intervalMinutes);
   updateReminderInputs("water");
   updateReminderInputs("movement");
   void appWindow.setFocusable(true).then(() => {
@@ -546,12 +269,10 @@ function closeReminderSettings(): void {
 
 function saveReminderSettings(): boolean {
   if (!reminderSettingsForm.reportValidity()) return false;
-  reminderSettings = {
+  reminders.saveSettings({
     water: { enabled: waterReminderEnabled.checked, intervalMinutes: Number(waterReminderInterval.value) },
     movement: { enabled: movementReminderEnabled.checked, intervalMinutes: Number(movementReminderInterval.value) },
-  };
-  localStorage.setItem(REMINDER_SETTINGS_STORAGE_KEY, JSON.stringify(reminderSettings));
-  resetReminderTimers();
+  });
   return true;
 }
 
@@ -712,14 +433,10 @@ async function beginAwayTransition(initialIdleMs: number | null = null, preview?
   closeContextMenu();
   scene.dataset.awayStoryStatic = "false";
   scene.dataset.awayStorySign = "false";
-  pauseVisibleReminder();
+  reminders.pauseVisible();
   returnMode = mode;
   transitionOriginalPosition = position;
-  if (cycleActive && cycleEndsAt > 0) {
-    pausedCycleRemainingMs = Math.max(0, cycleEndsAt - Date.now());
-    cycleEndsAt = 0;
-    updateCycleTimer();
-  }
+  cycle.pause();
 
   awayTransitionPreparing = true;
   scene.dataset.transitioning = "true";
@@ -882,13 +599,9 @@ async function cancelAwayTransition(): Promise<void> {
   const originalPosition = transitionOriginalPosition;
   transitionOriginalPosition = null;
   await appWindow.placeDesktopWindow(originalPosition);
-  if (cycleActive) {
-    cycleEndsAt = Date.now() + pausedCycleRemainingMs;
-    pausedCycleRemainingMs = 0;
-    updateCycleTimer();
-  }
+  cycle.resume();
   renderMode(mode);
-  showPendingReminders();
+  reminders.showPending();
 }
 
 function handleAwayPointerMove(): void {
@@ -966,12 +679,8 @@ async function enterAway(positionBeforeTransition: WindowPosition | null = null)
   const primary = await appWindow.primaryMonitor();
   if (!primary) return;
 
-  pauseVisibleReminder();
-  if (cycleActive && cycleEndsAt > 0) {
-    pausedCycleRemainingMs = Math.max(0, cycleEndsAt - Date.now());
-    cycleEndsAt = 0;
-    updateCycleTimer();
-  }
+  reminders.pauseVisible();
+  cycle.pause();
   returnMode = mode === "away" ? returnMode : mode;
   savedPosition = positionBeforeTransition ?? await appWindow.outerPosition();
   renderMode("away");
@@ -991,18 +700,14 @@ async function leaveAway(nextMode: DesktopMode = returnMode): Promise<void> {
   scene.dataset.awayStorySign = "false";
   renderMode(nextMode);
   await appWindow.restoreDesktop(savedPosition);
-  if (cycleActive) {
-    cycleEndsAt = Date.now() + pausedCycleRemainingMs;
-    pausedCycleRemainingMs = 0;
-    updateCycleTimer();
-  }
-  showPendingReminders();
+  cycle.resume();
+  reminders.showPending();
   wakeAfter = Number.POSITIVE_INFINITY;
 }
 
 async function setMode(nextMode: Mode): Promise<void> {
   if (awayTransitionActive || awayTransitionPreparing) return;
-  if (cycleActive && nextMode !== "away") return;
+  if (cycle.isActive() && nextMode !== "away") return;
   closeContextMenu();
   if (nextMode === "away") {
     if (mode !== "away") await beginAwayTransition();
@@ -1013,7 +718,7 @@ async function setMode(nextMode: Mode): Promise<void> {
     return;
   }
   renderMode(nextMode);
-  showPendingReminders();
+  reminders.showPending();
 }
 
 function closeContextMenu(): void {
@@ -1049,21 +754,18 @@ function openQuickMenu(event: MouseEvent, area: MenuArea): void {
   }
 
   function previewReminder(...ids: ReminderId[]): void {
-    pauseVisibleReminder();
-    previewingReminder = true;
-    showReminder(ids);
+    reminders.preview(ids);
   }
 
   function switchMode(next: DesktopMode): void {
-    if (previewingReminder) pauseVisibleReminder();
-    if (!cycleActive) {
+    if (reminders.isPreviewing()) reminders.pauseVisible();
+    if (!cycle.isActive()) {
       void setMode(next);
     } else if (mode !== next) {
       // Expire the current phase so the actual cycle settings and cue apply.
-      cycleEndsAt = Date.now();
-      cycleTick();
+      cycle.expire();
     } else {
-      showPendingReminders();
+      reminders.showPending();
     }
   }
 
@@ -1101,8 +803,8 @@ async function openContextMenu(event: MouseEvent): Promise<void> {
     `${area.top}px ${window.innerWidth - area.left - area.width}px ${window.innerHeight - area.top - area.height}px ${area.left}px`);
   scene.style.setProperty("--visible-width", area.width + "px");
   scene.style.setProperty("--visible-height", area.height + "px");
-  addMenuButton("切換到專注", () => void setMode("focus"), cycleActive);
-  addMenuButton("切換到休息", () => void setMode("rest"), cycleActive);
+  addMenuButton("切換到專注", () => void setMode("focus"), cycle.isActive());
+  addMenuButton("切換到休息", () => void setMode("rest"), cycle.isActive());
   addMenuButton("切換到暫離", () => void setMode("away"));
   addMenuButton("設定", openSettingsHome);
   if (import.meta.env.DEV) addMenuButton("開發測試 ›", () => openQuickMenu(event, area));
@@ -1186,13 +888,17 @@ cycleSettingsForm.addEventListener("submit", (event) => {
 });
 cycleToggle.addEventListener("click", () => {
   if (!saveCycleSettings()) return;
-  if (cycleActive) stopCycle();
-  else startCycle();
+  if (cycle.isActive()) {
+    cycle.stop();
+  } else {
+    cycle.start();
+    if (cycle.isActive()) cycleToggle.textContent = "停止循環";
+  }
   closeCycleSettings();
 });
 cycleSoundVolumeInput.addEventListener("input", updateCycleSoundVolumeLabel);
 cycleSoundPreview.addEventListener("click", () => {
-  playCycleTransitionCue("rest", Number(cycleSoundVolumeInput.value), true);
+  cycle.playCue("rest", Number(cycleSoundVolumeInput.value), true);
 });
 document.querySelector<HTMLButtonElement>("#cycle-settings-cancel")!.addEventListener("click", closeCycleSettings);
 cycleSettings.addEventListener("close", () => void appWindow.setFocusable(false));
@@ -1221,8 +927,6 @@ void loadDesktopFrames(loadDesktopFrame, (frame) => {
   });
 
 const petArt = petCanvas;
-petArt.addEventListener("pointerenter", showStateControls);
-petArt.addEventListener("pointerleave", scheduleStateControlsHide);
 petArt.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || mode === "away") return;
   event.preventDefault();
@@ -1231,17 +935,6 @@ petArt.addEventListener("pointerdown", (event) => {
 
 window.addEventListener("click", (event) => {
   if (!contextMenu.hidden && !event.composedPath().includes(contextMenu)) closeContextMenu();
-});
-stateControls.addEventListener("pointerenter", pauseStateControlsHide);
-stateControls.addEventListener("pointerleave", scheduleStateControlsHide);
-stateControls.addEventListener("focusin", pauseStateControlsHide);
-stateControls.addEventListener("focusout", (event) => {
-  if (!(event.relatedTarget instanceof Node) || !stateControls.contains(event.relatedTarget)) {
-    scheduleStateControlsHide();
-  }
-});
-stateControls.addEventListener("click", (event) => {
-  if (event.detail > 0 && document.activeElement instanceof HTMLElement) document.activeElement.blur();
 });
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-state]")) {
   button.addEventListener("click", () => {
@@ -1254,11 +947,11 @@ async function start(): Promise<void> {
   localStorage.removeItem(LEGACY_ACTIVITY_WAKE_CONSENT_KEY);
   loadPrivacySettings();
   renderMode("focus");
-  loadCycleSettings();
-  loadReminderSettings();
+  cycle.loadSettings();
+  reminders.loadSettings();
   applyAwayProfile(normalizeAwayProfile(localStorage.getItem(AWAY_PROFILE_STORAGE_KEY)));
   await appWindow.initialize();
-  startStateControlsAutoHide();
+  stateControlsUi.startAutoHide();
   if (hasActivityWakeConsent()) startIdleMonitoring();
   await appWindow.watchMonitors();
 }

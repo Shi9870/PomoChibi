@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createCycle, DEFAULT_CYCLE_SETTINGS, parseCycleSettings } from "../src/cycle.ts";
+import { createReminders, parseReminderSettings } from "../src/reminders.ts";
+
+// The modules call window.setInterval etc.; point window at the (mockable) globals.
+globalThis.window = globalThis;
+
+function storage(values = {}) {
+  const map = new Map(Object.entries(values));
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => map.set(key, String(value)),
+  };
+}
+
+function cycleFixture(t, mode = "focus") {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 0 });
+  globalThis.localStorage = storage();
+  const state = { mode, rendered: [], shown: 0, paused: 0 };
+  const timer = { hidden: true, textContent: "" };
+  const cycle = createCycle({
+    timer,
+    getMode: () => state.mode,
+    renderMode: (next) => { state.mode = next; state.rendered.push(next); },
+    showPendingReminders: () => { state.shown += 1; },
+    pauseVisibleReminder: () => { state.paused += 1; },
+  });
+  cycle.saveSettings({ ...DEFAULT_CYCLE_SETTINGS, focusMinutes: 2, restMinutes: 1, soundEnabled: false });
+  return { cycle, state, timer };
+}
+
+test("cycle settings keep defaults for missing or invalid values", () => {
+  assert.deepEqual(parseCycleSettings(null), DEFAULT_CYCLE_SETTINGS);
+  assert.deepEqual(parseCycleSettings("not json"), DEFAULT_CYCLE_SETTINGS);
+  assert.deepEqual(
+    parseCycleSettings(JSON.stringify({ focusMinutes: 25, restMinutes: 0, soundEnabled: false, soundVolumePercent: 101 })),
+    { ...DEFAULT_CYCLE_SETTINGS, focusMinutes: 25, soundEnabled: false },
+  );
+});
+
+test("the cycle counts down, switches phase and shows waiting reminders on rest", (t) => {
+  const { cycle, state, timer } = cycleFixture(t);
+  cycle.start();
+  assert.equal(timer.textContent, "02:00");
+  t.mock.timers.tick(60_000);
+  assert.equal(timer.textContent, "01:00");
+  t.mock.timers.tick(60_000);
+  assert.equal(state.mode, "rest");
+  assert.equal(timer.textContent, "01:00");
+  assert.equal(state.shown, 1);
+  t.mock.timers.tick(60_000);
+  assert.equal(state.mode, "focus");
+  assert.equal(state.paused, 1);
+  cycle.stop();
+  assert.equal(timer.hidden, true);
+});
+
+test("pausing the cycle keeps the remaining time for when it resumes", (t) => {
+  const { cycle, state, timer } = cycleFixture(t);
+  cycle.start();
+  t.mock.timers.tick(30_000);
+  cycle.pause();
+  state.mode = "away";
+  t.mock.timers.tick(10 * 60_000);
+  assert.equal(state.rendered.at(-1), "focus", "no phase switch while paused");
+  state.mode = "focus";
+  cycle.resume();
+  assert.equal(timer.textContent, "01:30");
+});
+
+function reminderFixture(t, settings) {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 0 });
+  globalThis.localStorage = storage({ "pomo-chibi.reminder-settings.v1": JSON.stringify(settings) });
+  const state = { canShow: true, changes: 0 };
+  const scene = { dataset: {} };
+  const speech = { textContent: "" };
+  const reminders = createReminders({
+    scene, speech,
+    canShow: () => state.canShow,
+    idleSpeech: () => "idle",
+    onChange: () => { state.changes += 1; },
+    durationMs: () => 8000,
+  });
+  reminders.loadSettings();
+  return { reminders, state, scene, speech };
+}
+
+test("reminder settings keep defaults for missing or invalid values", () => {
+  assert.deepEqual(parseReminderSettings(JSON.stringify({ water: { enabled: true, intervalMinutes: 999 } })), {
+    water: { enabled: true, intervalMinutes: 30 },
+    movement: { enabled: false, intervalMinutes: 50 },
+  });
+});
+
+test("a due reminder shows for its duration, then the idle speech returns", (t) => {
+  const { reminders, scene, speech } = reminderFixture(t, { water: { enabled: true, intervalMinutes: 1 } });
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(reminders.activeIds(), ["water"]);
+  assert.equal(speech.textContent, "喝口水吧！");
+  assert.equal(scene.dataset.reminding, "true");
+  t.mock.timers.tick(8000);
+  assert.deepEqual(reminders.activeIds(), []);
+  assert.equal(speech.textContent, "idle");
+});
+
+test("reminders that come due while hidden wait and are shown together", (t) => {
+  const { reminders, state, speech } = reminderFixture(t, {
+    water: { enabled: true, intervalMinutes: 1 },
+    movement: { enabled: true, intervalMinutes: 2 },
+  });
+  state.canShow = false;
+  t.mock.timers.tick(2 * 60_000);
+  assert.deepEqual(reminders.activeIds(), []);
+  state.canShow = true;
+  reminders.showPending();
+  assert.deepEqual(reminders.activeIds(), ["water", "movement"]);
+  assert.equal(speech.textContent, "喝口水吧！　起來走動一下！");
+});
+
+test("an interrupted reminder is queued again, but an interrupted preview is not", (t) => {
+  const { reminders, state } = reminderFixture(t, { water: { enabled: true, intervalMinutes: 1 } });
+  t.mock.timers.tick(60_000);
+  reminders.pauseVisible();
+  assert.deepEqual(reminders.activeIds(), []);
+  reminders.showPending();
+  assert.deepEqual(reminders.activeIds(), ["water"]);
+
+  reminders.preview(["movement"]);
+  assert.equal(reminders.isPreviewing(), true);
+  reminders.pauseVisible();
+  state.canShow = true;
+  reminders.showPending();
+  // The water reminder interrupted by the preview comes back; the preview does not.
+  assert.deepEqual(reminders.activeIds(), ["water"]);
+});
