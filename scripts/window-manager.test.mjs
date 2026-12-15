@@ -52,7 +52,9 @@ function fixture(t, saved = null, monitors = [screen()]) {
     state.calls.push([name, value]);
     switch (name) {
       case "primary_monitor": return state.monitors[0] ?? null;
-      case "available_monitors": return state.monitors;
+      case "available_monitors":
+        if (state.failMonitors) throw new Error("monitor query failed");
+        return state.monitors;
       case "outer_position": return state.position;
       case "outer_size": return state.size;
       case "set_position": state.moves.push(value.Physical); state.position = value.Physical; break;
@@ -317,4 +319,12 @@ test("live DPI changes use the rendered canvas, not just the saved monitor scale
   await emit("tauri://scale-change", { size: win.size, scaleFactor: 1 });
   await flush();
   assert.deepEqual(win.position, { x: 800, y: 400 });
+});
+
+test("the hidden startup window is still shown if placement fails", async (t) => {
+  const win = fixture(t);
+  win.failMonitors = true;
+  await assert.rejects(win.manager.initialize(), /monitor query failed/);
+  assert.equal(win.calls.at(-1)[0], "show");
+  assert.deepEqual(win.moves, []);
 });

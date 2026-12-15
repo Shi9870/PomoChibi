@@ -188,14 +188,20 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
   async function initialize(): Promise<void> {
     void appWindow.onMoved(({ payload }) => schedulePositionSave(payload));
     window.addEventListener("resize", onResize);
-    const monitors = await availableMonitors();
-    measureDesktop();
-    const stored = readStoredPosition();
-    const primary = await primaryMonitor();
-    // With no saved position, use the lower right of the work area on first run.
-    await placeDesktopWindow(stored ? resolvePosition(stored, monitors, primary) : null);
-    await reconcilePosition();
-    await appWindow.show();
+    // The window starts hidden (tauri.conf.json) so the pet never flashes at
+    // the system's default position before moving. Show it once placed, and
+    // also if placement fails, so the pet cannot stay invisible.
+    try {
+      const monitors = await availableMonitors();
+      measureDesktop();
+      const stored = readStoredPosition();
+      const primary = await primaryMonitor();
+      // With no saved position, use the lower right of the work area on first run.
+      await placeDesktopWindow(stored ? resolvePosition(stored, monitors, primary) : null);
+      await reconcilePosition();
+    } finally {
+      await appWindow.show();
+    }
   }
 
   async function watchMonitors(): Promise<void> {
