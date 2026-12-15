@@ -167,7 +167,7 @@ let reminderInterval = 0;
 const appWindow = createWindowManager(() => {
   if (mode === "away") return "away";
   return awayTransitionPreparing || awayTransitionActive ? "transition" : "desktop";
-});
+}, () => petCanvas.getBoundingClientRect());
 
 const copy: Record<Mode, { label: string; speech: string }> = {
   focus: { label: "專注中", speech: "一起安靜專注吧。" },
@@ -1031,12 +1031,14 @@ function addMenuButton(label: string, action: () => void, disabled = false, pare
   parent.append(button);
 }
 
-function openQuickMenu(event: MouseEvent): void {
+type MenuArea = Awaited<ReturnType<typeof appWindow.visibleDesktop>>;
+
+function openQuickMenu(event: MouseEvent, area: MenuArea): void {
   closeContextMenu();
   addMenuButton("‹ 返回主選單", () => openContextMenu(event));
   const grid = document.createElement("div");
   grid.style.display = "grid";
-  grid.style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
+  grid.style.gridTemplateColumns = area.width < 264 ? "1fr" : "repeat(2, minmax(0, 1fr))";
   contextMenu.append(grid);
 
   function item(label: string, run: () => void, disabled = false): void {
@@ -1076,10 +1078,10 @@ function openQuickMenu(event: MouseEvent): void {
   item("暫離 · 煮飯", () => void beginAwayTransition(null, "cooking"));
   item("強制專注", () => switchMode("focus"));
   item("強制休息", () => switchMode("rest"));
-  placeContextMenu(event, 296);
+  placeContextMenu(event, 296, area);
 }
 
-function openContextMenu(event: MouseEvent): void {
+async function openContextMenu(event: MouseEvent): Promise<void> {
   event.preventDefault();
   event.stopPropagation();
   if (awayTransitionActive || awayTransitionPreparing) {
@@ -1090,28 +1092,38 @@ function openContextMenu(event: MouseEvent): void {
     void leaveAway();
     return;
   }
+  // If the monitor query fails, still open the menu over the whole window.
+  const area = await appWindow.visibleDesktop()
+    .catch(() => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }));
+  if (currentMode() === "away" || awayTransitionActive || awayTransitionPreparing) return;
   closeContextMenu();
+  scene.style.setProperty("--dialog-inset",
+    `${area.top}px ${window.innerWidth - area.left - area.width}px ${window.innerHeight - area.top - area.height}px ${area.left}px`);
+  scene.style.setProperty("--visible-width", area.width + "px");
+  scene.style.setProperty("--visible-height", area.height + "px");
   addMenuButton("切換到專注", () => void setMode("focus"), cycleActive);
   addMenuButton("切換到休息", () => void setMode("rest"), cycleActive);
   addMenuButton("切換到暫離", () => void setMode("away"));
   addMenuButton("設定", openSettingsHome);
-  if (import.meta.env.DEV) addMenuButton("開發測試 ›", () => openQuickMenu(event));
+  if (import.meta.env.DEV) addMenuButton("開發測試 ›", () => openQuickMenu(event, area));
   addMenuButton("隱藏小精靈", () => void hideCompanion());
   addMenuButton("結束程式", () => void appWindow.close());
 
-  placeContextMenu(event, 190);
+  placeContextMenu(event, 190, area);
 }
 
-function placeContextMenu(event: MouseEvent, width: number): void {
-  const menuWidth = Math.min(width, window.innerWidth - 16);
+function placeContextMenu(event: MouseEvent, width: number, area: MenuArea): void {
+  const menuWidth = Math.min(width, area.width - 16);
+  const x = Math.max(area.left + 8, Math.min(event.clientX, area.left + area.width - menuWidth - 8));
   contextMenu.style.width = menuWidth + "px";
   contextMenu.scrollTop = 0;
-  contextMenu.style.maxHeight = `${Math.max(80, window.innerHeight - 16)}px`;
-  contextMenu.style.left = `${Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8))}px`;
+  contextMenu.style.maxHeight = (area.height - 16) + "px";
+  contextMenu.style.left = x + "px";
   contextMenu.style.top = "8px";
   contextMenu.hidden = false;
   const menuHeight = contextMenu.getBoundingClientRect().height;
-  contextMenu.style.top = `${Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8))}px`;
+  const y = Math.max(area.top + 8, Math.min(event.clientY, area.top + area.height - menuHeight - 8));
+  contextMenu.style.top = y + "px";
 }
 async function hideCompanion(): Promise<void> {
   closeContextMenu();

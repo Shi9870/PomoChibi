@@ -15,7 +15,19 @@ function screen(x = 0, scaleFactor = 1) {
   };
 }
 
+// Tests that build a second fixture (e.g. to simulate a restart) replace the
+// first one, so clean up once per test instead of once per fixture.
+const cleanupRegistered = new WeakSet();
+
 function fixture(t, saved = null, monitors = [screen()]) {
+  if (globalThis.window) clearMocks();
+  if (!cleanupRegistered.has(t)) {
+    cleanupRegistered.add(t);
+    t.after(() => {
+      if (globalThis.window) clearMocks();
+      delete globalThis.window;
+    });
+  }
   const state = {
     mode: "desktop", monitors, moves: [], calls: [], stored: saved,
     position: { x: 0, y: 0 }, size: { width: 320, height: 280 },
@@ -33,7 +45,6 @@ function fixture(t, saved = null, monitors = [screen()]) {
     setInterval(fn, ms) { assert.equal(ms, 2000); state.poll = fn; },
     addEventListener(event, fn) { assert.equal(event, "resize"); state.resize = fn; },
   };
-  t.after(() => { clearMocks(); delete globalThis.window; });
   mockWindows("main");
   mockIPC((command, args) => {
     const name = command.split("|")[1];
@@ -48,7 +59,8 @@ function fixture(t, saved = null, monitors = [screen()]) {
       case "set_size": state.size = value.Physical ?? value.Logical; break;
     }
   }, { shouldMockEvents: true });
-  state.manager = createWindowManager(() => state.mode);
+  state.pet = { x: 96, y: 48, width: 128, height: 128 };
+  state.manager = createWindowManager(() => state.mode, () => state.pet);
   state.pendingSaves = () => timeouts.size;
   state.save = () => {
     assert.equal(timeouts.size, 1);
@@ -86,7 +98,7 @@ test("a saved position uses the containing monitor's DPI and can have negative c
 });
 
 test("off-screen saved positions move to the scaled center of the primary screen", async (t) => {
-  const win = fixture(t, JSON.stringify({ x: 1500, y: 0 }), [screen(0, 1.5)]);
+  const win = fixture(t, JSON.stringify({ x: 1800, y: 0 }), [screen(0, 1.5)]);
   await win.manager.initialize();
   assert.deepEqual(win.moves, [{ x: 720, y: 330 }]);
 });
@@ -126,27 +138,113 @@ test("the entrance stays unfocused, then away mode takes focus on the primary sc
   assert.deepEqual(win.calls, [["set_focusable", true], ...cover, ["set_focus", undefined]]);
 });
 
-test("resize, DPI changes and polling recheck the full window bounds", async (t) => {
+test("transparent margins may cross any edge or corner without snapping to center", async (t) => {
   const win = fixture(t);
   await win.manager.initialize();
   await win.manager.watchMonitors();
   win.moves.length = 0;
-  win.position = { x: 1600, y: 800 };
+  // Canvas spans x=96..224, y=48..176; the work area ends at y=1040.
+  for (const x of [-96, 800, 1601, 1696]) {
+    for (const y of [-48, 400, 864]) {
+      win.position = { x, y };
+      for (const check of [
+        win.poll,
+        win.resize,
+        () => emit("tauri://resize", win.size),
+        () => emit("tauri://scale-change", { size: win.size, scaleFactor: 1 }),
+      ]) {
+        await check();
+        await flush();
+        assert.deepEqual(win.position, { x, y });
+      }
+    }
+  }
+  assert.deepEqual(win.moves, []);
+});
+
+test("dragging to an edge survives saving, restart and return from full-screen away", async (t) => {
+  const win = fixture(t);
+  await win.manager.initialize();
+  const edge = { x: -96, y: 864 };
+  win.position = edge;
+  await emit("tauri://move", edge);
+  win.save();
+  assert.deepEqual(JSON.parse(win.stored), edge);
+  const reopened = fixture(t, win.stored);
+  await reopened.manager.initialize();
+  assert.deepEqual(reopened.moves, [edge]);
+  const saved = await reopened.manager.outerPosition();
+  await reopened.manager.showAway(await reopened.manager.primaryMonitor(), "away");
+  // During restore the webview can still have the dimensions of the away screen.
+  reopened.pet = { x: 896, y: 440, width: 128, height: 128 };
+  await reopened.manager.restoreDesktop(saved);
+  assert.deepEqual(reopened.position, edge);
+});
+
+test("a partly visible pet stays where placed at 125% and 150% scaling", async (t) => {
+  for (const scale of [1.25, 1.5]) {
+    const saved = { x: 1920 - 144 * scale, y: -96 * scale };
+    const win = fixture(t, JSON.stringify(saved), [screen(0, scale)]);
+    await win.manager.initialize();
+    assert.deepEqual(win.moves, [saved]);
+  }
+});
+
+test("a sliver is nudged just enough to grab, including above the taskbar", async (t) => {
+  const win = fixture(t, JSON.stringify({ x: -220, y: 1000 }));
+  await win.manager.initialize();
+  assert.deepEqual(win.position, { x: -192, y: 960 });
+  await win.manager.watchMonitors();
+  win.moves.length = 0;
   win.poll();
   await flush();
   assert.deepEqual(win.moves, []);
-  // Characterize the existing edge behavior until the separate drag fix.
-  for (const check of [
-    win.poll,
-    win.resize,
-    () => emit("tauri://resize", win.size),
-    () => emit("tauri://scale-change", { size: win.size, scaleFactor: 1 }),
-  ]) {
-    win.position = { x: 1601, y: 800 };
-    await check();
-    await flush();
-    assert.deepEqual(win.position, { x: 800, y: 400 });
-  }
+});
+
+test("a pet straddling a monitor seam stays put, but a disconnected display is recovered", async (t) => {
+  const saved = { x: -160, y: 250 };
+  const win = fixture(t, JSON.stringify(saved), [screen(), screen(-1920)]);
+  await win.manager.initialize();
+  await win.manager.watchMonitors();
+  assert.deepEqual(win.moves, [saved]);
+  win.position = { x: -1500, y: 120 };
+  win.monitors.pop();
+  win.poll();
+  await flush();
+  assert.deepEqual(win.position, { x: 800, y: 400 });
+});
+
+test("a real resolution change recovers the pet even if a transparent margin still overlaps", async (t) => {
+  const win = fixture(t);
+  await win.manager.initialize();
+  await win.manager.watchMonitors();
+  win.position = { x: 1250, y: 200 };
+  win.monitors[0].size = { width: 1280, height: 720 };
+  win.monitors[0].workArea.size = { width: 1280, height: 680 };
+  win.resize();
+  await flush();
+  assert.deepEqual(win.position, { x: 480, y: 220 });
+});
+
+test("desktop recovery never interrupts an away entrance or an unsettled drag", async (t) => {
+  const win = fixture(t);
+  await win.manager.initialize();
+  await win.manager.watchMonitors();
+  win.moves.length = 0;
+  win.position = { x: -500, y: -400 };
+  await emit("tauri://move", win.position);
+  win.poll();
+  await flush();
+  assert.deepEqual(win.moves, []);
+  win.mode = "transition";
+  win.save();
+  win.resize();
+  await flush();
+  assert.deepEqual(win.moves, []);
+  win.mode = "desktop";
+  win.poll();
+  await flush();
+  assert.deepEqual(win.position, { x: 800, y: 400 });
 });
 
 test("away mode resizes only on monitor changes, ignoring enumeration order", async (t) => {
@@ -195,4 +293,28 @@ test("dragging and hiding use the same window and release focus before hiding", 
     ["set_focusable", false],
     ["hide", undefined],
   ]);
+});
+
+test("menu and dialog limits exclude clipped margins and the taskbar at 150% DPI", async (t) => {
+  const win = fixture(t, null, [screen(0, 1.5)]);
+  window.devicePixelRatio = 1.5;
+  win.position = { x: -144, y: -72 };
+  assert.deepEqual(await win.manager.visibleDesktop(), { left: 96, top: 48, width: 224, height: 232 });
+  win.position = { x: 1584, y: 776 };
+  assert.deepEqual(await win.manager.visibleDesktop(), { left: 0, top: 0, width: 224, height: 176 });
+});
+
+test("live DPI changes use the rendered canvas, not just the saved monitor scale", async (t) => {
+  const win = fixture(t);
+  await win.manager.initialize();
+  await win.manager.watchMonitors();
+  window.devicePixelRatio = 1.5;
+  win.position = { x: -240, y: 10 };
+  await emit("tauri://scale-change", { size: { width: 480, height: 420 }, scaleFactor: 1.5 });
+  await flush();
+  assert.deepEqual(win.position, { x: -240, y: 10 });
+  window.devicePixelRatio = 1;
+  await emit("tauri://scale-change", { size: win.size, scaleFactor: 1 });
+  await flush();
+  assert.deepEqual(win.position, { x: 800, y: 400 });
 });

@@ -14,17 +14,48 @@ const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
 export type WindowPosition = PhysicalPosition;
 type WindowMode = "desktop" | "transition" | "away";
 
-function containsRect(monitor: Monitor, position: PhysicalPosition, size: PhysicalSize): boolean {
-  const left = monitor.position.x;
-  const top = monitor.position.y;
-  const right = left + monitor.size.width;
-  const bottom = top + monitor.size.height;
-  return (
-    position.x >= left &&
-    position.y >= top &&
-    position.x + size.width <= right &&
-    position.y + size.height <= bottom
-  );
+type DragBounds = Pick<DOMRect, "x" | "y" | "width" | "height">;
+const MIN_GRAB_SIZE = 32;
+
+// Keep the transparent frame out of the hit test. Only a small part of the
+// draggable canvas needs to remain accessible above the taskbar.
+function reachablePosition(
+  position: PhysicalPosition,
+  pet: DragBounds,
+  monitors: Monitor[],
+  primary: Monitor,
+  liveScale?: number,
+): PhysicalPosition {
+  let nearest: PhysicalPosition | undefined;
+  let distance = Infinity;
+  for (const monitor of monitors) {
+    // When restoring, the window may still be on a different DPI display.
+    const scale = liveScale ?? monitor.scaleFactor;
+    const left = position.x + Math.round(pet.x * scale);
+    const top = position.y + Math.round(pet.y * scale);
+    const right = position.x + Math.round((pet.x + pet.width) * scale);
+    const bottom = position.y + Math.round((pet.y + pet.height) * scale);
+    const { x, y } = monitor.position;
+    if (right <= x || bottom <= y ||
+        left >= x + monitor.size.width || top >= y + monitor.size.height) continue;
+
+    const area = monitor.workArea;
+    const grip = Math.round(MIN_GRAB_SIZE * scale);
+    const w = Math.min(grip, right - left, area.size.width);
+    const h = Math.min(grip, bottom - top, area.size.height);
+    const dx = Math.max(area.position.x + w - right,
+      Math.min(0, area.position.x + area.size.width - w - left));
+    const dy = Math.max(area.position.y + h - bottom,
+      Math.min(0, area.position.y + area.size.height - h - top));
+    if (dx === 0 && dy === 0) return position;
+    // At a seam prefer the monitor requiring the least movement.
+    const delta = dx * dx + dy * dy;
+    if (delta < distance) {
+      nearest = new PhysicalPosition(position.x + dx, position.y + dy);
+      distance = delta;
+    }
+  }
+  return nearest ?? centeredDesktopPosition(primary);
 }
 
 function centeredDesktopPosition(monitor: Monitor): PhysicalPosition {
@@ -59,20 +90,25 @@ function readStoredPosition(): PhysicalPosition | null {
   }
 }
 
-// Stored coordinates are physical. The desktop window size is logical,
-// so validate it at the scale of each candidate monitor.
-function resolvePosition(
-  position: PhysicalPosition | null,
-  monitors: Monitor[],
-  primary: Monitor | null,
-): PhysicalPosition | null {
-  if (position && monitors.some((monitor) =>
-    containsRect(monitor, position, DESKTOP_SIZE.toPhysical(monitor.scaleFactor)),
-  )) return position;
-  return primary ? centeredDesktopPosition(primary) : null;
-}
+export function createWindowManager(getMode: () => WindowMode, getDragBounds: () => DragBounds) {
+  // While away, the desktop canvas is hidden or laid out in a full-screen
+  // window. Use the last desktop measurement when restoring its position.
+  let desktopBounds: DragBounds | undefined;
+  function measureDesktop(): void {
+    if (getMode() !== "desktop") return;
+    const rect = getDragBounds();
+    if (rect.width > 0 && rect.height > 0 && rect.x >= 0 && rect.y >= 0 &&
+        rect.x + rect.width <= DESKTOP_SIZE.width && rect.y + rect.height <= DESKTOP_SIZE.height) {
+      desktopBounds = rect;
+    }
+  }
 
-export function createWindowManager(getMode: () => WindowMode) {
+  function resolvePosition(position: PhysicalPosition | null, monitors: Monitor[], primary: Monitor | null) {
+    if (!position) return primary ? centeredDesktopPosition(primary) : null;
+    if (!primary || !desktopBounds || !monitors.length) return position;
+    return reachablePosition(position, desktopBounds, monitors, primary);
+  }
+
   const appWindow = getCurrentWindow();
   let monitorSignature = "";
   let positionSaveTimer = 0;
@@ -81,6 +117,7 @@ export function createWindowManager(getMode: () => WindowMode) {
     if (getMode() !== "desktop") return;
     window.clearTimeout(positionSaveTimer);
     positionSaveTimer = window.setTimeout(() => {
+      positionSaveTimer = 0;
       if (getMode() === "desktop") {
         window.localStorage.setItem(POSITION_STORAGE_KEY, JSON.stringify({ x: position.x, y: position.y }));
       }
@@ -122,7 +159,7 @@ export function createWindowManager(getMode: () => WindowMode) {
   async function reconcilePosition(): Promise<void> {
     const monitors = await availableMonitors();
     const primary = await primaryMonitor();
-    if (!primary || monitors.length === 0) return;
+    if (!primary || monitors.length === 0 || getMode() === "transition") return;
 
     const nextSignature = monitors
       .map((monitor) => `${monitor.position.x},${monitor.position.y}:${monitor.size.width}x${monitor.size.height}:${monitor.scaleFactor}`)
@@ -136,11 +173,14 @@ export function createWindowManager(getMode: () => WindowMode) {
       return;
     }
 
+    // A move event can arrive while a native window query is in flight.
+    if (positionSaveTimer) return;
     const position = await appWindow.outerPosition();
-    const size = await appWindow.outerSize();
-    if (!monitors.some((monitor) => containsRect(monitor, position, size))) {
-      await appWindow.setPosition(centeredDesktopPosition(primary));
-    }
+    if (getMode() !== "desktop" || positionSaveTimer) return;
+    measureDesktop();
+    if (!desktopBounds) return;
+    const target = reachablePosition(position, desktopBounds, monitors, primary, window.devicePixelRatio);
+    if (target.x !== position.x || target.y !== position.y) await appWindow.setPosition(target);
   }
 
   const onResize = () => void reconcilePosition();
@@ -149,6 +189,7 @@ export function createWindowManager(getMode: () => WindowMode) {
     void appWindow.onMoved(({ payload }) => schedulePositionSave(payload));
     window.addEventListener("resize", onResize);
     const monitors = await availableMonitors();
+    measureDesktop();
     const stored = readStoredPosition();
     const primary = await primaryMonitor();
     // With no saved position, use the lower right of the work area on first run.
@@ -163,6 +204,31 @@ export function createWindowManager(getMode: () => WindowMode) {
     await appWindow.onResized(onResize);
   }
 
+  // A parked pet can leave part of the webview off-screen. Put the menu and
+  // its dialogs in the largest visible work area without moving the pet.
+  async function visibleDesktop() {
+    const [position, monitors] = await Promise.all([appWindow.outerPosition(), availableMonitors()]);
+    const { width, height } = DESKTOP_SIZE;
+    let visible = { left: 0, top: 0, width, height };
+    let largest = 0;
+    for (const { workArea, scaleFactor } of monitors) {
+      const scale = window.devicePixelRatio || scaleFactor;
+      const x = workArea.position.x - position.x;
+      const y = workArea.position.y - position.y;
+      const left = Math.max(0, Math.ceil(x / scale));
+      const top = Math.max(0, Math.ceil(y / scale));
+      const right = Math.min(width, Math.floor((x + workArea.size.width) / scale));
+      const bottom = Math.min(height, Math.floor((y + workArea.size.height) / scale));
+      if (right <= left || bottom <= top) continue;
+      const area = (right - left) * (bottom - top);
+      if (area > largest) {
+        largest = area;
+        visible = { left, top, width: right - left, height: bottom - top };
+      }
+    }
+    return visible;
+  }
+
   async function hide(): Promise<void> {
     await appWindow.setFocusable(false);
     await appWindow.hide();
@@ -171,6 +237,7 @@ export function createWindowManager(getMode: () => WindowMode) {
   return {
     initialize,
     watchMonitors,
+    visibleDesktop,
     primaryMonitor,
     showAway,
     placeDesktopWindow,

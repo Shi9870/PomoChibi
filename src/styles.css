@@ -32,11 +32,18 @@ button { font: inherit; color: inherit; }
 .state-controls button:hover, .context-menu button:hover { background: #e9e2ef; }
 .state-controls button[aria-pressed="true"] { background: #ded2e7; color: #47334f; font-weight: 700; }
 .state-controls button:disabled { opacity: .48; cursor: not-allowed; }
-.context-menu { position: fixed; z-index: 20; min-width: 190px; max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid rgba(66, 49, 73, .18); border-radius: 12px; background: rgba(255, 250, 239, .98); box-shadow: 0 10px 34px rgba(27, 21, 33, .25); }
+.context-menu { position: fixed; z-index: 20; max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid rgba(66, 49, 73, .18); border-radius: 12px; background: rgba(255, 250, 239, .98); box-shadow: 0 10px 34px rgba(27, 21, 33, .25); }
 .context-menu[hidden] { display: none; }
 .context-menu button { display: block; width: 100%; text-align: left; }
 .context-menu button:disabled { opacity: .48; cursor: not-allowed; }
-.settings-dialog { width: min(300px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 20px; border: 1px solid rgba(66, 49, 73, .2); border-radius: 16px; background: #fffaf0; color: #2f2938; box-shadow: 0 12px 38px rgba(27, 21, 33, .28); }
+.settings-dialog {
+  inset: var(--dialog-inset, 0);
+  width: min(300px, calc(var(--visible-width, 100vw) - 24px));
+  max-height: calc(var(--visible-height, 100vh) - 24px);
+  overflow: auto;
+  padding: clamp(6px, calc(var(--visible-width, 100vw) - 260px), 20px);
+  border: 1px solid rgba(66, 49, 73, .2); border-radius: 16px; background: #fffaf0; color: #2f2938; box-shadow: 0 12px 38px rgba(27, 21, 33, .28);
+}
 .settings-dialog::backdrop { background: rgba(25, 20, 30, .32); }
 .settings-dialog h2 { margin: 0 0 12px; font-size: 18px; }
 .settings-dialog label { display: block; margin-bottom: 7px; color: #52475a; }
@@ -49,7 +56,7 @@ button { font: inherit; color: inherit; }
 .reminder-option > label:not(.consent-option) { margin-top: 8px; font-size: 13px; }
 .settings-dialog input:disabled { background: #eee9ef; color: #655b6b; }
 .character-count { margin: 5px 0 14px; color: #6a606f; text-align: right; font-size: 12px; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .dialog-actions button { padding: 7px 12px; border: 1px solid #d5cbd8; border-radius: 8px; background: transparent; cursor: pointer; }
 .dialog-actions .primary-action { border-color: #51405b; background: #51405b; color: white; }
 .settings-home-options { display: grid; gap: 8px; margin: 12px 0 16px; }
