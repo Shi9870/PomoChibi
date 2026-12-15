@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createCycle, DEFAULT_CYCLE_SETTINGS } from "../src/cycle.ts";
 import { reminderDurationMs } from "../src/desktopPet.ts";
 import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } from "../src/modes.ts";
+import { parseManifest } from "../src/pack.ts";
 import { createReminders } from "../src/reminders.ts";
+
+const pack = parseManifest(JSON.parse(readFileSync(new URL("../public/packs/ryder/manifest.json", import.meta.url), "utf8")), "/packs/ryder/");
 
 test("mode changes from the buttons and the menu", () => {
   const cases = [
@@ -82,7 +86,7 @@ function app(t, reminderSettings) {
     canShow: () => canShowReminder(state.mode, false, cycle.isActive()),
     idleSpeech: () => speechFor(state.mode, null),
     onChange: updatePet,
-    durationMs: () => reminderDurationMs(desktopStateFor(state.mode, reminders.activeIds())),
+    durationMs: () => reminderDurationMs(pack, desktopStateFor(state.mode, reminders.activeIds())),
   });
   cycle.saveSettings({ ...DEFAULT_CYCLE_SETTINGS, focusMinutes: 3, restMinutes: 2, soundEnabled: false });
   reminders.loadSettings();

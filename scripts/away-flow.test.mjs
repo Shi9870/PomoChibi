@@ -16,7 +16,7 @@ function storage(values = {}) {
   };
 }
 
-function flowFixture({ consent = true, profile = "default", loadFails = false } = {}) {
+function flowFixture({ consent = true, profile = "default", loadFails = false, hold = true } = {}) {
   const listeners = new Map();
   globalThis.window = {
     addEventListener: (type, handler) => listeners.set(type, handler),
@@ -30,6 +30,8 @@ function flowFixture({ consent = true, profile = "default", loadFails = false } 
   const stage = {
     profile: () => scene.dataset.awayProfile,
     hasScene: () => state.sceneActive,
+    hasHold: () => state.sceneActive || hold,
+    holdShowsSign: () => !state.sceneActive && hold,
     applyProfile: (next) => { scene.dataset.awayProfile = next; },
     async load(id) {
       if (loadFails) throw new Error("missing art");
@@ -39,7 +41,7 @@ function flowFixture({ consent = true, profile = "default", loadFails = false } 
     showSceneFrame: () => {},
     playStoryboard: (isPlaying, onDone) => { state.story = { isPlaying, onDone }; },
     stopStoryboard: () => log("stopStoryboard"),
-    playScene: () => log("playScene"),
+    playHold: () => log("playHold"),
     clear: () => { state.sceneActive = false; log("clear"); },
   };
   const away = createAwayFlow({
@@ -91,9 +93,19 @@ test("a built-in scene goes straight to the away screen and loops", async () => 
   await away.begin();
   assert.equal(state.mode, "away");
   assert.equal(scene.dataset.awayStorySign, "false");
-  assert.ok(state.calls.includes("playScene"));
+  assert.ok(state.calls.includes("playHold"));
   await away.leave();
   assert.equal(state.mode, "rest", "returns to the mode it left from");
+});
+
+test("a pack without away-hold art shows the plain away sign instead", async () => {
+  const { away, state, scene } = flowFixture({ hold: false });
+  await away.begin();
+  state.story.onDone();
+  await flush();
+  assert.equal(state.mode, "away");
+  assert.equal(scene.dataset.awayStoryStatic, "false");
+  assert.equal(scene.dataset.awayStorySign, "false");
 });
 
 test("new input during the transition cancels it and puts the pet back", async () => {

@@ -76,8 +76,8 @@ button { font: inherit; color: inherit; }
 .away-story-sprite canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
 .scene[data-transitioning="true"] .away-story-sprite, .scene[data-mode="away"][data-away-story-static="true"] .away-story-sprite { display: block; }
 .scene[data-mode="away"][data-away-story-static="true"] .away-sign { visibility: hidden; }
-/* Blank sign area of away-v2 frames 20–21 (signRect in timing.json, % of the frame). */
-.away-story-message { display: none; position: absolute; left: 23.4375%; top: 72.65625%; width: 53.125%; height: 15.625%; align-items: center; justify-content: center; overflow: hidden; color: #491e0d; font-size: 26px; font-weight: 900; line-height: 1; white-space: nowrap; }
+/* Laid over the blank sign; awayStage.ts places it at the pack's signRect (% of the frame). */
+.away-story-message { display: none; position: absolute; align-items: center; justify-content: center; overflow: hidden; color: #491e0d; font-size: 26px; font-weight: 900; line-height: 1; white-space: nowrap; }
 .scene[data-away-story-sign="true"] .away-story-message { display: flex; }
 
 .away-stage { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; padding: 5vh 4vw 8vh; }

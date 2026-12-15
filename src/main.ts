@@ -5,10 +5,11 @@ import { storedAwayProfile } from "./awayProfile";
 import { createAwayStage } from "./awayStage";
 import { createContextMenu } from "./contextMenu";
 import { createCycle } from "./cycle";
-import { createDesktopPlayer, loadDesktopFrame, loadDesktopFrames, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
+import { createDesktopPlayer, loadDesktopFrames, MIN_REMINDER_MS, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
 import { createDevMenu } from "./devMenu";
 import { createIdleMonitor, forgetLegacyConsent, hasActivityWakeConsent } from "./idleMonitor";
 import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } from "./modes";
+import { createFrameLoader, loadPack, type Pack } from "./pack";
 import { createReminders } from "./reminders";
 import { createSettings } from "./settings";
 import { createStateControls } from "./stateControls";
@@ -28,6 +29,12 @@ const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)")
 
 let mode: Mode = "focus";
 let desktopPlayer: DesktopPlayer | null = null;
+
+// The character pack (built-in Ryder for now). index.html preloads its
+// manifest and first frame, so loading it adds no extra round trip.
+const PACK_URL = "/packs/ryder/";
+let pack: Pack | null = null;
+const packReady = loadPack(PACK_URL).then((loaded) => (pack = loaded));
 
 const currentMode = (): Mode => mode;
 const readIdleMs = (): Promise<number> => invoke<number>("get_idle_duration_ms");
@@ -51,7 +58,7 @@ const reminders = createReminders({
   canShow: () => canShowReminder(mode, away.isTransitioning(), cycle.isActive()),
   idleSpeech: () => speechFor(mode, null),
   onChange: updateDesktopAnimation,
-  durationMs: () => reminderDurationMs(desktopStateNow()),
+  durationMs: () => (pack ? reminderDurationMs(pack, desktopStateNow()) : MIN_REMINDER_MS),
 });
 
 const stateControlsUi = createStateControls(scene, stateControls, petCanvas);
@@ -63,7 +70,7 @@ const stage = createAwayStage({
   sprite: document.querySelector<HTMLElement>("#away-story-sprite")!,
   canvas: document.querySelector<HTMLCanvasElement>("#away-story-frame")!,
   signMessage: document.querySelector<HTMLElement>("#away-story-message")!,
-});
+}, () => packReady);
 
 const away = createAwayFlow({
   scene,
@@ -168,17 +175,18 @@ function drawPetFrame(frame: ImageBitmap): void {
   petContext.drawImage(frame, 0, 0);
 }
 
-void loadDesktopFrames(loadDesktopFrame, (frame) => {
-  if (desktopStateNow() === "focus" && !away.isTransitioning()) {
-    drawPetFrame(frame);
-  }
-})
-  .then((frames) => {
-    desktopPlayer = createDesktopPlayer(frames, drawPetFrame, { reducedMotion: () => reducedMotionQuery.matches });
+void packReady
+  .then(async (loaded) => {
+    const frames = await loadDesktopFrames(loaded, createFrameLoader(loaded), (frame) => {
+      if (desktopStateNow() === "focus" && !away.isTransitioning()) {
+        drawPetFrame(frame);
+      }
+    });
+    desktopPlayer = createDesktopPlayer(loaded, frames, drawPetFrame, { reducedMotion: () => reducedMotionQuery.matches });
     updateDesktopAnimation();
   })
   .catch((error: unknown) => {
-    console.error("Desktop pet frames failed to load", error);
+    console.error("Character pack failed to load", error);
     speech.textContent = "角色素材載入失敗，請重新啟動。";
   });
 

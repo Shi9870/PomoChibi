@@ -1,40 +1,56 @@
-import { drawScene, frameSize, loadScene, playScene, sceneNotes, type AwayScene } from "./awayScenes.ts";
+import { drawScene, loadScene, playScene, sceneNotes, type AwayScene } from "./awayScenes.ts";
 import { storedAwayMessage, type AwayProfileId } from "./awayProfile.ts";
+import { createFrameLoader, type Pack, type PackAction, type Rect } from "./pack.ts";
 
 // Draws the full-screen away animation: the default storyboard (peek in from
 // the left, then the right, then hold up the sign) or one of the built-in
 // scenes from awayScenes.ts.
 type AwayStoryAnchor = "left" | "right" | "bottom";
-type AwayStoryStep = { frame: number; anchor: AwayStoryAnchor; durationMs: number; scale?: number; showSign?: boolean; visible?: boolean };
+export type AwayStoryStep = {
+  /** A frame reference of the pack (storyboard), or a frame index (scene). */
+  frame: string | number;
+  anchor: AwayStoryAnchor;
+  durationMs: number;
+  /** The blank sign area of this frame, if it shows the sign. */
+  sign?: Rect;
+  visible?: boolean;
+};
 
-const STORY_SHEET = "/assets/away/default.png";
-const STORY_COLUMNS = 8;
-const STORY_ROWS = 3;
-const STORY_FRAME_COUNT = STORY_COLUMNS * STORY_ROWS;
-const STORY_SEQUENCE: AwayStoryStep[] = [
-  { frame: 0, anchor: "left", durationMs: 260, scale: 1 },
-  { frame: 1, anchor: "left", durationMs: 300, scale: 1 },
-  { frame: 2, anchor: "left", durationMs: 300, scale: 1 },
-  { frame: 3, anchor: "left", durationMs: 250, scale: 1 },
-  { frame: 4, anchor: "left", durationMs: 180, scale: 1 },
-  { frame: 5, anchor: "left", durationMs: 180, scale: 1 },
-  { frame: 6, anchor: "left", durationMs: 320, scale: 1 },
-  { frame: 6, anchor: "left", durationMs: 160, visible: false },
-  { frame: 9, anchor: "right", durationMs: 260, scale: 1 },
-  { frame: 10, anchor: "right", durationMs: 300, scale: 1 },
-  { frame: 11, anchor: "right", durationMs: 300, scale: 1 },
-  { frame: 12, anchor: "right", durationMs: 250, scale: 1 },
-  { frame: 13, anchor: "right", durationMs: 360, scale: 1 },
-  { frame: 14, anchor: "right", durationMs: 320, scale: 1 },
-  { frame: 15, anchor: "right", durationMs: 240, scale: 1 },
-  { frame: 15, anchor: "right", durationMs: 160, visible: false },
-  { frame: 16, anchor: "bottom", durationMs: 260, scale: 1 },
-  { frame: 17, anchor: "bottom", durationMs: 300, scale: 1 },
-  { frame: 18, anchor: "bottom", durationMs: 360, scale: 1 },
-  { frame: 19, anchor: "bottom", durationMs: 380, scale: 1 },
-  { frame: 20, anchor: "bottom", durationMs: 420, scale: 1, showSign: true },
-  { frame: 21, anchor: "bottom", durationMs: 2220, scale: 1, showSign: true },
+// The order and pauses of the storyboard belong to the program (spec Q11);
+// the pack provides the frames and their timing.
+const STORY_SEGMENTS: { id: string; anchor: AwayStoryAnchor; pauseAfter: boolean }[] = [
+  { id: "away-peek-left", anchor: "left", pauseAfter: true },
+  { id: "away-peek-right", anchor: "right", pauseAfter: true },
+  { id: "away-rise", anchor: "bottom", pauseAfter: false },
 ];
+/** Blank time between the peeks, so each one reads as leaving the screen. */
+const PEEK_PAUSE_MS = 160;
+
+function signOf(action: PackAction, index: number): Rect | undefined {
+  return action.signRect && index >= action.signFrom ? action.signRect : undefined;
+}
+
+function actionSteps(action: PackAction, anchor: AwayStoryAnchor): AwayStoryStep[] {
+  return action.frames.map((frame, index) => ({ frame, anchor, durationMs: action.frameMs[index], sign: signOf(action, index) }));
+}
+
+/** The storyboard steps for a pack; segments the pack lacks are left out. */
+export function buildStory(pack: Pack): AwayStoryStep[] {
+  const steps: AwayStoryStep[] = [];
+  for (const { id, anchor, pauseAfter } of STORY_SEGMENTS) {
+    const action = pack.actions[id];
+    if (!action) continue;
+    steps.push(...actionSteps(action, anchor));
+    if (pauseAfter) steps.push({ frame: action.frames[action.frames.length - 1], anchor, durationMs: PEEK_PAUSE_MS, visible: false });
+  }
+  return steps;
+}
+
+/** The away screen after the storyboard: the pack's away-hold, centred at the bottom. */
+export function buildHold(pack: Pack): AwayStoryStep[] {
+  const action = pack.actions["away-hold"];
+  return action ? actionSteps(action, "bottom") : [];
+}
 
 export type AwayStageElements = {
   scene: HTMLElement;
@@ -50,30 +66,32 @@ export type AwayStageElements = {
 
 export type AwayStage = ReturnType<typeof createAwayStage>;
 
-export function createAwayStage(elements: AwayStageElements) {
+export function createAwayStage(elements: AwayStageElements, getPack: () => Promise<Pack>) {
   const { scene, message, art, sprite, canvas, signMessage } = elements;
   const context = canvas.getContext("2d", { alpha: true })!;
   let activeScene: AwayScene | null = null;
   let stopScene: (() => void) | null = null;
   // Each storyboard frame is cut into its own bitmap once, so drawing and scaling a
   // frame can never sample pixels from the neighbouring cell of the sheet.
-  let storyFrames: ImageBitmap[] = [];
+  let storyFrames = new Map<string, ImageBitmap>();
+  let story: AwayStoryStep[] = [];
+  let hold: AwayStoryStep[] = [];
+  let frameSize = 0;
   let currentStep: AwayStoryStep | null = null;
   let storyReady: Promise<void> | undefined;
   let storyTimer = 0;
 
   async function loadStory(): Promise<void> {
-    const image = new Image();
-    image.src = STORY_SHEET;
-    await image.decode();
-    const width = Math.floor(image.naturalWidth / STORY_COLUMNS);
-    const height = Math.floor(image.naturalHeight / STORY_ROWS);
-    storyFrames = await Promise.all(
-      Array.from({ length: STORY_FRAME_COUNT }, (_, frame) =>
-        createImageBitmap(image, (frame % STORY_COLUMNS) * width,
-          Math.floor(frame / STORY_COLUMNS) * height, width, height),
-      ),
-    );
+    const pack = await getPack();
+    const steps = buildStory(pack);
+    const holdSteps = buildHold(pack);
+    const load = createFrameLoader(pack);
+    const refs = [...new Set([...steps, ...holdSteps].map((step) => step.frame as string))];
+    const bitmaps = await Promise.all(refs.map(load));
+    storyFrames = new Map(refs.map((ref, index) => [ref, bitmaps[index]]));
+    story = steps;
+    hold = holdSteps;
+    frameSize = pack.frameSize;
   }
 
   // Pixel-art rendering (spec v0.2, section 5): the frame is enlarged by the
@@ -84,12 +102,12 @@ export function createAwayStage(elements: AwayStageElements) {
   // the top.
   function showStep(step: AwayStoryStep): void {
     currentStep = step;
-    const bitmap = storyFrames[step.frame];
+    const bitmap = typeof step.frame === "string" ? storyFrames.get(step.frame) : undefined;
     const pixelRatio = window.devicePixelRatio || 1;
     const viewportWidth = Math.round(window.innerWidth * pixelRatio);
     const viewportHeight = Math.round(window.innerHeight * pixelRatio);
-    const frameWidth = activeScene ? frameSize : bitmap?.width ?? 1;
-    const frameHeight = activeScene ? frameSize : bitmap?.height ?? 1;
+    const frameWidth = activeScene ? activeScene.frameSize : bitmap?.width ?? (frameSize || 1);
+    const frameHeight = activeScene ? activeScene.frameSize : bitmap?.height ?? (frameSize || 1);
     const integerScale = Math.max(1, Math.floor(Math.min(viewportWidth / frameWidth, viewportHeight / frameHeight)));
     const width = frameWidth * integerScale;
     const height = frameHeight * integerScale;
@@ -99,7 +117,7 @@ export function createAwayStage(elements: AwayStageElements) {
     }
     context.clearRect(0, 0, width, height);
     if (activeScene) {
-      drawScene(context, activeScene, step.frame);
+      drawScene(context, activeScene, step.frame as number);
     } else if (bitmap) {
       context.imageSmoothingEnabled = false;
       context.drawImage(bitmap, 0, 0, width, height);
@@ -110,8 +128,7 @@ export function createAwayStage(elements: AwayStageElements) {
     sprite.style.height = `${height / pixelRatio}px`;
     sprite.style.top = "auto";
     sprite.style.bottom = "0";
-    const scale = step.scale ?? 1;
-    sprite.style.transform = scale === 1 ? "none" : `scale(${scale})`;
+    sprite.style.transform = "none";
     if (step.anchor === "left") {
       sprite.style.left = "0";
       sprite.style.right = "auto";
@@ -125,14 +142,19 @@ export function createAwayStage(elements: AwayStageElements) {
       sprite.style.right = "auto";
       sprite.style.transformOrigin = "center bottom";
     }
-    scene.dataset.awayStorySign = String(step.showSign ?? false);
-    if (step.showSign) {
-      // Fit the custom text (up to 20 characters) inside the blank sign area,
-      // which is 53.125% x 15.625% of the frame (see .away-story-message).
+    scene.dataset.awayStorySign = String(step.sign !== undefined);
+    if (step.sign) {
+      // Lay the custom text (up to 20 characters) over the blank sign area
+      // given by the pack (signRect, in percent of the frame), and fit it inside.
+      const { x, y, w, h } = step.sign;
+      signMessage.style.left = `${x}%`;
+      signMessage.style.top = `${y}%`;
+      signMessage.style.width = `${w}%`;
+      signMessage.style.height = `${h}%`;
       const text = message.textContent ?? "";
       signMessage.textContent = text;
-      const signWidth = (width / pixelRatio) * 0.53125;
-      const signHeight = (height / pixelRatio) * 0.15625;
+      const signWidth = (width / pixelRatio) * (w / 100);
+      const signHeight = (height / pixelRatio) * (h / 100);
       const fontSize = Math.min(signHeight * 0.5, (signWidth * 0.9) / Math.max(1, Array.from(text).length));
       signMessage.style.fontSize = `${Math.floor(fontSize)}px`;
     }
@@ -140,6 +162,25 @@ export function createAwayStage(elements: AwayStageElements) {
 
   function showSceneFrame(frame: number): void {
     showStep({ frame, anchor: "bottom", durationMs: 0 });
+  }
+
+  function playSteps(steps: AwayStoryStep[], loop: boolean, isPlaying: () => boolean, onDone?: () => void): void {
+    let stepIndex = 0;
+    const advance = (): void => {
+      if (!isPlaying()) return;
+      if (stepIndex === steps.length && loop && steps.length > 1) stepIndex = 0;
+      const step = steps[stepIndex];
+      if (!step) {
+        storyTimer = 0;
+        onDone?.();
+        return;
+      }
+      stepIndex += 1;
+      showStep(step);
+      // A single held frame needs no timer.
+      storyTimer = loop && steps.length === 1 ? 0 : window.setTimeout(advance, step.durationMs);
+    };
+    advance();
   }
 
   window.addEventListener("resize", () => {
@@ -151,6 +192,10 @@ export function createAwayStage(elements: AwayStageElements) {
     profile: (): string | undefined => scene.dataset.awayProfile,
     /** Whether a built-in scene (rather than the default storyboard) is active. */
     hasScene: (): boolean => activeScene !== null,
+    /** Whether the away screen has art to show after the transition (a scene, or the pack's away-hold). */
+    hasHold: (): boolean => activeScene !== null || hold.length > 0,
+    /** Whether that art shows the sign with the custom text. */
+    holdShowsSign: (): boolean => activeScene === null && hold.some((step) => step.sign !== undefined),
 
     applyProfile(profile: AwayProfileId): void {
       scene.dataset.awayProfile = profile;
@@ -162,7 +207,7 @@ export function createAwayStage(elements: AwayStageElements) {
 
     /** Loads the art for a profile; the default storyboard is loaded once and kept. */
     async load(profile: AwayProfileId): Promise<AwayScene | null> {
-      if (profile !== "default") return loadScene(profile);
+      if (profile !== "default") return loadScene(await getPack(), profile);
       try {
         storyReady ??= loadStory();
         await storyReady;
@@ -182,20 +227,7 @@ export function createAwayStage(elements: AwayStageElements) {
 
     /** Steps through the storyboard while isPlaying() holds, then calls onDone. */
     playStoryboard(isPlaying: () => boolean, onDone: () => void): void {
-      let stepIndex = 0;
-      const advance = (): void => {
-        if (!isPlaying()) return;
-        const step = STORY_SEQUENCE[stepIndex];
-        if (!step) {
-          storyTimer = 0;
-          onDone();
-          return;
-        }
-        stepIndex += 1;
-        showStep(step);
-        storyTimer = window.setTimeout(advance, step.durationMs);
-      };
-      advance();
+      playSteps(story, false, isPlaying, onDone);
     },
 
     stopStoryboard(): void {
@@ -203,14 +235,17 @@ export function createAwayStage(elements: AwayStageElements) {
       storyTimer = 0;
     },
 
-    /** Loops the active built-in scene, if any. */
-    playScene(): void {
-      if (activeScene) stopScene = playScene(activeScene.id, showSceneFrame);
+    /** Shows the away screen art: loops the active scene, or the pack's away-hold. */
+    playHold(isShowing: () => boolean): void {
+      if (activeScene) stopScene = playScene(activeScene.action, showSceneFrame);
+      else if (hold.length > 0) playSteps(hold, true, isShowing);
     },
 
     clear(): void {
       stopScene?.();
       stopScene = null;
+      window.clearTimeout(storyTimer);
+      storyTimer = 0;
       activeScene = null;
       currentStep = null;
       context.clearRect(0, 0, canvas.width, canvas.height);

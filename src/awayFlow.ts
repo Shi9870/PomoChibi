@@ -121,10 +121,11 @@ export function createAwayFlow(deps: AwayFlowDeps) {
       return;
     }
     preparing = false;
-    scene.dataset.awayStoryStatic = "true";
+    // Without away-hold art the plain sign of the away screen is shown instead.
+    scene.dataset.awayStoryStatic = String(stage.hasHold());
     scene.dataset.transitioning = "false";
-    scene.dataset.awayStorySign = String(!stage.hasScene());
-    stage.playScene();
+    scene.dataset.awayStorySign = String(stage.holdShowsSign());
+    stage.playHold(() => deps.getMode() === "away");
   }
 
   async function cancel(): Promise<void> {

@@ -45,4 +45,4 @@ npm run tauri dev
 
 ## 原型說明
 
-角色使用 Ryder OC 測試素材（128 px 像素畫，位於 `public/assets/desktop` 與 `public/assets/away`）。循環設定會保留，重開程式後需手動開始循環。螢幕位置校正以目前 Tauri 顯示器資訊為準。原型完成前不要視為正式發佈版本。
+角色使用 Ryder OC 測試素材（128 px 像素畫），依《角色素材包規格》整理成素材包 `public/packs/ryder/`（`manifest.json` 加上影格圖片），啟動時載入並檢查。循環設定會保留，重開程式後需手動開始循環。螢幕位置校正以目前 Tauri 顯示器資訊為準。原型完成前不要視為正式發佈版本。
