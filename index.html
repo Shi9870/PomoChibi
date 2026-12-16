@@ -178,9 +178,26 @@
           <button type="button" data-settings-page="cycle">專注／休息循環</button>
           <button type="button" data-settings-page="reminders">提醒</button>
           <button type="button" data-settings-page="privacy">隱私</button>
+          <button type="button" data-settings-page="clear-data" class="danger-option">清除所有資料</button>
         </div>
         <div class="dialog-actions">
           <button type="button" id="settings-home-close">關閉</button>
+        </div>
+      </dialog>
+
+      <dialog id="clear-data" class="settings-dialog" aria-labelledby="clear-data-title">
+        <h2 id="clear-data-title">清除所有資料</h2>
+        <p class="privacy-explanation">會刪除小精靈在這台電腦上保存的所有資料，並重新啟動程式：</p>
+        <ul class="clear-data-list">
+          <li>專注／休息循環與提醒設定</li>
+          <li>暫離情境與暫離牌文字</li>
+          <li>「自動暫離與喚回」的同意與閒置時間</li>
+          <li>小精靈在螢幕上的位置</li>
+        </ul>
+        <p class="privacy-explanation">正在進行的循環會停止。清除後無法復原，所有設定回到第一次開啟時的狀態。</p>
+        <div class="dialog-actions">
+          <button type="button" id="clear-data-cancel">取消</button>
+          <button type="button" id="clear-data-confirm" class="danger-action">清除並重新啟動</button>
         </div>
       </dialog>
 

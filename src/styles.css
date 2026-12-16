@@ -62,6 +62,11 @@ button { font: inherit; color: inherit; }
 .settings-home-options { display: grid; gap: 8px; margin: 12px 0 16px; }
 .settings-home-options button { width: 100%; padding: 9px 10px; border: 1px solid #d5cbd8; border-radius: 8px; background: rgba(255,255,255,.7); text-align: left; cursor: pointer; }
 .settings-home-options button:hover { background: #e9e2ef; }
+.settings-home-options .danger-option { margin-top: 6px; border-color: #e3c4c4; color: #9b2f2f; }
+.settings-home-options .danger-option:hover { background: #f7e6e6; }
+.dialog-actions .danger-action { border-color: #9b2f2f; background: #9b2f2f; color: white; }
+.dialog-actions .danger-action:disabled { opacity: .6; cursor: progress; }
+.clear-data-list { margin: 0 0 12px; padding-left: 20px; color: #52475a; line-height: 1.6; }
 .consent-option { display: flex !important; align-items: center; gap: 9px; font-weight: 700; }
 .consent-option input { width: 16px; height: 16px; margin: 0; accent-color: #51405b; }
 .privacy-explanation { margin: 12px 0 16px; color: #52475a; font-size: 13px; }

@@ -111,6 +111,7 @@ const settings = createSettings({
   stage,
   away,
   idle,
+  clearAllData,
 });
 
 const menu = createContextMenu({
@@ -142,6 +143,18 @@ const menu = createContextMenu({
     })
     : undefined,
 });
+
+// 設定 › 清除所有資料. Empty the page's storage at once, then let the native
+// side delete WebView2's files (which can keep old values on disk) and restart.
+async function clearAllData(): Promise<void> {
+  localStorage.clear();
+  try {
+    await invoke("clear_all_data");
+  } catch (error) {
+    console.error("Could not restart to finish clearing data", error);
+    window.location.reload();
+  }
+}
 
 function renderMode(nextMode: Mode): void {
   mode = nextMode;

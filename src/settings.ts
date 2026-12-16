@@ -8,8 +8,8 @@ import type { Reminders } from "./reminders";
 import type { Mode, ReminderId } from "./types";
 import type { createWindowManager } from "./windowManager";
 
-// The settings dialogs: a home page that opens one of the four pages (away,
-// cycle, reminders, privacy). While a dialog is open the window takes keyboard
+// The settings dialogs: a home page that opens one of the pages (away, cycle,
+// reminders, privacy, clear all data). While a dialog is open the window takes keyboard
 // focus; it gives focus back when the dialog closes.
 type WindowManager = ReturnType<typeof createWindowManager>;
 
@@ -22,6 +22,8 @@ export type SettingsDeps = {
   stage: Pick<AwayStage, "applyProfile">;
   away: Pick<AwayFlow, "setWakeListeners">;
   idle: IdleMonitor;
+  /** Deletes every saved setting and restarts the app. */
+  clearAllData(): Promise<void>;
 };
 
 const query = <T extends Element>(selector: string): T => document.querySelector<T>(selector)!;
@@ -215,6 +217,24 @@ export function createSettings(deps: SettingsDeps) {
   query<HTMLButtonElement>("#reminder-settings-cancel").addEventListener("click", () => closeDialog(reminderDialog));
   reminderDialog.addEventListener("close", releaseFocus);
 
+  // Clear all data: a confirmation, then the app restarts with nothing saved.
+  const clearDialog = query<HTMLDialogElement>("#clear-data");
+  const clearConfirm = query<HTMLButtonElement>("#clear-data-confirm");
+
+  function openClearData(): void {
+    closeContextMenu();
+    clearConfirm.disabled = false;
+    // Cancel is the safe default for the keyboard.
+    showDialog(clearDialog, () => query<HTMLButtonElement>("#clear-data-cancel"));
+  }
+
+  query<HTMLButtonElement>("#clear-data-cancel").addEventListener("click", () => closeDialog(clearDialog));
+  clearConfirm.addEventListener("click", () => {
+    clearConfirm.disabled = true;
+    void deps.clearAllData();
+  });
+  clearDialog.addEventListener("close", releaseFocus);
+
   // The home page. Choosing a page closes it first; the page opens from its
   // close event, so the two modal dialogs never overlap.
   const homeDialog = query<HTMLDialogElement>("#settings-home");
@@ -223,6 +243,7 @@ export function createSettings(deps: SettingsDeps) {
     cycle: openCycle,
     reminders: openReminders,
     privacy: openPrivacy,
+    "clear-data": openClearData,
   };
   let pendingPage: string | null = null;
 

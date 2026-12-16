@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "PomoChibi 小精靈",
         "width": 320,
         "height": 280,

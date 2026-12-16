@@ -1,6 +1,10 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 use tauri::{
     Manager,
@@ -89,7 +93,6 @@ fn set_click_through(
 /// the window nothing is sent, so the page does no work.
 #[cfg(target_os = "windows")]
 fn watch_cursor(app: &tauri::AppHandle, enabled: Arc<AtomicBool>) {
-    use std::time::Duration;
     use tauri::Emitter;
 
     let Some(window) = app.get_webview_window("main") else {
@@ -140,6 +143,55 @@ fn watch_cursor(app: &tauri::AppHandle, enabled: Arc<AtomicBool>) {
     });
 }
 
+/// Left beside the webview's profile by clear_all_data, until the next start
+/// has deleted the profile.
+const CLEAR_MARKER: &str = "clear-data.pending";
+
+/// The folder WebView2 keeps its data in: Tauri passes the app's local data
+/// folder, but WebView2 prefers this variable. The profile itself (settings in
+/// localStorage, caches) is its EBWebView subfolder.
+fn webview_data_dir(app_data: &Path) -> PathBuf {
+    std::env::var_os("WEBVIEW2_USER_DATA_FOLDER")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| app_data.to_path_buf())
+}
+
+/// 設定 › 清除所有資料. The page has already emptied its storage, but WebView2's
+/// files can keep earlier values (an old away sign text, say) on disk. They
+/// are in use while the app runs, so mark the request and restart; the next
+/// start deletes them before the webview opens them again.
+#[tauri::command]
+fn clear_all_data(app: tauri::AppHandle) -> Result<(), String> {
+    let app_data = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| error.to_string())?;
+    let data = webview_data_dir(&app_data);
+    std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
+    std::fs::write(data.join(CLEAR_MARKER), b"").map_err(|error| error.to_string())?;
+    app.restart();
+}
+
+/// Finishes a clear_all_data request, if there is one. Returns false if the
+/// files could not be deleted yet; the marker then stays for the next start.
+fn finish_clearing_data(marker: &Path, profile: &Path) -> bool {
+    if !marker.exists() {
+        return true;
+    }
+    // The previous run's WebView2 processes may hold the files for a moment.
+    for _ in 0..50 {
+        match std::fs::remove_dir_all(profile) {
+            Ok(()) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+    if profile.exists() {
+        return false;
+    }
+    std::fs::remove_file(marker).is_ok() || !marker.exists()
+}
+
 #[tauri::command]
 fn get_idle_duration_ms() -> Result<u64, String> {
     #[cfg(target_os = "windows")]
@@ -181,9 +233,26 @@ pub fn run() {
         .manage(ClickThrough(click_through.clone()))
         .invoke_handler(tauri::generate_handler![
             get_idle_duration_ms,
-            set_click_through
+            set_click_through,
+            clear_all_data
         ])
         .setup(move |app| {
+            // The window is created here rather than from tauri.conf.json, so
+            // that a pending clear can delete the webview's files first.
+            if let Ok(app_data) = app.path().app_local_data_dir() {
+                let data = webview_data_dir(&app_data);
+                finish_clearing_data(&data.join(CLEAR_MARKER), &data.join("EBWebView"));
+            }
+            let window_config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|config| config.label == "main")
+                .cloned()
+                .expect("tauri.conf.json defines the main window");
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?.build()?;
+
             #[cfg(target_os = "windows")]
             watch_cursor(app.handle(), click_through.clone());
             #[cfg(not(target_os = "windows"))]
@@ -223,4 +292,58 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running PomoChibi");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("pomo-chibi-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_pending_clear_deletes_the_webview_profile_and_the_marker() {
+        let dir = scratch("clear");
+        let profile = dir.join("EBWebView");
+        std::fs::create_dir_all(profile.join("Default/Local Storage/leveldb")).unwrap();
+        std::fs::write(
+            profile.join("Default/Local Storage/leveldb/000003.log"),
+            b"old sign text",
+        )
+        .unwrap();
+        let marker = dir.join(CLEAR_MARKER);
+        std::fs::write(&marker, b"").unwrap();
+
+        assert!(finish_clearing_data(&marker, &profile));
+        assert!(!profile.exists());
+        assert!(!marker.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_a_marker_nothing_is_deleted() {
+        let dir = scratch("keep");
+        let profile = dir.join("EBWebView");
+        std::fs::create_dir_all(&profile).unwrap();
+
+        assert!(finish_clearing_data(&dir.join(CLEAR_MARKER), &profile));
+        assert!(profile.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_clear_with_no_profile_yet_just_removes_the_marker() {
+        let dir = scratch("empty");
+        let marker = dir.join(CLEAR_MARKER);
+        std::fs::write(&marker, b"").unwrap();
+
+        assert!(finish_clearing_data(&marker, &dir.join("EBWebView")));
+        assert!(!marker.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
