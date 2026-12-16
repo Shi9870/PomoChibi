@@ -115,6 +115,7 @@ const settings = createSettings({
   stage,
   away,
   idle,
+  getPack: () => packReady,
   clearAllData,
 });
 

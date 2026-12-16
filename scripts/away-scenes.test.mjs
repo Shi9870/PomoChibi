@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { drawScene, playScene, sceneAction } from "../src/awayScenes.ts";
 import { parseManifest } from "../src/pack.ts";
+import { thumbnailSource } from "../src/sceneThumbnails.ts";
 
 const packUrl = new URL("../public/packs/ryder/", import.meta.url);
 const pack = parseManifest(JSON.parse(readFileSync(new URL("manifest.json", packUrl), "utf8")), "/packs/ryder/");
@@ -76,4 +77,18 @@ test("only the bath notice is drawn and follows the paper", () => {
   assert.equal(calls.length, 19);
   assert.deepEqual(calls[0], [notice.text, 152, 69.5, 78]);
   assert.deepEqual(calls.at(-1), [notice.text, 64, 58.5, 78]);
+});
+
+test("each away scene card shows one frame cut from its own sheet", () => {
+  const cut = (profile) => {
+    const { action, x, y, size } = thumbnailSource(pack, profile);
+    return [action.sheet.path, x, y, size];
+  };
+  assert.deepEqual(cut("default"), ["away/story.png", 6 * 128, 9 * 128, 128], "the sign held up (cell 78)");
+  assert.deepEqual(cut("bathing"), ["away/bathing.png", 1 * 128, 3 * 128, 128]);
+  assert.deepEqual(cut("eating"), ["away/eating.png", 7 * 128, 2 * 128, 128]);
+  assert.deepEqual(cut("cooking"), ["away/cooking.png", 7 * 128, 2 * 128, 128]);
+  const withoutEating = { ...pack, actions: { ...pack.actions } };
+  delete withoutEating.actions["away-hold@eating"];
+  assert.equal(thumbnailSource(withoutEating, "eating"), null, "a pack without the scene leaves the card blank");
 });

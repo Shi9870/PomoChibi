@@ -45,10 +45,21 @@ button { font: inherit; color: inherit; }
   border: 1px solid rgba(66, 49, 73, .2); border-radius: 16px; background: #fffaf0; color: #2f2938; box-shadow: 0 12px 38px rgba(27, 21, 33, .28);
 }
 .settings-dialog::backdrop { background: rgba(25, 20, 30, .32); }
+/* Stays at the top while a long page scrolls, so the way back is always in view. */
+.settings-back { position: sticky; top: calc(-1 * clamp(6px, calc(var(--visible-width, 100vw) - 260px), 20px)); z-index: 1; display: block; width: calc(100% + 12px); margin: -6px -6px 6px; padding: 6px; border: 0; border-radius: 6px; background: #fffaf0; color: #6a5a73; font-size: 13px; text-align: left; cursor: pointer; }
+.settings-back:hover { background: #f1eaf4; }
+/* 設定 › 暫離情境: one card per scene, a radio group underneath. */
+.scene-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+.scene-cards legend { margin-bottom: 7px; padding: 0; color: #52475a; }
+.settings-dialog .scene-card { position: relative; display: grid; justify-items: center; gap: 3px; margin: 0; padding: 4px 2px 5px; border: 2px solid #e1d8e3; border-radius: 10px; background: rgba(255,255,255,.7); color: #2f2938; font-size: 13px; cursor: pointer; }
+.scene-card:hover { background: #f3eef6; }
+.scene-card:has(input:checked) { border-color: #51405b; background: #ede4f2; font-weight: 700; }
+.scene-card:has(input:focus-visible) { outline: 2px solid #8a6fa0; outline-offset: 2px; }
+.settings-dialog .scene-card input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.scene-thumbnail { display: block; width: 100%; max-width: 64px; aspect-ratio: 1; border-radius: 6px; background: #f6f1e6; }
 .settings-dialog h2 { margin: 0 0 12px; font-size: 18px; }
 .settings-dialog label { display: block; margin-bottom: 7px; color: #52475a; }
 .settings-dialog input { width: 100%; padding: 9px 10px; border: 1px solid #c9bdce; border-radius: 8px; background: white; color: inherit; font: inherit; user-select: text; }
-.settings-dialog select { width: 100%; margin-bottom: 12px; padding: 9px 10px; border: 1px solid #c9bdce; border-radius: 8px; background: white; color: inherit; font: inherit; }
 .settings-dialog input[type="range"] { padding: 0; accent-color: #51405b; }
 .sound-preview-row { display: flex; justify-content: flex-end; margin: -4px 0 12px; }
 .sound-preview-row button { padding: 6px 10px; border: 1px solid #d5cbd8; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }

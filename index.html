@@ -81,16 +81,17 @@
 
       <dialog id="away-settings" class="settings-dialog" aria-labelledby="away-settings-title">
         <form id="away-settings-form">
+          <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
           <h2 id="away-settings-title">暫離情境</h2>
-          <label for="away-profile-select">選擇情境</label>
-          <select id="away-profile-select">
-            <option value="default">預設（可編輯）</option>
-            <option value="bathing">洗澡（固定）</option>
-            <option value="eating">吃飯（固定）</option>
-            <option value="cooking">煮飯（固定）</option>
-          </select>
+          <fieldset class="scene-cards">
+            <legend>選擇情境</legend>
+            <label class="scene-card"><input type="radio" name="away-profile" value="default" /><canvas class="scene-thumbnail" data-scene-thumbnail="default" width="128" height="128" aria-hidden="true"></canvas><span>預設</span></label>
+            <label class="scene-card"><input type="radio" name="away-profile" value="bathing" /><canvas class="scene-thumbnail" data-scene-thumbnail="bathing" width="128" height="128" aria-hidden="true"></canvas><span>洗澡</span></label>
+            <label class="scene-card"><input type="radio" name="away-profile" value="eating" /><canvas class="scene-thumbnail" data-scene-thumbnail="eating" width="128" height="128" aria-hidden="true"></canvas><span>吃飯</span></label>
+            <label class="scene-card"><input type="radio" name="away-profile" value="cooking" /><canvas class="scene-thumbnail" data-scene-thumbnail="cooking" width="128" height="128" aria-hidden="true"></canvas><span>煮飯</span></label>
+          </fieldset>
           <div id="away-message-editor">
-            <label for="away-message-input">預設情境文字（最多 20 字）</label>
+            <label for="away-message-input">牌子上的文字（最多 20 字）</label>
             <input id="away-message-input" type="text" maxlength="40" autocomplete="off" />
             <p id="away-message-count" class="character-count" aria-live="polite">0 / 20</p>
           </div>
@@ -104,6 +105,7 @@
 
       <dialog id="privacy-settings" class="settings-dialog" aria-labelledby="privacy-settings-title">
         <form id="privacy-settings-form">
+          <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
           <h2 id="privacy-settings-title">隱私設定</h2>
           <label class="consent-option" for="activity-wake-consent">
             <input id="activity-wake-consent" type="checkbox" />
@@ -121,6 +123,7 @@
 
       <dialog id="cycle-settings" class="settings-dialog" aria-labelledby="cycle-settings-title">
         <form id="cycle-settings-form">
+          <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
           <h2 id="cycle-settings-title">專注／休息循環</h2>
           <p class="privacy-explanation">開始後從專注開始，在專注和休息之間自動切換；循環中不能手動切換狀態。進入暫離時會暫停，回來後接續剩餘時間。程式開啟時是休息狀態，不會自動開始循環。沒有循環時，手動切到專注會依專注時間倒數，時間到回到休息。</p>
           <label for="focus-duration">專注時間（分鐘）</label>
@@ -145,6 +148,7 @@
 
       <dialog id="reminder-settings" class="settings-dialog" aria-labelledby="reminder-settings-title">
         <form id="reminder-settings-form">
+          <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
           <h2 id="reminder-settings-title">提醒設定</h2>
           <p class="privacy-explanation">提醒計時獨立於專注／休息循環。循環專注中到期會延至休息時顯示；暫離期間到期會等你回來後再顯示。喝水與起身走動會播放對應的像素動作與文字提示，不播放聲音。</p>
           <section class="reminder-option">
@@ -186,6 +190,7 @@
       </dialog>
 
       <dialog id="clear-data" class="settings-dialog" aria-labelledby="clear-data-title">
+        <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
         <h2 id="clear-data-title">清除所有資料</h2>
         <p class="privacy-explanation">會刪除小精靈在這台電腦上保存的所有資料，並重新啟動程式：</p>
         <ul class="clear-data-list">

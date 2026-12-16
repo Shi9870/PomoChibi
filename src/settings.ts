@@ -4,13 +4,17 @@ import { AWAY_MESSAGE_MAX_LENGTH, limitAwayMessage, normalizeAwayProfile, saveAw
 import type { AwayStage } from "./awayStage";
 import type { Cycle } from "./cycle";
 import { hasActivityWakeConsent, type IdleMonitor } from "./idleMonitor";
+import type { Pack } from "./pack";
 import type { Reminders } from "./reminders";
+import { drawSceneThumbnail } from "./sceneThumbnails";
 import type { Mode, ReminderId } from "./types";
 import type { createWindowManager } from "./windowManager";
 
 // The settings dialogs: a home page that opens one of the pages (away, cycle,
-// reminders, privacy, clear all data). While a dialog is open the window takes keyboard
-// focus; it gives focus back when the dialog closes.
+// reminders, privacy, clear all data). Leaving a page without saving (‹ 返回,
+// 取消 or Esc) goes back to the home page; saving closes the settings. While a
+// dialog is open the window takes keyboard focus; it gives focus back when the
+// settings close.
 type WindowManager = ReturnType<typeof createWindowManager>;
 
 export type SettingsDeps = {
@@ -20,6 +24,8 @@ export type SettingsDeps = {
   cycle: Cycle;
   reminders: Reminders;
   stage: Pick<AwayStage, "applyProfile">;
+  /** The character pack, for the pictures on the away scene cards. */
+  getPack(): Promise<Pack>;
   away: Pick<AwayFlow, "setWakeListeners">;
   idle: IdleMonitor;
   /** Deletes every saved setting and restarts the app. */
@@ -39,15 +45,17 @@ export function createSettings(deps: SettingsDeps) {
     });
   }
 
+  // Closes the settings; the page's close event gives the focus back.
   function closeDialog(dialog: HTMLDialogElement): void {
     if (dialog.open) dialog.close();
-    releaseFocus();
   }
 
   // Away profile and sign text.
   const awayDialog = query<HTMLDialogElement>("#away-settings");
   const awayForm = query<HTMLFormElement>("#away-settings-form");
-  const awayProfileSelect = query<HTMLSelectElement>("#away-profile-select");
+  const awayProfileInputs = [...awayForm.querySelectorAll<HTMLInputElement>("input[name=away-profile]")];
+  const selectedAwayProfile = () => normalizeAwayProfile(awayProfileInputs.find((input) => input.checked)?.value);
+  let thumbnailsDrawn = false;
   const awayMessageInput = query<HTMLInputElement>("#away-message-input");
   const awayMessageCount = query<HTMLElement>("#away-message-count");
   const awayMessageEditor = query<HTMLElement>("#away-message-editor");
@@ -59,7 +67,7 @@ export function createSettings(deps: SettingsDeps) {
   }
 
   function updateAwayProfileEditor(): void {
-    const profile = normalizeAwayProfile(awayProfileSelect.value);
+    const profile = selectedAwayProfile();
     const isDefault = profile === "default";
     awayMessageEditor.hidden = !isDefault;
     awayMessageInput.disabled = !isDefault;
@@ -71,24 +79,36 @@ export function createSettings(deps: SettingsDeps) {
     }
   }
 
+  // Drawn the first time the page opens; the sheets are not needed before.
+  function drawThumbnails(): void {
+    if (thumbnailsDrawn) return;
+    thumbnailsDrawn = true;
+    void deps.getPack().then((pack) => {
+      for (const canvas of awayForm.querySelectorAll<HTMLCanvasElement>("[data-scene-thumbnail]")) {
+        const profile = normalizeAwayProfile(canvas.dataset.sceneThumbnail);
+        drawSceneThumbnail(pack, profile, canvas).catch((error: unknown) => console.error("Scene picture failed to load", error));
+      }
+    }, () => undefined);
+  }
+
   function openAway(): void {
     closeContextMenu();
-    awayProfileSelect.value = storedAwayProfile();
+    const stored = storedAwayProfile();
+    for (const input of awayProfileInputs) input.checked = input.value === stored;
     updateAwayProfileEditor();
-    showDialog(awayDialog, () => (awayMessageInput.disabled ? awayProfileSelect : awayMessageInput));
+    drawThumbnails();
+    showDialog(awayDialog, () => (awayMessageInput.disabled ? awayProfileInputs.find((input) => input.checked) ?? null : awayMessageInput));
   }
 
   awayMessageInput.addEventListener("input", updateAwayMessageCount);
-  awayProfileSelect.addEventListener("change", updateAwayProfileEditor);
+  for (const input of awayProfileInputs) input.addEventListener("change", updateAwayProfileEditor);
   awayForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    const profile = normalizeAwayProfile(awayProfileSelect.value);
+    const profile = selectedAwayProfile();
     saveAwayProfile(profile, awayMessageInput.value);
     deps.stage.applyProfile(profile);
     closeDialog(awayDialog);
   });
-  query<HTMLButtonElement>("#away-settings-cancel").addEventListener("click", () => closeDialog(awayDialog));
-  awayDialog.addEventListener("close", releaseFocus);
 
   // Privacy: consent to read the system idle time, and the automatic away threshold.
   const privacyDialog = query<HTMLDialogElement>("#privacy-settings");
@@ -117,8 +137,6 @@ export function createSettings(deps: SettingsDeps) {
     if (deps.getMode() === "away") deps.away.setWakeListeners(consentInput.checked);
     closeDialog(privacyDialog);
   });
-  query<HTMLButtonElement>("#privacy-settings-cancel").addEventListener("click", () => closeDialog(privacyDialog));
-  privacyDialog.addEventListener("close", releaseFocus);
 
   // Focus/rest cycle.
   const cycleDialog = query<HTMLDialogElement>("#cycle-settings");
@@ -175,8 +193,6 @@ export function createSettings(deps: SettingsDeps) {
   query<HTMLButtonElement>("#cycle-sound-preview").addEventListener("click", () => {
     cycle.playCue("rest", Number(soundVolumeInput.value), true);
   });
-  query<HTMLButtonElement>("#cycle-settings-cancel").addEventListener("click", () => closeDialog(cycleDialog));
-  cycleDialog.addEventListener("close", releaseFocus);
 
   // Water and movement reminders.
   const reminderDialog = query<HTMLDialogElement>("#reminder-settings");
@@ -214,8 +230,6 @@ export function createSettings(deps: SettingsDeps) {
     reminders.saveSettings({ water: config("water"), movement: config("movement") });
     closeDialog(reminderDialog);
   });
-  query<HTMLButtonElement>("#reminder-settings-cancel").addEventListener("click", () => closeDialog(reminderDialog));
-  reminderDialog.addEventListener("close", releaseFocus);
 
   // Clear all data: a confirmation, then the app restarts with nothing saved.
   const clearDialog = query<HTMLDialogElement>("#clear-data");
@@ -228,12 +242,10 @@ export function createSettings(deps: SettingsDeps) {
     showDialog(clearDialog, () => query<HTMLButtonElement>("#clear-data-cancel"));
   }
 
-  query<HTMLButtonElement>("#clear-data-cancel").addEventListener("click", () => closeDialog(clearDialog));
   clearConfirm.addEventListener("click", () => {
     clearConfirm.disabled = true;
     void deps.clearAllData();
   });
-  clearDialog.addEventListener("close", releaseFocus);
 
   // The home page. Choosing a page closes it first; the page opens from its
   // close event, so the two modal dialogs never overlap.
@@ -246,6 +258,44 @@ export function createSettings(deps: SettingsDeps) {
     "clear-data": openClearData,
   };
   let pendingPage: string | null = null;
+
+  function showHome(focusPage?: string): void {
+    showDialog(homeDialog, () =>
+      document.querySelector<HTMLButtonElement>(`[data-settings-page="${focusPage ?? "away"}"]`));
+  }
+
+  // Back to the home page from a page, with nothing saved. The home page
+  // opens from the page's close event, after the page has really closed.
+  const pageDialogs: Record<string, { dialog: HTMLDialogElement; cancel: string }> = {
+    away: { dialog: awayDialog, cancel: "#away-settings-cancel" },
+    cycle: { dialog: cycleDialog, cancel: "#cycle-settings-cancel" },
+    reminders: { dialog: reminderDialog, cancel: "#reminder-settings-cancel" },
+    privacy: { dialog: privacyDialog, cancel: "#privacy-settings-cancel" },
+    "clear-data": { dialog: clearDialog, cancel: "#clear-data-cancel" },
+  };
+  let returningFrom: string | null = null;
+
+  for (const [page, { dialog, cancel }] of Object.entries(pageDialogs)) {
+    const back = (): void => {
+      returningFrom = page;
+      if (dialog.open) dialog.close();
+    };
+    for (const button of dialog.querySelectorAll<HTMLButtonElement>("[data-settings-back]")) {
+      button.addEventListener("click", back);
+    }
+    query<HTMLButtonElement>(cancel).addEventListener("click", back);
+    // Esc. The dialog still closes by itself (Chromium may not let it be
+    // stopped); the close event below then shows the home page.
+    dialog.addEventListener("cancel", () => {
+      returningFrom = page;
+    });
+    dialog.addEventListener("close", () => {
+      const from = returningFrom;
+      returningFrom = null;
+      if (from === page) showHome(page);
+      else releaseFocus();
+    });
+  }
 
   function openPage(page: string): void {
     const open = pages[page];
@@ -277,7 +327,7 @@ export function createSettings(deps: SettingsDeps) {
   return {
     openHome(): void {
       closeContextMenu();
-      showDialog(homeDialog, () => document.querySelector<HTMLButtonElement>("[data-settings-page]"));
+      showHome();
     },
   };
 }
