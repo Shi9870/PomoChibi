@@ -122,12 +122,25 @@ test("new input during the transition cancels it and puts the pet back", async (
   assert.equal(state.story.isPlaying(), false, "the storyboard stops");
 });
 
-test("without consent there is no wake on input, only the right-click hint", async () => {
+test("without consent input does not wake the pet, but right-click or Esc ends away", async () => {
   const { away, state, hint, listeners } = flowFixture({ consent: false, profile: "cooking" });
   await away.begin();
   assert.equal(state.mode, "away");
+  assert.deepEqual([...listeners.keys()], ["keydown"], "no pointer wake");
+  assert.match(hint.textContent, /右鍵或 Esc/);
+
+  const key = (name) => {
+    const event = { key: name, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} };
+    listeners.get("keydown")(event);
+    return event;
+  };
+  assert.equal(key("a").prevented, false);
+  await flush();
+  assert.equal(state.mode, "away", "an ordinary key is not activity wake");
+  assert.equal(key("Escape").prevented, true);
+  await flush();
+  assert.equal(state.mode, "focus", "back to the mode it left from");
   assert.equal(listeners.size, 0);
-  assert.match(hint.textContent, /右鍵/);
 });
 
 test("art that fails to load leaves the pet on the desktop", async () => {

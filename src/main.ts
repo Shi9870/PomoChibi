@@ -33,6 +33,8 @@ const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)")
 
 let mode: Mode = "focus";
 let desktopPlayer: DesktopPlayer | null = null;
+// Hidden in the tray, the pet stops animating until the tray shows it again.
+let companionHidden = false;
 
 // The character pack (built-in Ryder for now). index.html preloads its
 // manifest and first frame, so loading it adds no extra round trip.
@@ -114,7 +116,14 @@ const settings = createSettings({
 const menu = createContextMenu({
   element: contextMenuElement,
   scene,
-  appWindow,
+  appWindow: {
+    ...appWindow,
+    async hide() {
+      await appWindow.hide();
+      companionHidden = true;
+      updateDesktopAnimation();
+    },
+  },
   away,
   getMode: currentMode,
   setMode,
@@ -171,8 +180,20 @@ function desktopStateNow(): DesktopState {
 function updateDesktopAnimation(): void {
   const state = desktopStateNow();
   if (state !== "hidden") petCanvas.setAttribute("aria-label", stateLabels[state]);
-  desktopPlayer?.play(state);
+  if (companionHidden) desktopPlayer?.stop();
+  else desktopPlayer?.play(state);
 }
+
+// The tray's 顯示小精靈 (lib.rs): resume the animation, and from the away
+// screen or its entrance come back, as a right-click would.
+void listen("companion-shown", () => {
+  if (companionHidden) {
+    companionHidden = false;
+    updateDesktopAnimation();
+  }
+  if (mode === "away") void away.leave();
+  else if (away.isTransitioning()) void away.cancel();
+});
 
 function drawPetFrame(frame: ImageBitmap): void {
   petContext.clearRect(0, 0, petCanvas.width, petCanvas.height);

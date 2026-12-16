@@ -161,12 +161,17 @@ fn get_idle_duration_ms() -> Result<u64, String> {
     }
 }
 
+/// The tray's 顯示小精靈. The page resumes the pet's animation, and if the
+/// away screen is up it ends away (another way out besides right-click).
 fn show_companion(app: &tauri::AppHandle) {
+    use tauri::Emitter;
+
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_focusable(true);
         let _ = window.show();
         let _ = window.set_focus();
     }
+    let _ = app.emit("companion-shown", ());
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

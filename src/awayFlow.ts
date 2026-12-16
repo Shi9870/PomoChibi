@@ -38,6 +38,7 @@ export function createAwayFlow(deps: AwayFlowDeps) {
   let savedPosition: WindowPosition | null = null;
   let wakeAfter = Number.POSITIVE_INFINITY;
   let wakeListenersActive = false;
+  let keyListenerActive = false;
   let preparing = false;
   let active = false;
   let lastIdleMs: number | null = null;
@@ -160,7 +161,8 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     const wakeEnabled = deps.hasWakeConsent();
     deps.hint.textContent = wakeEnabled
       ? "移動滑鼠或按任意鍵回來 · 右鍵結束暫離"
-      : "隱私喚回已關閉，請按右鍵結束暫離";
+      : "隱私喚回已關閉，請按右鍵或 Esc 結束暫離";
+    setKeyListener(true);
     setWakeListeners(wakeEnabled);
     await appWindow.showAway(primary, "away");
   }
@@ -168,6 +170,7 @@ export function createAwayFlow(deps: AwayFlowDeps) {
   async function leave(nextMode: DesktopMode = returnMode): Promise<void> {
     clearPlayback();
     setWakeListeners(false);
+    setKeyListener(false);
     scene.dataset.awayStoryStatic = "false";
     scene.dataset.awayStorySign = "false";
     deps.renderMode(nextMode);
@@ -181,23 +184,29 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     if (deps.getMode() === "away" && Date.now() >= wakeAfter) void leave();
   }
 
+  // With consent any key wakes the pet; without it only Esc, a deliberate
+  // request to come back rather than activity, ends away (as right-click does).
   function handleKeydown(event: KeyboardEvent): void {
     if (deps.getMode() !== "away" || ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+    if (!wakeListenersActive && event.key !== "Escape") return;
     event.preventDefault();
     event.stopImmediatePropagation();
     void leave();
   }
 
+  /** Whether any mouse or key input ends away (activity wake consent). */
   function setWakeListeners(enabled: boolean): void {
     if (enabled === wakeListenersActive) return;
     wakeListenersActive = enabled;
-    if (enabled) {
-      window.addEventListener("pointermove", handlePointerMove);
-      window.addEventListener("keydown", handleKeydown, true);
-    } else {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("keydown", handleKeydown, true);
-    }
+    if (enabled) window.addEventListener("pointermove", handlePointerMove);
+    else window.removeEventListener("pointermove", handlePointerMove);
+  }
+
+  function setKeyListener(enabled: boolean): void {
+    if (enabled === keyListenerActive) return;
+    keyListenerActive = enabled;
+    if (enabled) window.addEventListener("keydown", handleKeydown, true);
+    else window.removeEventListener("keydown", handleKeydown, true);
   }
 
   return {
