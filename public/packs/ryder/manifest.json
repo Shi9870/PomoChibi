@@ -29,9 +29,21 @@
       "loop": true
     },
     "rest-game": {
-      "frames": ["rest-game/00.png", "rest-game/01.png", "rest-game/02.png", "rest-game/03.png", "rest-game/04.png", "rest-game/05.png", "rest-game/06.png", "rest-game/07.png"],
-      "frameMs": [600, 370, 530, 360, 600, 150, 500, 450],
-      "loop": true
+      "frames": ["rest-game/00.png", "rest-game/01.png", "rest-game/02.png", "rest-game/03.png", "rest-game/04.png", "rest-game/05.png", "rest-game/06.png", "rest-game/07.png", "rest-game/08.png", "rest-game/09.png", "rest-game/10.png", "rest-game/11.png", "rest-game/12.png", "rest-game/13.png", "rest-game/14.png", "rest-game/15.png", "rest-game/16.png", "rest-game/17.png", "rest-game/18.png", "rest-game/19.png", "rest-game/20.png", "rest-game/21.png", "rest-game/22.png", "rest-game/23.png"],
+      "frameMs": [260, 140, 170, 170, 120, 110, 110, 170, 160, 150, 90, 90, 90, 170, 150, 150, 160, 80, 80, 90, 80, 200, 130, 440],
+      "loop": true,
+      "start": "rest-game-start",
+      "end": "rest-game-end"
+    },
+    "rest-game-start": {
+      "frames": ["rest-game-start/00.png", "rest-game-start/01.png", "rest-game-start/02.png", "rest-game-start/03.png", "rest-game-start/04.png", "rest-game-start/05.png", "rest-game-start/06.png", "rest-game-start/07.png", "rest-game-start/08.png", "rest-game-start/09.png", "rest-game-start/10.png", "rest-game-start/11.png", "rest-game-start/12.png", "rest-game-start/13.png", "rest-game-start/14.png", "rest-game-start/15.png", "rest-game-start/16.png", "rest-game-start/17.png", "rest-game-start/18.png", "rest-game-start/19.png", "rest-game-start/20.png", "rest-game-start/21.png", "rest-game-start/22.png", "rest-game-start/23.png", "rest-game-start/24.png", "rest-game-start/25.png", "rest-game-start/26.png", "rest-game-start/27.png", "rest-game-start/28.png", "rest-game-start/29.png", "rest-game-start/30.png", "rest-game-start/31.png"],
+      "frameMs": [100, 140, 80, 80, 90, 90, 90, 110, 110, 90, 110, 90, 90, 70, 60, 60, 90, 90, 90, 120, 150, 100, 100, 80, 90, 100, 130, 100, 90, 80, 90, 80],
+      "loop": false
+    },
+    "rest-game-end": {
+      "frames": ["rest-game-end/00.png", "rest-game-end/01.png", "rest-game-end/02.png", "rest-game-end/03.png", "rest-game-end/04.png", "rest-game-end/05.png", "rest-game-end/06.png", "rest-game-end/07.png", "rest-game-end/08.png", "rest-game-end/09.png", "rest-game-end/10.png", "rest-game-end/11.png", "rest-game-end/12.png", "rest-game-end/13.png", "rest-game-end/14.png", "rest-game-end/15.png", "rest-game-end/16.png", "rest-game-end/17.png", "rest-game-end/18.png", "rest-game-end/19.png", "rest-game-end/20.png", "rest-game-end/21.png", "rest-game-end/22.png", "rest-game-end/23.png", "rest-game-end/24.png", "rest-game-end/25.png", "rest-game-end/26.png", "rest-game-end/27.png", "rest-game-end/28.png", "rest-game-end/29.png", "rest-game-end/30.png", "rest-game-end/31.png"],
+      "frameMs": [140, 90, 90, 90, 90, 110, 130, 100, 100, 80, 90, 100, 120, 90, 100, 70, 70, 70, 80, 90, 90, 100, 100, 100, 130, 100, 90, 90, 90, 120, 100, 160],
+      "loop": false
     },
     "rest-stretch": {
       "frames": ["rest-stretch/00.png", "rest-stretch/01.png", "rest-stretch/02.png", "rest-stretch/03.png", "rest-stretch/04.png", "rest-stretch/05.png", "rest-stretch/06.png", "rest-stretch/07.png", "rest-stretch/08.png"],

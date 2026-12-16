@@ -46,7 +46,9 @@ function seeded(seed) {
 
 test("the desktop actions and their timings", () => {
   assert.deepEqual(desktopActionIds(pack),
-    ["idle", "focus", "rest", "rest-game", "rest-stretch", "rest-plane", "drink", "walk-start", "walk-loop"]);
+    ["idle", "focus", "rest", "rest-game", "rest-game-start", "rest-game-end", "rest-stretch", "rest-plane", "drink", "walk-start", "walk-loop"]);
+  assert.equal(pack.actions["rest-game"].start, "rest-game-start");
+  assert.equal(pack.actions["rest-game"].end, "rest-game-end");
   assert.equal(total("drink"), 4800);
   assert.equal(total("walk-start") + total("walk-loop"), 8000);
   assert.equal(pack.restPlayback.afterOnce, "rest/00.png");
@@ -147,9 +149,12 @@ test("skipping rest advances the same shuffle bag without leaving old timers", (
   player.play("rest");
   const order = [...pack.restPlayback.repeat, ...pack.restPlayback.playOnce];
   for (const id of order) {
-    assert.equal(seen.at(-1), frames[id][0]);
+    const { start, end } = pack.actions[id];
+    assert.equal(seen.at(-1), frames[start ?? id][0]);
     assert.equal(clock.pending(), 2);
     player.nextRest();
+    // An action with an end first finishes its round and puts its props away.
+    if (end) clock.advance((start ? total(start) : 0) + total(id) + total(end));
   }
   assert.equal(clock.pending(), 2);
   player.stop();
