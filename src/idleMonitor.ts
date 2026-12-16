@@ -72,7 +72,7 @@ export function createIdleMonitor(deps: IdleMonitorDeps) {
       }
 
       if (deps.getMode() === "away" || Date.now() - startedAt < thresholdMinutes * 60_000) return;
-      if (idleDurationMs >= thresholdMinutes * 60_000) await away.begin(idleDurationMs);
+      if (idleDurationMs >= thresholdMinutes * 60_000) await away.begin({ idleMs: idleDurationMs, automatic: true });
     } catch {
       // Fail closed: API errors never trigger automatic away.
     } finally {

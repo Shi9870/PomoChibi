@@ -95,8 +95,9 @@ const away = createAwayFlow({
   hasWakeConsent: hasActivityWakeConsent,
   readIdleMs,
   closeContextMenu: () => menu.close(),
-  // The developer menu can preview another profile; put the saved one back.
-  onPlaybackCleared: import.meta.env.DEV ? () => stage.applyProfile(storedAwayProfile()) : undefined,
+  // Automatic away and the developer menu show another profile or sign for
+  // one away; put the saved one back.
+  onPlaybackCleared: () => stage.applyProfile(storedAwayProfile()),
 });
 
 const idle = createIdleMonitor({

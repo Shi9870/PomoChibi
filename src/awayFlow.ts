@@ -1,4 +1,4 @@
-import { normalizeAwayProfile, type AwayProfileId } from "./awayProfile.ts";
+import { AUTOMATIC_AWAY_MESSAGE, normalizeAwayProfile, type AwayProfileId } from "./awayProfile.ts";
 import type { AwayScene } from "./awayScenes";
 import type { AwayStage } from "./awayStage";
 import type { Cycle } from "./cycle";
@@ -49,8 +49,16 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     stage.clear();
   }
 
-  async function begin(initialIdleMs: number | null = null, preview?: AwayProfileId): Promise<void> {
+  /**
+   * Starts away. Automatic away (from the idle monitor, with the idle time
+   * so far) always uses the default sign with a neutral text; `preview`
+   * plays another profile once (developer menu). Either way the saved
+   * profile comes back when away ends.
+   */
+  async function begin(options: { idleMs?: number; automatic?: boolean; preview?: AwayProfileId } = {}): Promise<void> {
     if (deps.getMode() === "away" || active || preparing) return;
+    const initialIdleMs = options.idleMs ?? null;
+    const preview = options.automatic ? "default" : options.preview;
     const selected = normalizeAwayProfile(stage.profile());
     const profile = preview ?? selected;
     let loaded: AwayScene | null;
@@ -64,7 +72,7 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     if (!primary) return;
     const position = await appWindow.outerPosition();
     if (deps.getMode() === "away" || active || preparing || selected !== stage.profile()) return;
-    if (preview) stage.applyProfile(preview);
+    if (preview) stage.applyProfile(preview, options.automatic ? AUTOMATIC_AWAY_MESSAGE : undefined);
     stage.setScene(loaded);
     deps.closeContextMenu();
     scene.dataset.awayStoryStatic = "false";

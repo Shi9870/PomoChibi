@@ -32,7 +32,7 @@ function flowFixture({ consent = true, profile = "default", loadFails = false, h
     hasScene: () => state.sceneActive,
     hasHold: () => state.sceneActive || hold,
     holdShowsSign: () => !state.sceneActive && hold,
-    applyProfile: (next) => { scene.dataset.awayProfile = next; },
+    applyProfile: (next, sign) => { scene.dataset.awayProfile = next; state.sign = sign; },
     async load(id) {
       if (loadFails) throw new Error("missing art");
       return id === "default" ? null : { id };
@@ -60,6 +60,8 @@ function flowFixture({ consent = true, profile = "default", loadFails = false, h
     hasWakeConsent: () => consent,
     readIdleMs: async () => 5000,
     closeContextMenu: () => {},
+    // As main.ts does: the saved profile comes back after a one-off one.
+    onPlaybackCleared: () => { scene.dataset.awayProfile = profile; state.sign = undefined; },
   });
   return { away, state, scene, hint, speech, listeners };
 }
@@ -85,6 +87,23 @@ test("the default storyboard plays, then the away screen shows and waking restor
   assert.deepEqual(state.calls.filter((call) => call[0] === "restore"), [["restore", { x: 10, y: 20 }]]);
   assert.ok(state.calls.includes("cycle.resume"));
   assert.equal(listeners.size, 0);
+});
+
+test("automatic away shows the neutral sign, not the chosen scene, and keeps the choice", async () => {
+  const { away, state, scene } = flowFixture({ profile: "bathing" });
+  await away.begin({ idleMs: 60_000, automatic: true });
+  assert.equal(scene.dataset.awayProfile, "default", "the default storyboard plays instead of bathing");
+  assert.equal(state.sign, "我也不知道我家主人去哪了 QAQ");
+  state.story.onDone();
+  await flush();
+  assert.equal(state.mode, "away");
+  assert.equal(scene.dataset.awayStorySign, "true");
+  await away.leave();
+  assert.equal(scene.dataset.awayProfile, "bathing", "manual away still uses bathing");
+  assert.equal(state.sign, undefined);
+  await away.begin();
+  assert.equal(scene.dataset.awayProfile, "bathing");
+  assert.equal(state.mode, "away");
 });
 
 test("a built-in scene goes straight to the away screen and loops", async () => {
@@ -165,7 +184,7 @@ function idleFixture(t, { visible = () => true } = {}) {
       isPreparing: () => false,
       isTransitionActive: () => false,
       isTransitioning: () => false,
-      begin: async (ms) => { state.begun.push(ms); },
+      begin: async (options) => { state.begun.push(options); },
       cancel: async () => {},
       noteTransitionIdle: async () => {},
       resetIdleBaseline: () => { state.resets += 1; },
@@ -189,7 +208,7 @@ test("automatic away starts once the threshold passes with no input", async (t) 
   await idleFor(t, state, 59);
   assert.deepEqual(state.begun, []);
   await idleFor(t, state, 1);
-  assert.deepEqual(state.begun, [60_000]);
+  assert.deepEqual(state.begun, [{ idleMs: 60_000, automatic: true }]);
 });
 
 test("time while the window is hidden does not count toward automatic away", async (t) => {

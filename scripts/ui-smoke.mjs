@@ -33,7 +33,8 @@ function build(outDir, development) {
 
 // One 1920 × 1080 monitor, the window at (100, 100). Commands are logged in
 // window.__cmds, click-through calls in window.__ignore, and event listeners
-// in window.__listeners so the test can fire Tauri events.
+// in window.__listeners so the test can fire Tauri events. The Windows idle
+// time is whatever the test puts in window.__idleMs.
 const TAURI_STUB = `<script>
 window.__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
@@ -44,7 +45,8 @@ window.__TAURI_INTERNALS__ = {
       workArea: { size: { width: 1920, height: 1040 }, position: { x: 0, y: 0 } }, scaleFactor: 1 };
     const replies = { "plugin:window|primary_monitor": mon, "plugin:window|available_monitors": [mon],
       "plugin:window|outer_position": { x: 100, y: 100 }, "plugin:window|inner_size": { width: 320, height: 280 },
-      "plugin:window|outer_size": { width: 320, height: 280 }, "plugin:window|scale_factor": 1, get_idle_duration_ms: 0 };
+      "plugin:window|outer_size": { width: 320, height: 280 }, "plugin:window|scale_factor": 1,
+      "plugin:window|is_visible": true, get_idle_duration_ms: window.__idleMs || 0 };
     (window.__cmds = window.__cmds || []).push(cmd);
     if (cmd === "clear_all_data") sessionStorage.setItem("__cleared", "1");
     if (cmd === "set_click_through") { (window.__ignore = window.__ignore || []).push(args.enabled); return Promise.resolve(null); }
@@ -315,6 +317,21 @@ async function runPage(call, port, name) {
     await check("hidden pet does not animate", "petVariety(2500)", 1);
     await js("emitTauri('companion-shown')"); await sleep(300);
     await check("tray show resumes the animation", "petVariety(3000).then((n) => n > 1)", true);
+
+    // Automatic away: with bathing chosen, it still shows the neutral sign.
+    await openSettings("away");
+    await js("document.querySelectorAll('.scene-card')[1].click(); q('#away-settings-form').requestSubmit()"); await sleep(300);
+    await openSettings("privacy");
+    await js("q('#activity-wake-consent').click(); q('#activity-idle-threshold').value = '1'; q('#privacy-settings-form').requestSubmit()"); await sleep(300);
+    // Two idle minutes, and two minutes since the monitor started.
+    await js("window.__idleMs = 120000; window.__realNow = Date.now.bind(Date); Date.now = () => window.__realNow() + 120000");
+    for (let i = 0; i < 30 && (await js("q('#scene').dataset.mode")) !== "away"; i++) await sleep(500);
+    await check("automatic away shows the neutral sign, not bathing", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile + '/' + q('#away-story-message').textContent", "away/default/我也不知道我家主人去哪了 QAQ");
+    await js("window.__idleMs = 0"); await sleep(1000);
+    await key("a", "KeyA", 65); await sleep(800);
+    // (Moving the clock also ended the cycle's focus, so it comes back in rest.)
+    await check("a key wakes it, and bathing is still the choice", "(q('#scene').dataset.mode !== 'away') + '/' + q('#scene').dataset.awayProfile + '/' + localStorage.getItem('pomo-chibi.away-profile.v1')", "true/bathing/bathing");
+    await js("Date.now = window.__realNow");
   } else {
     // The developer menu.
     const devMenu = async (label) => {

@@ -54,10 +54,10 @@ export function createDevMenu(deps: DevMenuDeps) {
       item("走動提醒", () => previewReminder("movement"));
       item("同時提醒", () => previewReminder("water", "movement"));
       item("下一個休息動作", deps.skipRest, !deps.canSkipRest());
-      item("暫離 · 預設", () => void away.begin(null, "default"));
-      item("暫離 · 洗澡", () => void away.begin(null, "bathing"));
-      item("暫離 · 吃飯", () => void away.begin(null, "eating"));
-      item("暫離 · 煮飯", () => void away.begin(null, "cooking"));
+      item("暫離 · 預設", () => void away.begin({ preview: "default" }));
+      item("暫離 · 洗澡", () => void away.begin({ preview: "bathing" }));
+      item("暫離 · 吃飯", () => void away.begin({ preview: "eating" }));
+      item("暫離 · 煮飯", () => void away.begin({ preview: "cooking" }));
       item("強制專注", () => switchMode("focus"));
       item("強制休息", () => switchMode("rest"));
       menu.place(event, 296, area);

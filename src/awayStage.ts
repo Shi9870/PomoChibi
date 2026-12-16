@@ -197,9 +197,10 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
     /** Whether that art shows the sign with the custom text. */
     holdShowsSign: (): boolean => activeScene === null && hold.some((step) => step.sign !== undefined),
 
-    applyProfile(profile: AwayProfileId): void {
+    /** Shows a profile; `sign` replaces the default profile's saved text. */
+    applyProfile(profile: AwayProfileId, sign?: string): void {
       scene.dataset.awayProfile = profile;
-      message.textContent = profile === "default" ? storedAwayMessage() : "";
+      message.textContent = profile === "default" ? sign ?? storedAwayMessage() : "";
       const description = profile === "default" ? message.textContent : sceneNotes[profile];
       art.setAttribute("aria-label", description);
       sprite.setAttribute("aria-label", description);
