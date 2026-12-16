@@ -2,6 +2,32 @@
 
 Windows 11 桌面像素小精靈原型。程式以 Tauri 2、Rust 與 TypeScript/Vite 建置，角色視窗使用透明背景。
 
+## Windows 11 安裝與移除
+
+需要 x64 Windows 11 和 Microsoft Edge WebView2 Runtime。從系統匣結束小精靈，再開啟 `PomoChibi_版本_x64-setup.exe`。安裝程式只為目前帳號安裝，位置是 `%LOCALAPPDATA%\Programs\PomoChibi`，之後可從開始功能表啟動。安裝程式不會自動下載執行環境。
+
+- **更新或修復**　直接執行新版或同版安裝檔，會保留設定以及「自動暫離與喚回」的同意狀態。
+- **解除安裝**　從系統匣結束程式，開啟 Windows「設定 → 應用程式 → 已安裝的應用程式」，找到 PomoChibi，選「解除安裝」。
+  - 預設勾選「同時刪除本機設定與快取」。專注與休息時間、提醒、暫離情境與文字、角色位置及隱私設定都會刪除，無法從程式復原。
+  - 取消勾選會保留一般設定，包含自訂暫離文字及閒置門檻。快取仍會清除，重裝後要重新同意才會啟用「自動暫離與喚回」。若先前已在程式內確認「清除所有資料」，該要求仍會執行。
+
+正式安裝版與開發版預設共用 `%LOCALAPPDATA%\com.pomochibi.desktop`。完整清除會一併移除這個資料夾內的開發版 WebView2 資料。要分開驗收，請使用下方的 PomoChibi-Test 安裝檔。
+
+### 建置與驗收安裝檔
+
+啟用專案環境後，在 PowerShell 執行以下指令。NSIS 工具與安裝檔分別放在 `.tools/cargo-target/.tauri/` 和 `.tools/cargo-target/release/bundle/nsis/`。
+
+```powershell
+# 選用。獨立的測試安裝版，使用 com.pomochibi.installtest 和 PomoChibi-Test 捷徑
+npx tauri build --config '{"identifier":"com.pomochibi.installtest","productName":"PomoChibi-Test"}'
+
+# 一般版本。以下測試使用這次打包產生的範本
+npx tauri build
+.\scripts\test-installer.ps1
+```
+
+測試腳本用隨機名稱建立暫時的安裝目錄、開始功能表捷徑、登錄項目與測試資料。無介面移除 `/S` 會保留一般設定，只有明確加上 `/DELETEAPPDATA` 才刪除。更新用的 `/UPDATE` 保留整份資料。
+
 ## 專案隔離
 
 Node.js/npm、npm 套件與快取、Cargo crates 與編譯產物都放在本 repo 的 `.tools` 或專案目錄中。啟用腳本只修改目前 PowerShell 工作階段的環境變數，不會安裝全域 npm/Cargo 套件或改動系統 PATH。Rustup 與 MSVC Build Tools 使用電腦上既有安裝。

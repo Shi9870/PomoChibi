@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAwayFlow } from "../src/awayFlow.ts";
-import { createIdleMonitor } from "../src/idleMonitor.ts";
+import { createIdleMonitor, initializeWakeConsent } from "../src/idleMonitor.ts";
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const CONSENT_KEY = "pomo-chibi.activity-wake-consent.v2";
@@ -155,6 +155,7 @@ function idleFixture(t, { visible = () => true } = {}) {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 0 });
   globalThis.window = globalThis;
   globalThis.localStorage = storage({ [CONSENT_KEY]: "true", [THRESHOLD_KEY]: "1" });
+  initializeWakeConsent(0);
   const state = { idleMs: 0, begun: [], resets: 0 };
   const idle = createIdleMonitor({
     isWindowVisible: async () => visible(),

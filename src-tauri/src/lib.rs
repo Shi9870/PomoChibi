@@ -147,6 +147,18 @@ fn watch_cursor(app: &tauri::AppHandle, enabled: Arc<AtomicBool>) {
 /// has deleted the profile.
 const CLEAR_MARKER: &str = "clear-data.pending";
 
+// A retained profile can contain consent from a previous installation.
+// The uninstaller advances this local counter without editing WebView2 databases.
+const CONSENT_GENERATION: &str = "consent-generation";
+
+fn consent_generation(data: &Path) -> Option<u32> {
+    match std::fs::read_to_string(data.join(CONSENT_GENERATION)) {
+        Ok(value) => value.trim().parse::<u32>().ok().filter(|n| *n > 0),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(0),
+        Err(_) => None,
+    }
+}
+
 /// The folder WebView2 keeps its data in: Tauri passes the app's local data
 /// folder, but WebView2 prefers this variable. The profile itself (settings in
 /// localStorage, caches) is its EBWebView subfolder.
@@ -195,6 +207,7 @@ fn finish_clearing_data(marker: &Path, profile: &Path) -> bool {
     if profile.exists() {
         return false;
     }
+    let _ = std::fs::remove_file(profile.with_file_name(CONSENT_GENERATION));
     std::fs::remove_file(marker).is_ok() || !marker.exists()
 }
 
@@ -245,10 +258,11 @@ pub fn run() {
         .setup(move |app| {
             // The window is created here rather than from tauri.conf.json, so
             // that a pending clear can delete the webview's files first.
-            if let Ok(app_data) = app.path().app_local_data_dir() {
-                let data = webview_data_dir(&app_data);
-                finish_clearing_data(&data.join(CLEAR_MARKER), &data.join("EBWebView"));
-            }
+            let data = webview_data_dir(&app.path().app_local_data_dir()?);
+            let cleared = finish_clearing_data(&data.join(CLEAR_MARKER), &data.join("EBWebView"));
+            let generation = consent_generation(&data)
+                .filter(|_| cleared)
+                .map_or_else(|| "null".to_owned(), |n| n.to_string());
             let window_config = app
                 .config()
                 .app
@@ -257,7 +271,9 @@ pub fn run() {
                 .find(|config| config.label == "main")
                 .cloned()
                 .expect("tauri.conf.json defines the main window");
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?.build()?;
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
+                .initialization_script(format!("window.pomoConsentGeneration = {generation};"))
+                .build()?;
 
             #[cfg(target_os = "windows")]
             watch_cursor(app.handle(), click_through.clone());
@@ -313,6 +329,20 @@ mod tests {
     }
 
     #[test]
+    fn retained_profile_requires_a_valid_positive_generation() {
+        let dir = scratch("generation");
+        let file = dir.join(CONSENT_GENERATION);
+        assert_eq!(consent_generation(&dir), Some(0));
+        for value in ["", "0", "abc", "-1"] {
+            std::fs::write(&file, value).unwrap();
+            assert_eq!(consent_generation(&dir), None);
+        }
+        std::fs::write(&file, "2").unwrap();
+        assert_eq!(consent_generation(&dir), Some(2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_pending_clear_deletes_the_webview_profile_and_the_marker() {
         let dir = scratch("clear");
         let profile = dir.join("EBWebView");
@@ -325,7 +355,9 @@ mod tests {
         let marker = dir.join(CLEAR_MARKER);
         std::fs::write(&marker, b"").unwrap();
 
+        std::fs::write(dir.join(CONSENT_GENERATION), "1").unwrap();
         assert!(finish_clearing_data(&marker, &profile));
+        assert_eq!(consent_generation(&dir), Some(0));
         assert!(!profile.exists());
         assert!(!marker.exists());
         let _ = std::fs::remove_dir_all(&dir);

@@ -1,0 +1,128 @@
+# Run after "npx tauri build" in the project-local environment.
+# Compile the actual rendered template with unique test-only product/data names.
+$ErrorActionPreference = 'Stop'
+$target = (Resolve-Path (Join-Path $PSScriptRoot '..\.tools\cargo-target')).Path
+$compiler = Get-ChildItem "$target\.tauri\NSIS-*\makensis.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$template = Get-Content -Raw -Encoding utf8 -LiteralPath "$target\release\nsis\x64\installer.nsi"
+if (!$compiler -or $template.Contains('{{') -or !$template.Contains('!define BUNDLEID "com.pomochibi.desktop"')) {
+    throw 'Build the production installer first.'
+}
+
+$id = [guid]::NewGuid().ToString('N').Substring(0, 12)
+$name = "PomoChibi-Test-$id"
+$bundle = "com.pomochibi.test.$id"
+$work = Join-Path $target $name
+$install = "$env:LOCALAPPDATA\Programs\$name"
+$data = "$env:LOCALAPPDATA\$bundle"
+$profile = "$data\EBWebView"
+$settings = "$profile\Default\Local Storage\leveldb"
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$name.lnk"
+$key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
+$uninstall = "$install\uninstall.exe"
+foreach ($path in @($work, $install, $data, $shortcut, $key)) {
+    if (Test-Path -LiteralPath $path) { throw "Unexpected existing test path: $path" }
+}
+New-Item -ItemType Directory -Path $work | Out-Null
+Write-Host "Testing $name ($bundle)"
+
+function New-TestInstaller([string]$version) {
+    $source = $template.Replace('!define NAME "PomoChibi"', "!define NAME `"$name`"").Replace('com.pomochibi.desktop', $bundle)
+    $source = $source.Replace('nsis-output.exe', "setup-$version.exe")
+    $source = $source -replace '(?m)^(VIProductVersion|VIAddVersionKey "FileVersion"|  WriteRegStr HKCU .* "DisplayVersion") "\d+\.\d+\.\d+', ('${1} "' + $version)
+    if (!$source.Contains("!define NAME `"$name`"") -or !$source.Contains("!define BUNDLEID `"$bundle`"") -or
+        $source.Contains('com.pomochibi.desktop') -or $source.Contains('!define NAME "PomoChibi"')) {
+        throw 'Test cannot use production identifiers.'
+    }
+    Set-Content -LiteralPath "$work\test.nsi" -Value $source -Encoding utf8
+    & $compiler.FullName /INPUTCHARSET UTF8 /V2 "$work\test.nsi" | Out-Host
+    if ($LASTEXITCODE) { throw 'Test package compilation failed.' }
+    return "$work\setup-$version.exe"
+}
+
+function Invoke-Package([string]$file, [string]$flags = '/S') {
+    $result = Start-Process -FilePath $file -ArgumentList $flags -WindowStyle Hidden -Wait -PassThru
+    if ($result.ExitCode -ne 0) { throw "$file $flags failed: $($result.ExitCode)" }
+}
+
+function Assert-Path([string]$path, [bool]$exists = $true) {
+    if ((Test-Path -LiteralPath $path) -ne $exists) { throw "Expected existence=$exists for $path" }
+}
+
+function Assert-Installed([bool]$expected) {
+    foreach ($path in @($uninstall, "$install\pomo-chibi.exe", $key, $shortcut)) { Assert-Path $path $expected }
+}
+
+function Assert-Retained {
+    if ((Get-Content -Raw -LiteralPath "$settings\fixture.log") -ne 'preferences') { throw 'Settings lost' }
+    Assert-Path "$data\art.png"
+}
+
+$first = New-TestInstaller '0.1.0'
+$second = New-TestInstaller '0.1.1'
+Invoke-Package $first
+Assert-Installed $true
+New-Item -ItemType Directory -Path $settings, "$profile\Default\Cache", "$profile\GPUCache" -Force | Out-Null
+Set-Content -NoNewline -LiteralPath "$settings\fixture.log" -Value 'preferences'
+foreach ($file in @("$data\art.png", "$profile\Default\Cache\fixture", "$profile\GPUCache\fixture")) {
+    Set-Content -LiteralPath $file -Value 'test'
+}
+Invoke-Package $first
+Assert-Retained
+Invoke-Package $second
+Assert-Retained
+if ((Get-ItemPropertyValue -LiteralPath $key -Name DisplayVersion) -ne '0.1.1') { throw 'Upgrade failed' }
+Assert-Path "$data\consent-generation" $false
+Write-Host 'PASS install / repair / upgrade'
+
+Invoke-Package $uninstall '/S /UPDATE /DELETEAPPDATA'
+Assert-Installed $false
+Assert-Retained
+Assert-Path "$profile\GPUCache\fixture"
+Assert-Path "$data\consent-generation" $false
+Write-Host 'PASS update preserves the entire profile'
+
+Invoke-Package $second
+$handle = [IO.File]::Open("$settings\LOCK", 'CreateNew', 'ReadWrite', 'None')
+try {
+    Start-Process -FilePath $uninstall -ArgumentList '/S /DELETEAPPDATA' -WindowStyle Hidden -Wait
+    Assert-Installed $true
+    Assert-Retained
+    Assert-Path "$profile\GPUCache\fixture"
+} finally {
+    $handle.Dispose()
+}
+Write-Host 'PASS shared profile in use blocks removal'
+
+foreach ($generation in 1, 2) {
+    Invoke-Package $second
+    Invoke-Package $uninstall
+    Assert-Installed $false
+    Assert-Retained
+    Assert-Path "$profile\GPUCache" $false
+    Assert-Path "$profile\Default\Cache" $false
+    if ((Get-Content -Raw -LiteralPath "$data\consent-generation") -ne "$generation") { throw 'Consent not reset' }
+}
+Write-Host 'PASS retain preferences / remove caches / invalidate previous consent twice'
+
+Invoke-Package $second
+Invoke-Package $uninstall '/S /DELETEAPPDATA'
+Assert-Installed $false
+Assert-Path $profile $false
+Assert-Path "$data\consent-generation" $false
+Assert-Path "$data\art.png"
+Write-Host 'PASS remove profile / preserve unrelated file'
+
+Invoke-Package $second
+New-Item -ItemType Directory -Path $settings -Force | Out-Null
+Set-Content -LiteralPath "$data\clear-data.pending" -Value ''
+Invoke-Package $uninstall
+Assert-Path "$data\clear-data.pending" $false
+Assert-Path $profile $false
+Write-Host 'PASS pending full clear takes precedence'
+
+if ((Resolve-Path -LiteralPath $data).Path -ne "$env:LOCALAPPDATA\com.pomochibi.test.$id") { throw 'Incorrect path' }
+Remove-Item -LiteralPath "$data\art.png"
+[IO.Directory]::Delete($data)
+if ((Resolve-Path -LiteralPath $work).Path -ne "$target\PomoChibi-Test-$id") { throw 'Incorrect path' }
+Remove-Item -LiteralPath "$work\test.nsi", $first, $second
+[IO.Directory]::Delete($work)

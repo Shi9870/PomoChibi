@@ -9,13 +9,20 @@ const LEGACY_CONSENT_STORAGE_KEY = "pomo-chibi.activity-wake-consent.v1";
 const THRESHOLD_STORAGE_KEY = "pomo-chibi.idle-threshold-minutes.v1";
 const CHECK_INTERVAL_MS = 1000;
 
+let consentValue: string | null = null;
+let sessionConsent = false;
+
 export function hasActivityWakeConsent(): boolean {
-  return localStorage.getItem(CONSENT_STORAGE_KEY) === "true";
+  return consentValue === null ? sessionConsent : localStorage.getItem(CONSENT_STORAGE_KEY) === consentValue;
 }
 
-/** The v1 consent was asked with different wording, so it no longer counts. */
-export function forgetLegacyConsent(): void {
+// Legacy installs used "true". After an uninstall only a new, explicit opt-in
+// counts, even when the same profile is later opened under a different origin.
+export function initializeWakeConsent(generation: number | null): void {
+  sessionConsent = false;
+  consentValue = generation === null ? null : generation === 0 ? "true" : "true:" + generation;
   localStorage.removeItem(LEGACY_CONSENT_STORAGE_KEY);
+  if (!hasActivityWakeConsent()) localStorage.removeItem(CONSENT_STORAGE_KEY);
 }
 
 export type IdleMonitorDeps = {
@@ -99,7 +106,10 @@ export function createIdleMonitor(deps: IdleMonitorDeps) {
 
     /** Saves the consent and threshold, then starts or stops watching. */
     saveSettings(enabled: boolean, minutes: number): void {
-      localStorage.setItem(CONSENT_STORAGE_KEY, String(enabled));
+      // If the generation could not be read, never persist a grant.
+      sessionConsent = enabled;
+      if (enabled && consentValue !== null) localStorage.setItem(CONSENT_STORAGE_KEY, consentValue);
+      else localStorage.removeItem(CONSENT_STORAGE_KEY);
       if (enabled) {
         thresholdMinutes = minutes;
         localStorage.setItem(THRESHOLD_STORAGE_KEY, String(minutes));

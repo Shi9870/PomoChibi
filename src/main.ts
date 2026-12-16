@@ -9,7 +9,7 @@ import { createContextMenu } from "./contextMenu";
 import { createCycle } from "./cycle";
 import { createDesktopPlayer, loadDesktopFrames, MIN_REMINDER_MS, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
 import { createDevMenu } from "./devMenu";
-import { createIdleMonitor, forgetLegacyConsent, hasActivityWakeConsent } from "./idleMonitor";
+import { createIdleMonitor, initializeWakeConsent, hasActivityWakeConsent } from "./idleMonitor";
 import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } from "./modes";
 import { createFrameLoader, loadPack, type Pack } from "./pack";
 import { createReminders } from "./reminders";
@@ -316,7 +316,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-state]"
 }
 
 async function start(): Promise<void> {
-  forgetLegacyConsent();
+  initializeWakeConsent((window as Window & { pomoConsentGeneration?: number | null }).pomoConsentGeneration ?? null);
   idle.loadThreshold();
   renderMode("rest");
   cycle.loadSettings();
