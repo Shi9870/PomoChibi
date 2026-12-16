@@ -209,6 +209,18 @@ test("first focus pose renders before the rest of the pack and is reused", async
   }
 });
 
+test("the first pose can be the rest pose, for an app that opens in rest", async () => {
+  const requested = [];
+  const seen = [];
+  const loaded = await loadDesktopFrames(pack, async (path) => {
+    requested.push(path);
+    return { path };
+  }, (frame) => seen.push(frame.path), "rest");
+  assert.deepEqual(seen, [frames.rest[0]]);
+  assert.deepEqual(requested.slice(0, frames.rest.length), frames.rest);
+  assert.deepEqual(loaded.rest.map((image) => image.path), frames.rest);
+});
+
 test("a late background load failure does not erase the first pose", async () => {
   const seen = [];
   await assert.rejects(loadDesktopFrames(pack, async (path) => {

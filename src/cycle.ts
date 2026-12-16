@@ -1,7 +1,9 @@
 import type { DesktopMode, Mode } from "./types";
 
 // The focus/rest cycle: a countdown that switches between focus and rest,
-// pauses while away and plays a short cue on each switch.
+// pauses while away and plays a short cue on each switch. Without a cycle,
+// focus chosen by hand is limited to one focus length and then ends in rest,
+// which has no limit.
 export type CycleSettings = {
   focusMinutes: number;
   restMinutes: number;
@@ -45,6 +47,8 @@ export type CycleDeps = {
   renderMode(mode: Mode): void;
   showPendingReminders(): void;
   pauseVisibleReminder(): void;
+  /** Says that a focus chosen by hand has ended (it is rest now). */
+  announceFocusEnd(): void;
 };
 
 export type Cycle = ReturnType<typeof createCycle>;
@@ -52,13 +56,34 @@ export type Cycle = ReturnType<typeof createCycle>;
 export function createCycle(deps: CycleDeps) {
   let settings = { ...DEFAULT_CYCLE_SETTINGS };
   let active = false;
+  // A focus chosen by hand without a cycle; it ends in rest.
+  let limited = false;
   let endsAt = 0;
   let pausedRemainingMs = 0;
   let interval = 0;
   let audioContext: AudioContext | null = null;
 
+  const counting = (): boolean => active || limited;
+
+  function stopTicking(): void {
+    window.clearInterval(interval);
+    interval = 0;
+  }
+
+  function startTicking(): void {
+    window.clearInterval(interval);
+    interval = window.setInterval(tick, 1000);
+  }
+
+  function endLimit(): void {
+    limited = false;
+    endsAt = 0;
+    pausedRemainingMs = 0;
+    stopTicking();
+  }
+
   function updateTimer(): void {
-    if (!active || deps.getMode() === "away" || endsAt === 0) {
+    if (!counting() || deps.getMode() === "away" || endsAt === 0) {
       deps.timer.hidden = true;
       deps.timer.textContent = "";
       return;
@@ -72,9 +97,21 @@ export function createCycle(deps: CycleDeps) {
 
   function tick(): void {
     const mode = deps.getMode();
-    if (!active || mode === "away" || endsAt === 0) return;
+    if (limited && mode === "rest") {
+      // Rest was chosen some other way (e.g. coming back from away in rest).
+      endLimit();
+      updateTimer();
+      return;
+    }
+    if (!counting() || mode === "away" || endsAt === 0) return;
     const now = Date.now();
-    if (now >= endsAt) {
+    if (limited && now >= endsAt) {
+      endLimit();
+      deps.renderMode("rest");
+      playCue("rest");
+      deps.announceFocusEnd();
+      deps.showPendingReminders();
+    } else if (now >= endsAt) {
       const nextMode: DesktopMode = mode === "focus" ? "rest" : "focus";
       deps.renderMode(nextMode);
       playCue(nextMode);
@@ -138,33 +175,55 @@ export function createCycle(deps: CycleDeps) {
       if (settings.soundEnabled) prepareAudio();
     },
 
+    /** Starts the cycle, always with a focus phase. */
     start(): void {
-      const mode = deps.getMode();
-      if (mode === "away") return;
+      if (deps.getMode() === "away") return;
+      limited = false;
       active = true;
       pausedRemainingMs = 0;
-      endsAt = Date.now() + settings[`${mode}Minutes`] * 60_000;
-      deps.renderMode(mode);
+      endsAt = Date.now() + settings.focusMinutes * 60_000;
+      const wasFocus = deps.getMode() === "focus";
+      deps.renderMode("focus");
+      if (!wasFocus) deps.pauseVisibleReminder();
       prepareAudio();
-      window.clearInterval(interval);
-      interval = window.setInterval(tick, 1000);
+      startTicking();
       updateTimer();
     },
 
+    /** Stops the cycle; a focus phase in progress keeps its remaining time as a limited focus. */
     stop(): void {
       active = false;
-      endsAt = 0;
-      pausedRemainingMs = 0;
-      window.clearInterval(interval);
-      interval = 0;
+      if (deps.getMode() === "focus" && endsAt > 0) {
+        limited = true;
+      } else {
+        endLimit();
+      }
       deps.renderMode(deps.getMode());
       updateTimer();
       deps.showPendingReminders();
     },
 
+    /** Focus chosen by hand (no cycle): it lasts one focus length, then turns to rest. */
+    startFocusLimit(): void {
+      if (active || limited || deps.getMode() !== "focus") return;
+      limited = true;
+      pausedRemainingMs = 0;
+      endsAt = Date.now() + settings.focusMinutes * 60_000;
+      prepareAudio();
+      startTicking();
+      updateTimer();
+    },
+
+    /** Rest chosen by hand ends a limited focus. */
+    endFocusLimit(): void {
+      if (!limited) return;
+      endLimit();
+      updateTimer();
+    },
+
     /** Freezes the countdown (when leaving the desktop for away). */
     pause(): void {
-      if (!active || endsAt <= 0) return;
+      if (!counting() || endsAt <= 0) return;
       pausedRemainingMs = Math.max(0, endsAt - Date.now());
       endsAt = 0;
       updateTimer();
@@ -172,14 +231,16 @@ export function createCycle(deps: CycleDeps) {
 
     /** Continues the countdown from where it was paused. */
     resume(): void {
-      if (!active) return;
+      if (!counting() || endsAt > 0) return;
       endsAt = Date.now() + pausedRemainingMs;
       pausedRemainingMs = 0;
+      tick();
       updateTimer();
     },
 
     /** Ends the current phase now, so the next one starts with its cue. */
     expire(): void {
+      if (!counting()) return;
       endsAt = Date.now();
       tick();
     },

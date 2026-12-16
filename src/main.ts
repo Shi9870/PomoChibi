@@ -31,7 +31,7 @@ const petContext = petCanvas.getContext("2d", { alpha: true, willReadFrequently:
 const contextMenuElement = document.querySelector<HTMLElement>("#context-menu")!;
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-let mode: Mode = "focus";
+let mode: Mode = "rest";
 let desktopPlayer: DesktopPlayer | null = null;
 // Hidden in the tray, the pet stops animating until the tray shows it again.
 let companionHidden = false;
@@ -43,6 +43,7 @@ let pack: Pack | null = null;
 const packReady = loadPack(PACK_URL).then((loaded) => (pack = loaded));
 
 const currentMode = (): Mode => mode;
+const FOCUS_END_SPEECH = "專注時間到，休息一下。";
 const readIdleMs = (): Promise<number> => invoke<number>("get_idle_duration_ms");
 
 const appWindow = createWindowManager(() => {
@@ -56,6 +57,9 @@ const cycle = createCycle({
   renderMode,
   showPendingReminders: () => reminders.showPending(),
   pauseVisibleReminder: () => reminders.pauseVisible(),
+  announceFocusEnd: () => {
+    if (!reminders.activeText()) speech.textContent = FOCUS_END_SPEECH;
+  },
 });
 
 const reminders = createReminders({
@@ -183,6 +187,9 @@ async function setMode(nextMode: Mode): Promise<void> {
     await away.leave(nextMode as DesktopMode);
   } else if (change === "switch") {
     renderMode(nextMode);
+    // Without a cycle, focus lasts one focus length; rest has no limit.
+    if (nextMode === "focus") cycle.startFocusLimit();
+    else cycle.endFocusLimit();
     reminders.showPending();
   }
 }
@@ -217,11 +224,12 @@ function drawPetFrame(frame: ImageBitmap): void {
 
 void packReady
   .then(async (loaded) => {
+    // The app opens in rest, so its pose is the one to show first.
     const frames = await loadDesktopFrames(loaded, createFrameLoader(loaded), (frame) => {
-      if (desktopStateNow() === "focus" && !away.isTransitioning()) {
+      if (desktopStateNow() === "rest" && !away.isTransitioning()) {
         drawPetFrame(frame);
       }
-    });
+    }, "rest");
     desktopPlayer = createDesktopPlayer(loaded, frames, drawPetFrame, { reducedMotion: () => reducedMotionQuery.matches });
     updateDesktopAnimation();
   })
@@ -309,7 +317,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-state]"
 async function start(): Promise<void> {
   forgetLegacyConsent();
   idle.loadThreshold();
-  renderMode("focus");
+  renderMode("rest");
   cycle.loadSettings();
   reminders.loadSettings();
   stage.applyProfile(storedAwayProfile());

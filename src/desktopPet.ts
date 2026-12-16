@@ -83,8 +83,9 @@ export async function loadDesktopFrames<T>(
   pack: Pack,
   load: (ref: string) => Promise<T>,
   showFirst: (frame: T) => void,
+  firstState: "focus" | "rest" = "focus",
 ): Promise<DesktopFrames<T>> {
-  const firstId = actionId(pack, "focus")!;
+  const firstId = actionId(pack, firstState)!;
   const first = await Promise.all(pack.actions[firstId].frames.map(async (ref, index) => {
     const frame = await load(ref);
     if (index === 0) showFirst(frame);

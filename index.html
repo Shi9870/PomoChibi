@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="preload" as="fetch" href="/packs/ryder/manifest.json" crossorigin fetchpriority="high" />
-    <link rel="preload" as="image" href="/packs/ryder/focus/00.png" fetchpriority="high" />
+    <link rel="preload" as="image" href="/packs/ryder/rest/00.png" fetchpriority="high" />
     <link rel="stylesheet" href="/src/styles.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#00000000" />
@@ -11,11 +11,11 @@
     <script type="module" src="/src/main.ts" defer></script>
   </head>
   <body>
-    <main id="scene" class="scene" data-mode="focus" data-controls-hidden="false">
+    <main id="scene" class="scene" data-mode="rest" data-controls-hidden="false">
       <section class="desktop-stage" aria-label="桌面小精靈">
-        <p id="status-label" class="status-label"><span id="state-name" aria-live="polite">專注中</span> <span id="cycle-timer" class="cycle-timer" aria-live="off" hidden></span></p>
-        <canvas class="pet-art" id="pet-canvas" width="128" height="128" role="img" aria-label="專注閱讀中的小精靈"></canvas>
-        <p class="speech" id="speech">一起安靜專注吧。</p>
+        <p id="status-label" class="status-label"><span id="state-name" aria-live="polite">休息中</span> <span id="cycle-timer" class="cycle-timer" aria-live="off" hidden></span></p>
+        <canvas class="pet-art" id="pet-canvas" width="128" height="128" role="img" aria-label="休息中的小精靈"></canvas>
+        <p class="speech" id="speech">喝口水，伸展一下。</p>
       </section>
 
       <section class="away-stage" aria-label="暫離畫面">
@@ -122,7 +122,7 @@
       <dialog id="cycle-settings" class="settings-dialog" aria-labelledby="cycle-settings-title">
         <form id="cycle-settings-form">
           <h2 id="cycle-settings-title">專注／休息循環</h2>
-          <p class="privacy-explanation">開始後會在專注和休息之間自動切換；循環中不能手動切換狀態。進入暫離時會暫停，回來後接續剩餘時間。程式重新開啟後不會自動開始。</p>
+          <p class="privacy-explanation">開始後從專注開始，在專注和休息之間自動切換；循環中不能手動切換狀態。進入暫離時會暫停，回來後接續剩餘時間。程式開啟時是休息狀態，不會自動開始循環。沒有循環時，手動切到專注會依專注時間倒數，時間到回到休息。</p>
           <label for="focus-duration">專注時間（分鐘）</label>
           <input id="focus-duration" type="number" min="1" max="180" step="1" required />
           <label for="rest-duration">休息時間（分鐘）</label>
@@ -202,8 +202,8 @@
       </dialog>
 
       <nav class="state-controls" aria-label="切換小精靈狀態">
-        <button type="button" data-state="focus" aria-pressed="true">專注</button>
-        <button type="button" data-state="rest" aria-pressed="false">休息</button>
+        <button type="button" data-state="focus" aria-pressed="false">專注</button>
+        <button type="button" data-state="rest" aria-pressed="true">休息</button>
         <button type="button" data-state="away" aria-pressed="false">暫離</button>
       </nav>
 
