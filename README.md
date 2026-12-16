@@ -1,21 +1,49 @@
-# PomoChibi
+# PomoChibi 桌面小精靈
 
-Windows 11 桌面像素小精靈原型。程式以 Tauri 2、Rust 與 TypeScript/Vite 建置，角色視窗使用透明背景。
+PomoChibi 是 Windows 11 的像素桌面夥伴。讀書時，Ryder 會坐在桌前陪你。休息時，他會打遊戲、摺紙飛機，或提醒你起來走走。可以離線使用，也可以只讓角色待在桌角。
 
-## Windows 11 安裝與移除
+![專注讀書](public/packs/ryder/focus/00.png) ![休息時玩遊戲](public/packs/ryder/rest-game/00.png) ![喝水提醒](public/packs/ryder/drink/21.png) ![起身走動](public/packs/ryder/walk-loop/14.png)
 
-需要 x64 Windows 11 和 Microsoft Edge WebView2 Runtime。從系統匣結束小精靈，再開啟 `PomoChibi_版本_x64-setup.exe`。安裝程式只為目前帳號安裝，位置是 `%LOCALAPPDATA%\Programs\PomoChibi`，之後可從開始功能表啟動。安裝程式不會自動下載執行環境。
+[使用指南](USER_GUIDE.md) · [隱私使用須知](PRIVACY.md) · [變更記錄](CHANGELOG.md) · [安全問題回報](SECURITY.md)
 
-- **更新或修復**　直接執行新版或同版安裝檔，會保留設定以及「自動暫離與喚回」的同意狀態。
-- **解除安裝**　從系統匣結束程式，開啟 Windows「設定 → 應用程式 → 已安裝的應用程式」，找到 PomoChibi，選「解除安裝」。
-  - 預設勾選「同時刪除本機設定與快取」。專注與休息時間、提醒、暫離情境與文字、角色位置及隱私設定都會刪除，無法從程式復原。
-  - 取消勾選會保留一般設定，包含自訂暫離文字及閒置門檻。快取仍會清除，重裝後要重新同意才會啟用「自動暫離與喚回」。若先前已在程式內確認「清除所有資料」，該要求仍會執行。
+## 第一次使用
 
-正式安裝版與開發版預設共用 `%LOCALAPPDATA%\com.pomochibi.desktop`。完整清除會一併移除這個資料夾內的開發版 WebView2 資料。要分開驗收，請使用下方的 PomoChibi-Test 安裝檔。
+目前是 **0.1.0 測試版本**，尚未正式發佈。已有安裝檔的使用者可直接執行 `PomoChibi_版本_x64-setup.exe`，之後從開始功能表開啟。需要 Windows 11 x64 和 WebView2 Runtime。
 
-### 建置與驗收安裝檔
+1. **擺好角色**　拖曳到喜歡的位置。把滑鼠移到角色身上即可看到操作列。
+2. **開始專注**　按「專注」就能開始一次 50 分鐘的倒數。需要自動交替休息，請右鍵選「設定 → 專注／休息循環 → 開始循環」。
+3. **暫時離開**　按「暫離」會暫停倒數並在主螢幕顯示暫離情境。回來時按右鍵或 Esc。暫離畫面無法鎖定電腦。
 
-啟用專案環境後，在 PowerShell 執行以下指令。NSIS 工具與安裝檔分別放在 `.tools/cargo-target/.tauri/` 和 `.tools/cargo-target/release/bundle/nsis/`。
+提醒與自動暫離預設關閉，均可從右鍵「設定」開啟。[安裝、操作與移除步驟](USER_GUIDE.md)包含重裝時如何保留設定。
+
+## 從原始碼執行
+
+專案使用 Tauri 2、Rust、TypeScript 與 Vite。請準備 Windows 11、Rustup、MSVC Build Tools，以及放在 `.tools/node` 的 Windows Node.js（目前使用 26.15.0）。`.tools` 不納入 Git。
+
+在專案根目錄開啟 PowerShell。每次開新終端機請先執行第一行，讓 npm 快取、Cargo 套件與編譯產物留在專案內。第一次設定或鎖定檔變更時才需要執行 `npm ci`。
+
+```powershell
+. .\scripts\activate.ps1
+npm ci
+npm run tauri dev
+```
+
+`npm run tauri dev` 會自行啟動 Vite。若先前已執行 `npm run dev`，請在原本的終端機按 Ctrl+C 結束它，以免 1420 連接埠被占用。
+
+**資料隔離**　一般安裝版與開發版預設共用 `%LOCALAPPDATA%\com.pomochibi.desktop`。要測試清除或移除，請使用下方的 PomoChibi-Test 安裝檔，資料會放在 `%LOCALAPPDATA%\com.pomochibi.installtest`。
+
+### 開發版快速測試
+
+執行 `npm run tauri dev` 後，右鍵點擊小精靈，選擇「開發測試」。正式版不提供這個選單。
+
+- 「喝水提醒」、「走動提醒」、「同時提醒」可立即試播，包含計時中的專注時段。試播不改動提醒排程。
+- 四個暫離選項只套用一次，回來後沿用原本儲存的情境。
+- 「強制專注」和「強制休息」在循環中會提前結束目前時段，依設定開始下一時段。選擇相同狀態會保留剩餘時間。
+- 休息中可按「下一個休息動作」。播放提醒或系統啟用減少動態效果時，這個選項會停用。
+
+## 建置與驗收安裝檔
+
+啟用專案環境後，在 PowerShell 7 執行以下指令。NSIS 工具與安裝檔分別放在 `.tools/cargo-target/.tauri/` 和 `.tools/cargo-target/release/bundle/nsis/`。
 
 ```powershell
 # 選用。獨立的測試安裝版，使用 com.pomochibi.installtest 和 PomoChibi-Test 捷徑
@@ -28,51 +56,6 @@ npx tauri build
 
 測試腳本用隨機名稱建立暫時的安裝目錄、開始功能表捷徑、登錄項目與測試資料。無介面移除 `/S` 會保留一般設定，只有明確加上 `/DELETEAPPDATA` 才刪除。更新用的 `/UPDATE` 保留整份資料。
 
-## 專案隔離
+## 角色素材
 
-Node.js/npm、npm 套件與快取、Cargo crates 與編譯產物都放在本 repo 的 `.tools` 或專案目錄中。啟用腳本只修改目前 PowerShell 工作階段的環境變數，不會安裝全域 npm/Cargo 套件或改動系統 PATH。Rustup 與 MSVC Build Tools 使用電腦上既有安裝。
-
-初次設定需將 Windows Node runtime 放在 `.tools/node`。目前開發環境已放入 Node 26.15.0 的本機副本；`.tools` 不納入 Git。
-
-## 開發環境
-
-- Windows 11、Rustup 與 MSVC Build Tools。
-- PowerShell：
-
-```powershell
-. .\scripts\activate.ps1
-npm ci
-```
-
-## 執行
-
-```powershell
-npm run tauri dev
-```
-
-右鍵點擊小精靈可切換狀態、隱藏或結束程式。隱藏後可從 Windows 通知區域恢復。
-
-程式開啟時是休息狀態。沒有開始循環時，手動切到專注會依設定的專注時間倒數，時間到自動回到休息；休息沒有時間上限。開始循環時一律從專注開始；專注中停止循環，剩下的時間會繼續倒數。
-
-設定都保存在本機（`%LOCALAPPDATA%\com.pomochibi.desktop`），不會上傳。「設定 › 清除所有資料」會刪除全部設定並重新啟動程式。
-
-在「設定 → 暫離情境」選擇並儲存，再切換至暫離。手動與自動暫離使用相同的情境。
-
-- 預設會播放探頭動畫並舉牌，文字可自訂，最多 20 字。
-- 洗澡會在拉上浴簾並貼好「在洗澡非禮勿視」後停留。
-- 吃飯和煮飯分別循環播放換碗與煎蛋裝盤，直到結束暫離。
-
-暫離時透明視窗覆蓋主螢幕。右鍵可結束暫離，啟用「自動暫離與喚回」後也可移動滑鼠或按鍵喚回。
-
-### 開發版快速測試
-
-執行 `npm run tauri dev` 後，右鍵點擊小精靈，選擇「開發測試」。正式版不提供這個選單。
-
-- 「喝水提醒」、「走動提醒」、「同時提醒」可立即試播，包含計時中的專注時段。試播不改動提醒排程。
-- 四個暫離選項只套用一次，回來後沿用原本儲存的情境。
-- 「強制專注」和「強制休息」在循環中會提前結束目前時段，依設定開始下一時段。選擇相同狀態會保留剩餘時間。
-- 休息中可按「下一個休息動作」。播放提醒或系統啟用減少動態效果時，這個選項會停用。
-
-## 原型說明
-
-角色使用 Ryder OC 測試素材（128 px 像素畫），依《角色素材包規格》整理成素材包 `public/packs/ryder/`（`manifest.json` 加上影格圖片），啟動時載入並檢查。循環設定會保留，重開程式後需手動開始循環。螢幕位置校正以目前 Tauri 顯示器資訊為準。原型完成前不要視為正式發佈版本。
+內建的 Ryder OC 使用 128 px 像素畫。角色動作、播放順序與影格位置收在 [角色素材清單](public/packs/ryder/manifest.json)，啟動時會載入並檢查。
