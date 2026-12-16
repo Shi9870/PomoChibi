@@ -237,10 +237,11 @@ fn get_idle_duration_ms() -> Result<u64, String> {
 fn show_companion(app: &tauri::AppHandle) {
     use tauri::Emitter;
 
+    // Only show it: the window is always on top, and the desktop pet must not
+    // take keyboard focus (it would stay focusable, so later clicks on the pet
+    // would pull focus away from whatever the user is typing in).
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_focusable(true);
         let _ = window.show();
-        let _ = window.set_focus();
     }
     let _ = app.emit("companion-shown", ());
 }
