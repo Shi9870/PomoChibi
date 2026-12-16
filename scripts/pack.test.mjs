@@ -39,25 +39,51 @@ test("every frame of the built-in pack exists at the pack's frame size", () => {
   assert.deepEqual([...sheets.keys()].sort(), ["away/bathing.png", "away/cooking.png", "away/eating.png", "away/story.png"]);
 });
 
-// The storyboard the program played before it was read from the pack.
-const OLD_STORY = [
-  [0, "left", 260], [1, "left", 300], [2, "left", 300], [3, "left", 250], [4, "left", 180], [5, "left", 180], [6, "left", 320],
-  [6, "left", 160, "hidden"],
-  [9, "right", 260], [10, "right", 300], [11, "right", 300], [12, "right", 250], [13, "right", 360], [14, "right", 320], [15, "right", 240],
-  [15, "right", 160, "hidden"],
-  [16, "bottom", 260], [17, "bottom", 300], [18, "bottom", 360], [19, "bottom", 380], [20, "bottom", 420, "sign"], [21, "bottom", 2220, "sign"],
-];
-
-test("the storyboard built from the pack matches the one played before", () => {
+test("the built-in away story peeks twice, raises the sign and holds the last pose", () => {
   const story = buildStory(pack);
   const sign = { x: 23.4375, y: 72.65625, w: 53.125, h: 15.625 };
-  assert.deepEqual(story, OLD_STORY.map(([cell, anchor, durationMs, flag]) => ({
-    frame: `away/story.png#${cell}`,
-    anchor,
-    durationMs,
-    ...(flag === "hidden" ? { visible: false } : { sign: flag === "sign" ? sign : undefined }),
-  })));
-  assert.deepEqual(buildHold(pack), [{ frame: "away/story.png#21", anchor: "bottom", durationMs: 200, sign }]);
+  const expected = [];
+  let cell = 0;
+  for (const [id, anchor, count, duration] of [
+    ["away-peek-left", "left", 28, 1790],
+    ["away-peek-right", "right", 28, 2030],
+    ["away-rise", "bottom", 23, 3940],
+  ]) {
+    const { frameMs } = pack.actions[id];
+    assert.equal(frameMs.length, count);
+    assert.equal(frameMs.reduce((sum, ms) => sum + ms, 0), duration);
+    for (const [index, durationMs] of frameMs.entries()) {
+      expected.push({
+        frame: `away/story.png#${cell++}`,
+        anchor,
+        durationMs,
+        sign: anchor === "bottom" && index >= 20 ? sign : undefined,
+      });
+    }
+    if (anchor !== "bottom") {
+      expected.push({ frame: expected.at(-1).frame, anchor, durationMs: 160, visible: false });
+    }
+  }
+  assert.deepEqual(story, expected);
+  assert.deepEqual(buildHold(pack), [{ frame: story.at(-1).frame, anchor: "bottom", durationMs: 200, sign }]);
+});
+
+test("Ryder returns to the seated pose after each one-shot rest action", () => {
+  const image = (ref) => readFileSync(new URL(ref, packUrl));
+  const seated = image(pack.restPlayback.afterOnce);
+  for (const id of ["rest-plane", "rest-stretch"]) {
+    const { frames, loop } = pack.actions[id];
+    assert.ok(pack.restPlayback.playOnce.includes(id));
+    assert.equal(loop, false);
+    assert.deepEqual(image(frames[0]), seated, id + " entry");
+    assert.deepEqual(image(frames.at(-1)), seated, id + " exit");
+  }
+});
+
+test("a short rest slot still allows the full paper plane chase and return", () => {
+  const draws = [0.6, 0]; // Third bag entry, then the shortest possible slot.
+  const choice = createRestPicker(pack, () => draws.shift())();
+  assert.deepEqual(choice, { id: "rest-plane", once: true, ms: 11370 });
 });
 
 function broken(change) {
@@ -80,10 +106,10 @@ test("a pack that breaks the rules is refused with the reason", () => {
   assert.match(broken((m) => { m.actions.focus.frameMs.pop(); }), /focus：frameMs/);
   assert.match(broken((m) => { m.actions.drink.frames[0] = "../secret.png"; }), /drink：frames/);
   assert.match(broken((m) => { m.actions.drink.frames[0] = "/abs.png"; }), /drink：frames/);
-  assert.match(broken((m) => { m.actions["away-rise"].frames.push(24); }), /away-rise：frames/);
-  assert.match(broken((m) => { m.actions["away-hold"].rows = 4; }), /away-hold：.*欄列數/);
+  assert.match(broken((m) => { const rise = m.actions["away-rise"]; rise.frames.push(rise.columns * rise.rows); }), /away-rise：frames/);
+  assert.match(broken((m) => { m.actions["away-hold"].rows += 1; }), /away-hold：.*欄列數/);
   assert.match(broken((m) => { m.actions["away-hold"].signRect.x = 60; }), /away-hold：signRect/);
-  assert.match(broken((m) => { m.actions["away-rise"].signFrom = 6; }), /away-rise：signFrom/);
+  assert.match(broken((m) => { const rise = m.actions["away-rise"]; rise.signFrom = rise.frames.length; }), /away-rise：signFrom/);
   assert.match(broken((m) => { m.actions["away-hold@bathing"].notice.rects["99"] = { x: 0, y: 0, w: 1, h: 1 }; }), /notice\.rects/);
   assert.match(broken((m) => { m.actions["away-hold@bathing"].notice.rects["60"].x = 128; }), /notice\.rects/);
   assert.match(broken((m) => { m.restPlayback.repeat.push("nap"); }), /restPlayback\.repeat/);
