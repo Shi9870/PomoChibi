@@ -169,6 +169,12 @@ fn clear_all_data(app: tauri::AppHandle) -> Result<(), String> {
     let data = webview_data_dir(&app_data);
     std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
     std::fs::write(data.join(CLEAR_MARKER), b"").map_err(|error| error.to_string())?;
+    // Under `tauri dev` the CLI stops the Vite server when this process exits,
+    // so a restarted dev app cannot load anything it has not loaded yet. The
+    // page reloads instead, and the next dev start deletes the files.
+    if cfg!(debug_assertions) {
+        return Ok(());
+    }
     app.restart();
 }
 

@@ -149,11 +149,13 @@ const menu = createContextMenu({
 async function clearAllData(): Promise<void> {
   localStorage.clear();
   try {
+    // A release build restarts here and never returns; a dev build only marks
+    // the files for deletion, so the page starts over on its own.
     await invoke("clear_all_data");
   } catch (error) {
     console.error("Could not restart to finish clearing data", error);
-    window.location.reload();
   }
+  window.location.reload();
 }
 
 function renderMode(nextMode: Mode): void {
