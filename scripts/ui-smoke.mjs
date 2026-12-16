@@ -1,0 +1,391 @@
+// Interface smoke test: builds the page twice (release and development),
+// serves each with a stand-in for Tauri, and drives it in headless Microsoft
+// Edge at the desktop window's size (320 × 280). Covers click-through, the
+// state buttons, the menu, settings navigation, away, and clearing data.
+//
+//   npm run test:ui
+//
+// Uses its own temporary folders and Edge profile; nothing is saved to the
+// real app data. Set EDGE_PATH if Edge is not in its default place.
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { extname, join, normalize, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const work = mkdtempSync(join(tmpdir(), "pomochibi-ui-"));
+const failures = [];
+
+// --- Build ------------------------------------------------------------------
+
+function build(outDir, development) {
+  const args = [join(root, "node_modules/vite/bin/vite.js"), "build", "--outDir", outDir, "--emptyOutDir", "--logLevel", "warn"];
+  if (development) args.push("--mode", "development");
+  const env = { ...process.env, NODE_ENV: development ? "development" : "production" };
+  const result = spawnSync(process.execPath, args, { cwd: root, env, stdio: "inherit" });
+  if (result.status !== 0) throw new Error(`vite build failed (${development ? "development" : "release"})`);
+}
+
+// --- Stand-in for Tauri -----------------------------------------------------
+
+// One 1920 × 1080 monitor, the window at (100, 100). Commands are logged in
+// window.__cmds, click-through calls in window.__ignore, and event listeners
+// in window.__listeners so the test can fire Tauri events.
+const TAURI_STUB = `<script>
+window.__TAURI_INTERNALS__ = {
+  metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
+  transformCallback(cb) { const id = Math.random(); window["_" + id] = cb; return id; },
+  unregisterCallback() {},
+  invoke(cmd, args) {
+    const mon = { name: "m", size: { width: 1920, height: 1080 }, position: { x: 0, y: 0 },
+      workArea: { size: { width: 1920, height: 1040 }, position: { x: 0, y: 0 } }, scaleFactor: 1 };
+    const replies = { "plugin:window|primary_monitor": mon, "plugin:window|available_monitors": [mon],
+      "plugin:window|outer_position": { x: 100, y: 100 }, "plugin:window|inner_size": { width: 320, height: 280 },
+      "plugin:window|outer_size": { width: 320, height: 280 }, "plugin:window|scale_factor": 1, get_idle_duration_ms: 0 };
+    (window.__cmds = window.__cmds || []).push(cmd);
+    if (cmd === "clear_all_data") sessionStorage.setItem("__cleared", "1");
+    if (cmd === "set_click_through") { (window.__ignore = window.__ignore || []).push(args.enabled); return Promise.resolve(null); }
+    if (cmd === "plugin:event|listen") { (window.__listeners = window.__listeners || {})[args.event] = args.handler; return Promise.resolve(1); }
+    return Promise.resolve(cmd in replies ? replies[cmd] : null);
+  },
+};
+window.addEventListener("error", (e) => fetch("/err?" + encodeURIComponent(e.message)));
+window.addEventListener("unhandledrejection", (e) => fetch("/err?" + encodeURIComponent(String(e.reason))));
+</script>`;
+
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
+
+function serve(dir) {
+  const log = { requests: [], problems: [] };
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    log.requests.push(url.pathname);
+    if (url.pathname === "/err") {
+      log.problems.push(`page error: ${url.search.slice(1) && decodeURIComponent(url.search.slice(1))}`);
+      res.end();
+      return;
+    }
+    const file = normalize(join(dir, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));
+    if (!file.startsWith(dir) || !existsSync(file)) {
+      if (url.pathname !== "/favicon.ico") log.problems.push(`404 ${url.pathname}`);
+      res.writeHead(404).end();
+      return;
+    }
+    let body = readFileSync(file);
+    if (file.endsWith("index.html")) body = body.toString("utf8").replace("<head>", "<head>" + TAURI_STUB);
+    res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" }).end(body);
+  });
+  return new Promise((ready) => server.listen(0, "127.0.0.1", () => ready({ server, log, port: server.address().port })));
+}
+
+// --- Edge over the DevTools protocol ---------------------------------------
+
+function edgePath() {
+  const candidates = [process.env.EDGE_PATH,
+    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+    "C:/Program Files/Microsoft/Edge/Application/msedge.exe"];
+  const found = candidates.find((path) => path && existsSync(path));
+  if (!found) throw new Error("Microsoft Edge not found; set EDGE_PATH");
+  return found;
+}
+
+async function launchEdge() {
+  const profile = join(work, "edge-profile");
+  const edge = spawn(edgePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+    "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
+  const portFile = join(profile, "DevToolsActivePort");
+  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
+  const port = readFileSync(portFile, "utf8").split("\n")[0].trim();
+  let pages = [];
+  for (let i = 0; i < 50 && pages.length === 0; i++) {
+    try {
+      pages = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((t) => t.type === "page");
+    } catch { /* not up yet */ }
+    if (pages.length === 0) await sleep(100);
+  }
+  const socket = new WebSocket(pages[0].webSocketDebuggerUrl);
+  await new Promise((open, fail) => { socket.onopen = open; socket.onerror = fail; });
+  let id = 0;
+  const waiting = new Map();
+  socket.onmessage = (message) => {
+    const reply = JSON.parse(message.data);
+    if (reply.id && waiting.has(reply.id)) {
+      waiting.get(reply.id)(reply);
+      waiting.delete(reply.id);
+    }
+  };
+  const call = (method, params = {}) => new Promise((done) => {
+    id += 1;
+    waiting.set(id, done);
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  const close = () => {
+    socket.close();
+    // Only the Edge this script started, with all its child processes.
+    spawnSync("taskkill", ["/PID", String(edge.pid), "/T", "/F"], { stdio: "ignore" });
+  };
+  return { call, close };
+}
+
+// --- The checks -------------------------------------------------------------
+
+// Helpers defined in the page (again after each reload).
+const PAGE_HELPERS = `
+  window.q = (s) => document.querySelector(s);
+  window.menuButtons = () => [...document.querySelectorAll('#context-menu button')].map((b) => b.textContent);
+  window.clickMenu = (label) => [...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === label).click();
+  window.rightClick = () => window.dispatchEvent(new MouseEvent('contextmenu', { clientX: 150, clientY: 120, bubbles: true, cancelable: true }));
+  window.alphaCount = (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; };
+  window.petPixels = () => alphaCount(q('#pet-canvas'));
+  // A point on the pet: opaque with a 3 px ring, or the top-right corner,
+  // which is transparent in every desktop frame (so animation cannot cover it).
+  window.petPoint = (opaque) => {
+    const c = q('#pet-canvas'), r = c.getBoundingClientRect();
+    if (!opaque) return { x: r.left + 123.5, y: r.top + 4.5 };
+    const d = c.getContext('2d').getImageData(0, 0, 128, 128).data;
+    const a = (x, y) => (x < 0 || y < 0 || x > 127 || y > 127 ? 0 : d[(y * 128 + x) * 4 + 3]);
+    const solid = (x, y) => { for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (!a(x + i, y + j)) return false; return true; };
+    for (let y = 64; y < 128; y++) for (let x = 40; x < 90; x++) if (solid(x, y)) return { x: r.left + x + 0.5, y: r.top + y + 0.5 };
+    return null;
+  };
+  // Like the native watcher: report the cursor only while it is over the window.
+  window.setCursor = (p) => { const id = (window.__listeners || {})['cursor-over-window'];
+    if (id !== undefined && p.x >= 0 && p.y >= 0 && p.x < innerWidth && p.y < innerHeight) window['_' + id]({ event: 'cursor-over-window', id: 1, payload: [p.x, p.y] }); };
+  window.emitTauri = (name) => { const id = (window.__listeners || {})[name]; if (id === undefined) return false; window['_' + id]({ event: name, id: 2, payload: null }); return true; };
+  window.petHash = () => { const d = q('#pet-canvas').getContext('2d').getImageData(0, 0, 128, 128).data; let h = 0; for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) | 0; return h; };
+  // Distinct pet images seen over a while (an animation shows several).
+  window.petVariety = async (ms) => { const seen = new Set(); const end = performance.now() + ms;
+    while (performance.now() < end) { seen.add(petHash()); await new Promise((r) => setTimeout(r, 100)); } return seen.size; };
+  window.lastIgnore = () => (window.__ignore || []).slice(-1)[0];
+`;
+
+async function runPage(call, port, name) {
+  const js = async (expression) => {
+    const { result } = await call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    return result?.result?.value;
+  };
+  const check = async (label, expression, expected) => {
+    const got = await js(expression);
+    const ok = JSON.stringify(got) === JSON.stringify(expected);
+    console.log(`${ok ? "ok  " : "FAIL"} ${label} -> ${JSON.stringify(got)}${ok ? "" : ` (expected ${JSON.stringify(expected)})`}`);
+    if (!ok) failures.push(`${name}: ${label}`);
+  };
+  const mouse = async (type, { x, y }) => {
+    await call("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+  };
+  const key = async (keyName, code, windowsVirtualKeyCode) => {
+    await call("Input.dispatchKeyEvent", { type: "keyDown", key: keyName, code, windowsVirtualKeyCode });
+    await call("Input.dispatchKeyEvent", { type: "keyUp", key: keyName, code, windowsVirtualKeyCode });
+    await sleep(400);
+  };
+  const escape = () => key("Escape", "Escape", 27);
+  const openSettings = async (page) => {
+    await js("rightClick()"); await sleep(300);
+    await js("clickMenu('設定')"); await sleep(300);
+    if (page) { await js(`q('[data-settings-page=${page}]').click()`); await sleep(400); }
+  };
+  const canvasDrawn = (selector, min) => `alphaCount(q('${selector}')) > ${min}`;
+
+  console.log(`== ${name}`);
+  await call("Page.navigate", { url: `http://127.0.0.1:${port}/index.html` });
+  await sleep(2000);
+  await js(PAGE_HELPERS);
+  for (let i = 0; i < 50 && !(await js("petPixels() > 500")); i++) await sleep(200);
+
+  // Start-up and click-through.
+  await check("starts in rest", "q('#scene').dataset.mode + '/' + q('#cycle-timer').hidden", "rest/true");
+  await check("pet is drawn", "petPixels() > 500", true);
+  await check("state label", "q('#state-name').textContent", "休息中");
+  await check("starts letting clicks through", "JSON.stringify(window.__ignore)", "[true]");
+  await js("setCursor(petPoint(true))"); await sleep(400);
+  await check("cursor over the pet takes input", "lastIgnore() + '/' + q('#scene').dataset.controlsHidden", "false/false");
+  const clear = JSON.parse(await js("JSON.stringify(petPoint(false))"));
+  await js(`setCursor(${JSON.stringify(clear)})`);
+  await mouse("mouseMoved", clear); await sleep(400);
+  await check("transparent pixel of the pet lets clicks through", "lastIgnore()", true);
+  await mouse("mousePressed", clear); await mouse("mouseReleased", clear);
+  await check("no drag from a transparent pixel", "(window.__cmds || []).includes('plugin:window|start_dragging')", false);
+  await js("setCursor((() => { const r = q('#status-label').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })())"); await sleep(400);
+  await check("status label takes input", "lastIgnore()", false);
+  const solid = JSON.parse(await js("JSON.stringify(petPoint(true))"));
+  await js(`setCursor(${JSON.stringify(solid)})`);
+  await mouse("mouseMoved", solid); await mouse("mousePressed", solid); await mouse("mouseReleased", solid);
+  await check("pet pixel starts a drag", "(window.__cmds || []).includes('plugin:window|start_dragging')", true);
+  await js("setCursor({ x: 5, y: 5 })");
+  await mouse("mouseMoved", { x: 5, y: 5 }); await sleep(300);
+  await check("empty corner lets clicks through", "lastIgnore()", true);
+  await js("rightClick()"); await sleep(300);
+  await check("open menu takes all input", "q('#context-menu').hidden + '/' + lastIgnore()", "false/false");
+  await js("document.body.click()"); await sleep(300);
+  await check("closing the menu lets clicks through again", "q('#context-menu').hidden + '/' + lastIgnore()", "true/true");
+
+  // State buttons and the focus limit.
+  await js("q('[data-state=focus]').click()"); await sleep(1200);
+  await check("focus by hand counts down the focus length", "q('#scene').dataset.mode + '/' + q('#cycle-timer').hidden + '/' + /^(49|50):/.test(q('#cycle-timer').textContent)", "focus/false/true");
+  await js("q('[data-state=rest]').click()"); await sleep(300);
+  await check("rest button ends the countdown", "q('#scene').dataset.mode + '/' + q('#state-name').textContent + '/' + q('#cycle-timer').hidden", "rest/休息中/true");
+
+  // Menu.
+  await js("rightClick()"); await sleep(300);
+  await check("menu items", "menuButtons()", ["切換到專注", "切換到休息", "切換到暫離", "設定", ...(name === "dev" ? ["開發測試 ›"] : []), "隱藏小精靈", "結束程式"]);
+  await js("document.body.click()"); await sleep(200);
+  await check("click outside closes menu", "q('#context-menu').hidden", true);
+
+  // Settings navigation.
+  await openSettings();
+  await check("settings home opens", "q('#settings-home').open", true);
+  await js("q('[data-settings-page=cycle]').click()"); await sleep(300);
+  await check("cycle page opens from home", "q('#settings-home').open + '/' + q('#cycle-settings').open", "false/true");
+  await js("q('#cycle-settings [data-settings-back]').click()"); await sleep(400);
+  await check("‹ 返回 goes back to home, on the page it left", "q('#cycle-settings').open + '/' + q('#settings-home').open + '/' + document.activeElement.dataset.settingsPage", "false/true/cycle");
+  await js("q('[data-settings-page=cycle]').click()"); await sleep(400);
+  await escape();
+  await check("Esc on a page goes back to home", "q('#cycle-settings').open + '/' + q('#settings-home').open", "false/true");
+  await escape();
+  await check("Esc on home closes the settings", "q('#settings-home').open + '/' + lastIgnore()", "false/true");
+
+  // Cycle.
+  await openSettings("cycle");
+  await check("cycle fields filled", "q('#focus-duration').value + '/' + q('#rest-duration').value + '/' + q('#cycle-toggle').textContent", "50/10/開始循環");
+  await js("q('#focus-duration').value = '2'; q('#cycle-toggle').click()"); await sleep(1200);
+  await check("cycle starts with focus", "q('#scene').dataset.mode + '/' + q('#cycle-settings').open + '/' + q('#cycle-timer').hidden + '/' + q('#cycle-timer').textContent.slice(0, 2)", "focus/false/false/01");
+  await check("state buttons locked in cycle", "q('[data-state=focus]').disabled", true);
+
+  // Reminders: 取消 goes back without saving.
+  await openSettings("reminders");
+  await check("reminder page", "q('#reminder-settings').open + '/' + q('#water-reminder-interval').disabled", "true/true");
+  await js("q('#water-reminder-enabled').click()");
+  await check("enabling unlocks interval", "q('#water-reminder-interval').disabled", false);
+  await js("q('#reminder-settings-cancel').click()"); await sleep(400);
+  await check("取消 goes back to home without saving", "q('#reminder-settings').open + '/' + q('#settings-home').open + '/' + localStorage.getItem('pomo-chibi.reminder-settings.v1')", "false/true/null");
+  await js("q('#settings-home-close').click()"); await sleep(300);
+
+  // Away scene cards and the sign text.
+  await openSettings("away");
+  await check("away page", "q('#away-settings').open + '/' + q('#away-message-input').value + '/' + q('#away-message-count').textContent", "true/主人暫離中/5 / 20");
+  await sleep(1000);
+  await check("scene cards, the saved one chosen", "[...document.querySelectorAll('.scene-card')].map((c) => c.textContent + (c.querySelector('input').checked ? '*' : '')).join(',')", "預設*,洗澡,吃飯,煮飯");
+  await check("every card has its picture", "[...document.querySelectorAll('[data-scene-thumbnail]')].map((c) => alphaCount(c) > 2000).join(',')", "true,true,true,true");
+  await check("cards fit in one row", "(() => { const r = [...document.querySelectorAll('.scene-card')].map((c) => c.getBoundingClientRect()); return new Set(r.map((b) => Math.round(b.top))).size + '/' + (r[3].right <= q('#away-settings').getBoundingClientRect().right); })()", "1/true");
+  await js("document.querySelectorAll('.scene-card')[1].click()"); await sleep(200);
+  await check("choosing bathing shows its note, not the text box", "q('#away-message-editor').hidden + '/' + q('#away-profile-note').textContent.slice(0, 2)", "true/淋浴");
+  await js("document.querySelectorAll('.scene-card')[0].click()"); await sleep(200);
+  await check("back to the default shows the text box", "q('#away-message-editor').hidden + '/' + q('#away-profile-note').hidden", "false/true");
+  await js("q('#away-message-input').value = '去倒水馬上回來'; q('#away-message-input').dispatchEvent(new Event('input')); q('#away-settings-form').requestSubmit()"); await sleep(300);
+  await check("away message saved", "q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1')", "去倒水馬上回來/去倒水馬上回來");
+
+  // Going away and coming back.
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('切換到暫離')"); await sleep(1000);
+  await check("transition plays", "q('#scene').dataset.transitioning", "true");
+  await check("away entrance takes all input", "lastIgnore()", false);
+  await sleep(9000);
+  await check("reaches away", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayStoryStatic + '/' + q('#scene').dataset.awayStorySign", "away/true/true");
+  await check("cycle timer hidden while away", "q('#cycle-timer').hidden", true);
+  await check("sign shows saved text", "q('#away-story-message').textContent", "去倒水馬上回來");
+  // 23.4375% / 72.65625% / 53.125% × 15.625% of the frame: the blank sign.
+  await check("sign placed on the blank sign", `(() => { const f = q('#away-story-sprite').getBoundingClientRect(), m = q('#away-story-message').getBoundingClientRect();
+    const r = (v) => Math.round(v * 1000) / 1000;
+    return [r((m.left - f.left) / f.width * 100), r((m.top - f.top) / f.height * 100), r(m.width / f.width * 100), r(m.height / f.height * 100)].join(','); })()`, "23.438,72.656,53.125,15.625");
+  await check("away art drawn", canvasDrawn("#away-story-frame", 1000), true);
+  if (name === "release") {
+    await check("hint names Esc without consent", "q('.away-hint').textContent", "隱私喚回已關閉，請按右鍵或 Esc 結束暫離");
+    await key("a", "KeyA", 65);
+    await check("an ordinary key does not end away", "q('#scene').dataset.mode", "away");
+    await escape(); await sleep(800);
+    await check("Esc returns to focus", "q('#scene').dataset.mode + '/' + q('#cycle-timer').hidden", "focus/false");
+  } else {
+    await js("rightClick()"); await sleep(1200);
+    await check("right click returns to focus", "q('#scene').dataset.mode + '/' + q('#cycle-timer').hidden", "focus/false");
+  }
+  await js("setCursor({ x: 5, y: 5 })");
+  await mouse("mouseMoved", { x: 5, y: 5 }); await sleep(300);
+  await check("back on the desktop clicks go through", "lastIgnore()", true);
+
+  if (name === "release") {
+    // Hiding to the tray stops the animation; showing resumes it.
+    await sleep(500);
+    await check("pet animates", "petVariety(3000).then((n) => q('#scene').dataset.mode + '/' + (n > 1))", "focus/true");
+    await js("rightClick()"); await sleep(300);
+    await js("clickMenu('隱藏小精靈')"); await sleep(500);
+    await check("hiding asks the window to hide", "(window.__cmds || []).includes('plugin:window|hide')", true);
+    await check("hidden pet does not animate", "petVariety(2500)", 1);
+    await js("emitTauri('companion-shown')"); await sleep(300);
+    await check("tray show resumes the animation", "petVariety(3000).then((n) => n > 1)", true);
+  } else {
+    // The developer menu.
+    const devMenu = async (label) => {
+      await js("rightClick()"); await sleep(300);
+      await js("clickMenu('開發測試 ›')"); await sleep(300);
+      if (label) await js(`clickMenu('${label}')`);
+    };
+    await devMenu("暫離 · 煮飯"); await sleep(1500);
+    await check("cooking scene preview", "q('#scene').dataset.mode", "away");
+    await check("tray show ends away", "emitTauri('companion-shown')", true); await sleep(1200);
+    await check("back from away via tray", "q('#scene').dataset.mode", "focus");
+    await devMenu();
+    await check("dev menu", "menuButtons().length", 11);
+    await js("clickMenu('喝水提醒')"); await sleep(300);
+    await check("water reminder preview", "q('#scene').dataset.reminding + '/' + q('#speech').textContent", "true/喝口水吧！");
+    await devMenu("強制專注"); await sleep(1200);
+    await check("force focus in cycle", "q('#scene').dataset.mode + '/' + q('#scene').dataset.reminding", "focus/false");
+    await devMenu("暫離 · 吃飯"); await sleep(1500);
+    await check("eating scene preview", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile", "away/eating");
+    await check("eating scene drawn", canvasDrawn("#away-story-frame", 1000), true);
+    await js("rightClick()"); await sleep(1000);
+    await check("preview restores saved profile", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile", "focus/default");
+  }
+
+  // Clear all data.
+  await openSettings();
+  await check("home lists clear data last", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).slice(-1)[0]", "清除所有資料");
+  await js("q('[data-settings-page=clear-data]').click()"); await sleep(400);
+  await check("clear dialog opens on cancel", "q('#clear-data').open + '/' + (document.activeElement && document.activeElement.id)", "true/clear-data-cancel");
+  await check("clear dialog takes all input", "lastIgnore()", false);
+  await js("q('#clear-data-cancel').click()"); await sleep(300);
+  await check("cancel keeps the data and goes back to home", "q('#clear-data').open + '/' + q('#settings-home').open + '/' + (localStorage.length > 0)", "false/true/true");
+  await js("q('[data-settings-page=clear-data]').click()"); await sleep(400);
+  await js("q('#clear-data-confirm').click()"); await sleep(2000);
+  await js(PAGE_HELPERS);
+  await check("confirm asks to clear, then the page starts over", "sessionStorage.getItem('__cleared') + '/' + q('#scene').dataset.mode + '/' + q('#clear-data').open + '/' + q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1')", "1/rest/false/主人暫離中/null");
+  await js("localStorage.clear()");
+}
+
+// --- Run --------------------------------------------------------------------
+
+const targets = [
+  { name: "release", dir: join(work, "release"), development: false },
+  { name: "dev", dir: join(work, "dev"), development: true },
+];
+let edge = null;
+const servers = [];
+try {
+  for (const target of targets) build(target.dir, target.development);
+  edge = await launchEdge();
+  await edge.call("Runtime.enable");
+  await edge.call("Emulation.setDeviceMetricsOverride", { width: 320, height: 280, deviceScaleFactor: 1, mobile: false });
+  for (const target of targets) {
+    const served = await serve(target.dir);
+    servers.push(served);
+    await runPage(edge.call, served.port, target.name);
+    const { requests, problems } = served.log;
+    const count = (path) => requests.filter((request) => request === path).length;
+    // index.html preloads these; each must be fetched once, not again by the code.
+    const loads = `${count("/packs/ryder/manifest.json")}/${count("/packs/ryder/rest/00.png")}`;
+    console.log(`${loads === "2/2" ? "ok  " : "FAIL"} ${target.name}: manifest and first frame each loaded once per page load -> ${loads}`);
+    if (loads !== "2/2") failures.push(`${target.name}: preloads fetched again`);
+    for (const problem of problems) console.log(`FAIL ${target.name}: ${problem}`);
+    if (problems.length > 0) failures.push(`${target.name}: ${problems.length} page errors or missing files`);
+  }
+} finally {
+  edge?.close();
+  for (const { server } of servers) server.close();
+  await sleep(500);
+  rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+
+console.log(failures.length === 0 ? "\nAll interface checks passed." : `\n${failures.length} failed:\n- ${failures.join("\n- ")}`);
+process.exitCode = failures.length === 0 ? 0 : 1;

@@ -41,6 +41,15 @@ npm run tauri dev
 - 「強制專注」和「強制休息」在循環中會提前結束目前時段，依設定開始下一時段。選擇相同狀態會保留剩餘時間。
 - 休息中可按「下一個休息動作」。播放提醒或系統啟用減少動態效果時，這個選項會停用。
 
+### 自動測試
+
+```powershell
+npm test         # 狀態、計時、提醒、素材包等邏輯
+npm run test:ui  # 介面：點擊穿透、選單、設定導覽、暫離、清除資料
+```
+
+`npm run test:ui` 會分別建置正式版與開發版的頁面，以模擬的 Tauri 介面在背景的 Microsoft Edge 中操作，視窗大小同桌面視窗（320 × 280），約需 1.5 分鐘。它使用自己的暫存資料夾，不會讀寫實際的設定。Edge 不在預設位置時，請設定 `EDGE_PATH`。
+
 ## 建置與驗收安裝檔
 
 啟用專案環境後，在 PowerShell 7 執行以下指令。NSIS 工具與安裝檔分別放在 `.tools/cargo-target/.tauri/` 和 `.tools/cargo-target/release/bundle/nsis/`。
