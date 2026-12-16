@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { createAwayFlow } from "./awayFlow";
 import { storedAwayProfile } from "./awayProfile";
 import { createAwayStage } from "./awayStage";
+import { createClickThrough, type Hit, type Point } from "./clickThrough";
 import { createContextMenu } from "./contextMenu";
 import { createCycle } from "./cycle";
 import { createDesktopPlayer, loadDesktopFrames, MIN_REMINDER_MS, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
@@ -24,7 +26,9 @@ const stateControls = document.querySelector<HTMLElement>(".state-controls")!;
 const cycleTimer = document.querySelector<HTMLElement>("#cycle-timer")!;
 const speech = document.querySelector<HTMLElement>("#speech")!;
 const petCanvas = document.querySelector<HTMLCanvasElement>("#pet-canvas")!;
-const petContext = petCanvas.getContext("2d", { alpha: true })!;
+// Read back to tell the pet's pixels from its transparent surroundings.
+const petContext = petCanvas.getContext("2d", { alpha: true, willReadFrequently: true })!;
+const contextMenuElement = document.querySelector<HTMLElement>("#context-menu")!;
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 let mode: Mode = "focus";
@@ -61,7 +65,7 @@ const reminders = createReminders({
   durationMs: () => (pack ? reminderDurationMs(pack, desktopStateNow()) : MIN_REMINDER_MS),
 });
 
-const stateControlsUi = createStateControls(scene, stateControls, petCanvas);
+const stateControlsUi = createStateControls(scene, stateControls);
 
 const stage = createAwayStage({
   scene,
@@ -108,7 +112,7 @@ const settings = createSettings({
 });
 
 const menu = createContextMenu({
-  element: document.querySelector<HTMLElement>("#context-menu")!,
+  element: contextMenuElement,
   scene,
   appWindow,
   away,
@@ -190,9 +194,72 @@ void packReady
     speech.textContent = "角色素材載入失敗，請重新啟動。";
   });
 
+// Visible parts of the desktop window that take the mouse; everything else
+// lets clicks through to the programs underneath (see clickThrough.ts).
+const SOLID_ELEMENTS = ".status-label, .speech, .state-controls, .context-menu, dialog";
+// Count pixels this close to the pet as the pet, so gaps in its outline
+// (between hair spikes, say) do not let a click slip through.
+const PET_MARGIN_PX = 2;
+
+function petPixelAt(x: number, y: number): boolean {
+  const rect = petCanvas.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return false;
+  const px = Math.floor((x - rect.left) * petCanvas.width / rect.width);
+  const py = Math.floor((y - rect.top) * petCanvas.height / rect.height);
+  const left = Math.max(0, px - PET_MARGIN_PX);
+  const top = Math.max(0, py - PET_MARGIN_PX);
+  const right = Math.min(petCanvas.width, px + PET_MARGIN_PX + 1);
+  const bottom = Math.min(petCanvas.height, py + PET_MARGIN_PX + 1);
+  if (right <= left || bottom <= top) return false;
+  const { data } = petContext.getImageData(left, top, right - left, bottom - top);
+  for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
+  return false;
+}
+
+function hitTest({ x, y }: Point): Hit {
+  if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return null;
+  const element = document.elementFromPoint(x, y);
+  if (!element) return null;
+  if (element === petCanvas) return petPixelAt(x, y) ? "pet" : null;
+  return element.closest(SOLID_ELEMENTS) ? "ui" : null;
+}
+
+const clickThrough = createClickThrough({
+  capturesAll: () => mode === "away" || away.isTransitioning() || !contextMenuElement.hidden ||
+    document.querySelector("dialog[open]") !== null,
+  hitTest,
+  setClickThrough: (enabled) => invoke("set_click_through", { enabled }),
+  onPetHover: (over) => stateControlsUi.petHover(over),
+});
+// Physical pixels from the window's top left (see set_click_through in lib.rs).
+void listen<[number, number]>("cursor-over-window", ({ payload: [x, y] }) => {
+  const scale = window.devicePixelRatio || 1;
+  clickThrough.cursor({ x: x / scale, y: y / scale });
+});
+
+// While the pet is dragged, Windows moves the window and the page may see the
+// pointer leave; keep taking input until the pointer moves again.
+let dragging = false;
+window.addEventListener("pointermove", (event) => {
+  if (event.buttons === 0) dragging = false;
+  clickThrough.pointer({ x: event.clientX, y: event.clientY });
+}, { passive: true });
+window.addEventListener("pointerout", (event) => {
+  if (!event.relatedTarget && !dragging) clickThrough.pointer(null);
+});
+// Opening or closing the menu, a dialog or the away screen changes what takes input.
+new MutationObserver(() => clickThrough.refresh()).observe(scene, {
+  attributes: true,
+  subtree: true,
+  attributeFilter: ["data-mode", "data-transitioning", "hidden", "open"],
+});
+
 petCanvas.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || mode === "away") return;
+  // A click on the transparent surroundings of the pet would have gone through.
+  if (!petPixelAt(event.clientX, event.clientY)) return;
   event.preventDefault();
+  dragging = true;
   void appWindow.startDragging();
 });
 
@@ -211,6 +278,7 @@ async function start(): Promise<void> {
   reminders.loadSettings();
   stage.applyProfile(storedAwayProfile());
   await appWindow.initialize();
+  clickThrough.refresh();
   stateControlsUi.startAutoHide();
   if (hasActivityWakeConsent()) idle.start();
   await appWindow.watchMonitors();

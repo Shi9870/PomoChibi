@@ -1,17 +1,22 @@
 // The state buttons under the pet fade out after a few seconds and come back
 // while the pointer is over the pet or the buttons, or while a button has focus.
+// Only the pet's own pixels count (see clickThrough.ts), not its transparent
+// surroundings, so the caller reports when the pointer is over the pet.
 const HIDE_DELAY_MS = 5000;
 
 export type StateControls = {
   /** Shows the buttons now and hides them again after the delay. */
   startAutoHide(): void;
+  /** The pointer moved onto or off the pet. */
+  petHover(over: boolean): void;
 };
 
-export function createStateControls(scene: HTMLElement, controls: HTMLElement, pet: HTMLElement): StateControls {
+export function createStateControls(scene: HTMLElement, controls: HTMLElement): StateControls {
   let hideTimer = 0;
+  let overPet = false;
 
   const inUse = (): boolean =>
-    pet.matches(":hover") || controls.matches(":hover") || controls.contains(document.activeElement);
+    overPet || controls.matches(":hover") || controls.contains(document.activeElement);
 
   function pauseHide(): void {
     window.clearTimeout(hideTimer);
@@ -38,8 +43,6 @@ export function createStateControls(scene: HTMLElement, controls: HTMLElement, p
     }, HIDE_DELAY_MS);
   }
 
-  pet.addEventListener("pointerenter", show);
-  pet.addEventListener("pointerleave", scheduleHide);
   controls.addEventListener("pointerenter", pauseHide);
   controls.addEventListener("pointerleave", scheduleHide);
   controls.addEventListener("focusin", pauseHide);
@@ -55,6 +58,11 @@ export function createStateControls(scene: HTMLElement, controls: HTMLElement, p
     startAutoHide(): void {
       show();
       scheduleHide();
+    },
+    petHover(over: boolean): void {
+      overPet = over;
+      if (over) show();
+      else scheduleHide();
     },
   };
 }
