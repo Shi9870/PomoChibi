@@ -56,6 +56,20 @@ export function createContextMenu(deps: ContextMenuDeps) {
     element.style.top = y + "px";
   }
 
+  // The part of the window that is on screen, for the menu and the dialogs.
+  async function visibleArea(): Promise<MenuArea> {
+    // If the monitor query fails, use the whole window.
+    return appWindow.visibleDesktop()
+      .catch(() => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }));
+  }
+
+  function fitDialogs(area: MenuArea): void {
+    scene.style.setProperty("--dialog-inset",
+      `${area.top}px ${window.innerWidth - area.left - area.width}px ${window.innerHeight - area.top - area.height}px ${area.left}px`);
+    scene.style.setProperty("--visible-width", area.width + "px");
+    scene.style.setProperty("--visible-height", area.height + "px");
+  }
+
   async function hideCompanion(): Promise<void> {
     close();
     await appWindow.hide();
@@ -72,15 +86,10 @@ export function createContextMenu(deps: ContextMenuDeps) {
       void away.leave();
       return;
     }
-    // If the monitor query fails, still open the menu over the whole window.
-    const area = await appWindow.visibleDesktop()
-      .catch(() => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }));
+    const area = await visibleArea();
     if (deps.getMode() === "away" || away.isTransitioning()) return;
     close();
-    scene.style.setProperty("--dialog-inset",
-      `${area.top}px ${window.innerWidth - area.left - area.width}px ${window.innerHeight - area.top - area.height}px ${area.left}px`);
-    scene.style.setProperty("--visible-width", area.width + "px");
-    scene.style.setProperty("--visible-height", area.height + "px");
+    fitDialogs(area);
     const cycleActive = deps.isCycleActive();
     addButton("切換到專注", () => void deps.setMode("focus"), cycleActive);
     addButton("切換到休息", () => void deps.setMode("rest"), cycleActive);
@@ -94,9 +103,19 @@ export function createContextMenu(deps: ContextMenuDeps) {
     place(event, 190, area);
   }
 
-  const menu = { element, open, close, addButton, place };
+  const menu = {
+    element, open, close, addButton, place,
+    /** Fits the dialogs to the screen again after the window changed size. */
+    refitDialogs: async () => fitDialogs(await visibleArea()),
+  };
 
   window.addEventListener("contextmenu", open);
+  // The window can change size under an open dialog (設定 › 外觀, DPI).
+  window.addEventListener("resize", () => {
+    if (deps.getMode() !== "away" && !away.isTransitioning() && document.querySelector("dialog[open]")) {
+      void menu.refitDialogs();
+    }
+  });
   window.addEventListener("click", (event) => {
     if (!element.hidden && !event.composedPath().includes(element)) close();
   });

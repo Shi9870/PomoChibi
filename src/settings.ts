@@ -5,13 +5,14 @@ import type { AwayStage } from "./awayStage";
 import type { Cycle } from "./cycle";
 import { hasActivityWakeConsent, type IdleMonitor } from "./idleMonitor";
 import type { Pack } from "./pack";
+import { parsePetSize, savePetSize, storedPetSize, type PetSize } from "./petSize";
 import type { Reminders } from "./reminders";
 import { drawSceneThumbnail } from "./sceneThumbnails";
 import type { Mode, ReminderId } from "./types";
 import type { createWindowManager } from "./windowManager";
 
 // The settings dialogs: a home page that opens one of the pages (away, cycle,
-// reminders, privacy, clear all data). Leaving a page without saving (‹ 返回,
+// reminders, appearance, privacy, clear all data). Leaving a page without saving (‹ 返回,
 // 取消 or Esc) goes back to the home page; saving closes the settings. While a
 // dialog is open the window takes keyboard focus; it gives focus back when the
 // settings close.
@@ -30,6 +31,8 @@ export type SettingsDeps = {
   idle: IdleMonitor;
   /** Deletes every saved setting and restarts the app. */
   clearAllData(): Promise<void>;
+  /** Shows the pet at a size, with `roomAbove` px of window above it for the 外觀 panel. */
+  layoutPet(size: PetSize, roomAbove?: number): Promise<void>;
 };
 
 const query = <T extends Element>(selector: string): T => document.querySelector<T>(selector)!;
@@ -38,8 +41,8 @@ export function createSettings(deps: SettingsDeps) {
   const { appWindow, closeContextMenu, cycle, reminders, idle } = deps;
   const releaseFocus = (): void => void appWindow.setFocusable(false);
 
-  function showDialog(dialog: HTMLDialogElement, focus: () => HTMLElement | null): void {
-    void appWindow.setFocusable(true).then(() => {
+  function showDialog(dialog: HTMLDialogElement, focus: () => HTMLElement | null): Promise<void> {
+    return appWindow.setFocusable(true).then(() => {
       dialog.showModal();
       focus()?.focus();
     });
@@ -231,6 +234,41 @@ export function createSettings(deps: SettingsDeps) {
     closeDialog(reminderDialog);
   });
 
+  // Appearance: the pet's size, tried on the pet itself. While the page is
+  // open the window grows upward to hold the panel above the pet; choosing a
+  // size resizes the pet at once. Saving keeps it; leaving puts it back.
+  const appearanceDialog = query<HTMLDialogElement>("#appearance-settings");
+  const appearanceForm = query<HTMLFormElement>("#appearance-settings-form");
+  const sizeInputs = [...appearanceForm.querySelectorAll<HTMLInputElement>("input[name=pet-size]")];
+  const selectedSize = () => parsePetSize(sizeInputs.find((input) => input.checked)?.value ?? null);
+  const PANEL_GAP = 8;
+  let panelRoom = 0;
+
+  function openAppearance(): void {
+    closeContextMenu();
+    const stored = storedPetSize();
+    for (const input of sizeInputs) input.checked = Number(input.value) === stored;
+    void showDialog(appearanceDialog, () => sizeInputs.find((input) => input.checked) ?? null).then(() => {
+      if (!appearanceDialog.open) return;
+      panelRoom = Math.ceil(appearanceDialog.getBoundingClientRect().height) + 2 * PANEL_GAP;
+      return deps.layoutPet(stored, panelRoom);
+    });
+  }
+
+  for (const input of sizeInputs) {
+    input.addEventListener("change", () => void deps.layoutPet(selectedSize(), panelRoom));
+  }
+  // Saved or not, show the saved size and give the room back.
+  appearanceDialog.addEventListener("close", () => {
+    panelRoom = 0;
+    void deps.layoutPet(storedPetSize());
+  });
+  appearanceForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    savePetSize(selectedSize());
+    closeDialog(appearanceDialog);
+  });
+
   // Clear all data: a confirmation, then the app restarts with nothing saved.
   const clearDialog = query<HTMLDialogElement>("#clear-data");
   const clearConfirm = query<HTMLButtonElement>("#clear-data-confirm");
@@ -254,6 +292,7 @@ export function createSettings(deps: SettingsDeps) {
     away: openAway,
     cycle: openCycle,
     reminders: openReminders,
+    appearance: openAppearance,
     privacy: openPrivacy,
     "clear-data": openClearData,
   };
@@ -270,6 +309,7 @@ export function createSettings(deps: SettingsDeps) {
     away: { dialog: awayDialog, cancel: "#away-settings-cancel" },
     cycle: { dialog: cycleDialog, cancel: "#cycle-settings-cancel" },
     reminders: { dialog: reminderDialog, cancel: "#reminder-settings-cancel" },
+    appearance: { dialog: appearanceDialog, cancel: "#appearance-settings-cancel" },
     privacy: { dialog: privacyDialog, cancel: "#privacy-settings-cancel" },
     "clear-data": { dialog: clearDialog, cancel: "#clear-data-cancel" },
   };

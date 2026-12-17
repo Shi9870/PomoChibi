@@ -12,6 +12,7 @@ import { createDevMenu } from "./devMenu";
 import { createIdleMonitor, initializeWakeConsent, hasActivityWakeConsent } from "./idleMonitor";
 import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } from "./modes";
 import { createFrameLoader, loadPack, type Pack } from "./pack";
+import { storedPetSize, type PetSize } from "./petSize";
 import { createReminders } from "./reminders";
 import { createSettings } from "./settings";
 import { createStateControls } from "./stateControls";
@@ -107,6 +108,15 @@ const idle = createIdleMonitor({
   away,
 });
 
+// The pet's size (設定 › 外觀), and room above it for that page's panel. The
+// window follows both, keeping the pet's feet in place.
+async function layoutPet(size: PetSize, roomAbove = 0): Promise<void> {
+  scene.style.setProperty("--pet-size", `${size}px`);
+  scene.style.setProperty("--settings-room", `${roomAbove}px`);
+  await appWindow.setPetSize(size, roomAbove);
+  clickThrough.refresh();
+}
+
 const settings = createSettings({
   appWindow,
   closeContextMenu: () => menu.close(),
@@ -118,6 +128,7 @@ const settings = createSettings({
   idle,
   getPack: () => packReady,
   clearAllData,
+  layoutPet,
 });
 
 const menu = createContextMenu({
@@ -334,6 +345,8 @@ async function start(): Promise<void> {
   cycle.loadSettings();
   reminders.loadSettings();
   stage.applyProfile(storedAwayProfile());
+  // Before the window is placed, this only sets the size it is placed at.
+  await layoutPet(storedPetSize());
   await appWindow.initialize();
   clickThrough.refresh();
   stateControlsUi.startAutoHide();

@@ -176,6 +176,24 @@
         </form>
       </dialog>
 
+      <dialog id="appearance-settings" class="settings-dialog appearance-dialog" aria-labelledby="appearance-settings-title">
+        <form id="appearance-settings-form">
+          <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
+          <h2 id="appearance-settings-title">外觀</h2>
+          <fieldset class="size-options">
+            <legend>角色大小（下方小精靈即時預覽）</legend>
+            <label class="size-option"><input type="radio" name="pet-size" value="96" /><span>小</span></label>
+            <label class="size-option"><input type="radio" name="pet-size" value="128" /><span>標準</span></label>
+            <label class="size-option"><input type="radio" name="pet-size" value="160" /><span>大</span></label>
+          </fieldset>
+          <p class="privacy-explanation">只改變小精靈與提醒動作；文字、按鈕與全螢幕暫離不變。</p>
+          <div class="dialog-actions">
+            <button type="button" id="appearance-settings-cancel">取消</button>
+            <button type="submit" class="primary-action">儲存</button>
+          </div>
+        </form>
+      </dialog>
+
       <dialog id="settings-home" class="settings-dialog settings-home-dialog" aria-labelledby="settings-home-title">
         <h2 id="settings-home-title">設定</h2>
         <p class="privacy-explanation">選擇要調整的項目。</p>
@@ -183,6 +201,7 @@
           <button type="button" data-settings-page="away">暫離情境</button>
           <button type="button" data-settings-page="cycle">專注／休息循環</button>
           <button type="button" data-settings-page="reminders">提醒</button>
+          <button type="button" data-settings-page="appearance">外觀</button>
           <button type="button" data-settings-page="privacy">隱私</button>
           <button type="button" data-settings-page="clear-data" class="danger-option">清除所有資料</button>
         </div>
@@ -199,7 +218,7 @@
           <li>專注／休息循環與提醒設定</li>
           <li>暫離情境與暫離牌文字</li>
           <li>「自動暫離與喚回」的同意與閒置時間</li>
-          <li>小精靈在螢幕上的位置</li>
+          <li>角色大小與小精靈在螢幕上的位置</li>
         </ul>
         <p class="privacy-explanation">正在進行的循環會停止。清除後無法復原，所有設定回到第一次開啟時的狀態。</p>
         <div class="dialog-actions">

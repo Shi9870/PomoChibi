@@ -49,6 +49,7 @@ window.__TAURI_INTERNALS__ = {
       "plugin:window|is_visible": true, get_idle_duration_ms: window.__idleMs || 0 };
     (window.__cmds = window.__cmds || []).push(cmd);
     if (cmd === "clear_all_data") sessionStorage.setItem("__cleared", "1");
+    if (cmd === "plugin:window|set_size" || cmd === "plugin:window|set_position") (window.__geometry = window.__geometry || []).push(cmd.split("|")[1] + " " + JSON.stringify(args.value));
     if (cmd === "set_click_through") { (window.__ignore = window.__ignore || []).push(args.enabled); return Promise.resolve(null); }
     if (cmd === "plugin:event|listen") { (window.__listeners = window.__listeners || {})[args.event] = args.handler; return Promise.resolve(1); }
     return Promise.resolve(cmd in replies ? replies[cmd] : null);
@@ -152,13 +153,14 @@ const PAGE_HELPERS = `
   window.petPixels = () => alphaCount(q('#pet-canvas'));
   // A point on the pet: opaque with a 3 px ring, or the top-right corner,
   // which is transparent in every desktop frame (so animation cannot cover it).
+  // Scaled to the pet's shown size (設定 › 外觀).
   window.petPoint = (opaque) => {
-    const c = q('#pet-canvas'), r = c.getBoundingClientRect();
-    if (!opaque) return { x: r.left + 123.5, y: r.top + 4.5 };
+    const c = q('#pet-canvas'), r = c.getBoundingClientRect(), k = r.width / 128;
+    if (!opaque) return { x: r.left + 123.5 * k, y: r.top + 4.5 * k };
     const d = c.getContext('2d').getImageData(0, 0, 128, 128).data;
     const a = (x, y) => (x < 0 || y < 0 || x > 127 || y > 127 ? 0 : d[(y * 128 + x) * 4 + 3]);
     const solid = (x, y) => { for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (!a(x + i, y + j)) return false; return true; };
-    for (let y = 64; y < 128; y++) for (let x = 40; x < 90; x++) if (solid(x, y)) return { x: r.left + x + 0.5, y: r.top + y + 0.5 };
+    for (let y = 64; y < 128; y++) for (let x = 40; x < 90; x++) if (solid(x, y)) return { x: r.left + (x + 0.5) * k, y: r.top + (y + 0.5) * k };
     return null;
   };
   // Like the native watcher: report the cursor only while it is over the window.
@@ -170,6 +172,9 @@ const PAGE_HELPERS = `
   window.petVariety = async (ms) => { const seen = new Set(); const end = performance.now() + ms;
     while (performance.now() < end) { seen.add(petHash()); await new Promise((r) => setTimeout(r, 100)); } return seen.size; };
   window.lastIgnore = () => (window.__ignore || []).slice(-1)[0];
+  window.lastGeometry = () => (window.__geometry || []).slice(-2).join(' | ');
+  window.sizeChoices = () => [...document.querySelectorAll('.size-option')].map((c) => c.textContent + (c.querySelector('input').checked ? '*' : '')).join(',');
+  window.petFloor = () => Math.round(innerHeight - q('#pet-canvas').getBoundingClientRect().bottom);
 `;
 
 async function runPage(call, port, name) {
@@ -281,6 +286,55 @@ async function runPage(call, port, name) {
   await check("取消 goes back to home without saving", "q('#reminder-settings').open + '/' + q('#settings-home').open + '/' + localStorage.getItem('pomo-chibi.reminder-settings.v1')", "false/true/null");
   await js("q('#settings-home-close').click()"); await sleep(300);
 
+  // Appearance: the pet's size, tried on the pet itself. The window grows
+  // upward for the panel and follows the size, keeping the pet's feet put.
+  const followWindow = async () => {
+    const height = await js("(() => { const s = (window.__geometry || []).filter((g) => g.startsWith('set_size')).pop(); return s ? JSON.parse(s.slice(9)).Logical.height : 280; })()");
+    await call("Emulation.setDeviceMetricsOverride", { width: 320, height, deviceScaleFactor: 1, mobile: false }); await sleep(400);
+    return height;
+  };
+  const panelClear = "(() => { const d = q('#appearance-settings').getBoundingClientRect(), l = q('#status-label').getBoundingClientRect(); return Math.round(d.top) + '/' + (d.bottom <= l.top); })()";
+  const floor = await js("petFloor()");
+  await openSettings("appearance"); await sleep(300);
+  const opened = await followWindow();
+  await check("appearance page, standard chosen, window grown for the panel", "q('#appearance-settings').open + '/' + sizeChoices() + '/' + (innerHeight > 400)", "true/小,標準*,大/true");
+  await check("the panel sits above the pet", panelClear, "8/true");
+  await check("the pet's feet have not moved", "petFloor()", floor);
+  await js("document.querySelectorAll('.size-option')[2].click()"); await sleep(300);
+  await check("choosing 大 resizes the pet at once, not yet saved", "q('#pet-canvas').getBoundingClientRect().width + '/' + localStorage.getItem('pomo-chibi.pet-size.v1')", "160/null");
+  await check("the window grows by the same amount", `${await followWindow()} - ${opened}`, 32);
+  await check("大: the panel still clears the pet, feet in place", `${panelClear} + '/' + petFloor()`, `8/true/${floor}`);
+  await js("q('#appearance-settings-cancel').click()"); await sleep(400);
+  await check("取消 puts the size and window back", "q('#settings-home').open + '/' + q('#pet-canvas').getBoundingClientRect().width + '/' + localStorage.getItem('pomo-chibi.pet-size.v1') + '/' + lastGeometry().split(' | ').filter((g) => g.startsWith('set_size')).pop()",
+    'true/128/null/set_size {"Logical":{"width":320,"height":280}}');
+  await followWindow();
+  await js("q('#settings-home-close').click()"); await sleep(300);
+  for (const [index, size, height] of [[0, 96, 248], [2, 160, 312]]) {
+    await openSettings("appearance"); await sleep(300);
+    await followWindow();
+    await js(`document.querySelectorAll('.size-option')[${index}].click()`); await sleep(300);
+    await js("q('#appearance-settings-form').requestSubmit()"); await sleep(400);
+    await check(`${size}: saved and shown, the window back to the pet's size`, "q('#appearance-settings').open + '/' + q('#pet-canvas').getBoundingClientRect().width + '/' + localStorage.getItem('pomo-chibi.pet-size.v1') + '/' + lastGeometry().split(' | ').filter((g) => g.startsWith('set_size')).pop()",
+      `false/${size}/${size}/set_size {"Logical":{"width":320,"height":${height}}}`);
+    await followWindow();
+    await check(`${size}: the feet stay as far from the bottom edge`, "petFloor()", floor);
+    await check(`${size}: speech stays clear of the buttons`, "q('#speech').getBoundingClientRect().bottom <= q('.state-controls').getBoundingClientRect().top", true);
+    await js("setCursor(petPoint(true))"); await sleep(300);
+    await check(`${size}: the pet takes input`, "lastIgnore()", false);
+    const corner = JSON.parse(await js("JSON.stringify(petPoint(false))"));
+    await js(`setCursor(${JSON.stringify(corner)})`);
+    await mouse("mouseMoved", corner); await sleep(300);
+    await check(`${size}: its transparent corner lets clicks through`, "lastIgnore()", true);
+  }
+  await openSettings("appearance"); await sleep(300);
+  await js("document.querySelectorAll('.size-option')[1].click()"); await sleep(300);
+  await escape();
+  await check("Esc also puts the size back", "q('#settings-home').open + '/' + q('#pet-canvas').getBoundingClientRect().width", "true/160");
+  await js("q('[data-settings-page=appearance]').click()"); await sleep(400);
+  await js("document.querySelectorAll('.size-option')[1].click(); q('#appearance-settings-form').requestSubmit()"); await sleep(400);
+  await followWindow();
+  await check("back to standard", "q('#pet-canvas').getBoundingClientRect().width + '/' + petFloor() + '/' + innerHeight", `128/${floor}/280`);
+
   // Away scene cards and the sign text.
   await openSettings("away");
   await check("away page", "q('#away-settings').open + '/' + q('#away-message-input').value + '/' + q('#away-message-count').textContent", "true/主人暫離中/5 / 20");
@@ -380,8 +434,10 @@ async function runPage(call, port, name) {
   await js("q('#clear-data-cancel').click()"); await sleep(300);
   await check("cancel keeps the data and goes back to home", "q('#clear-data').open + '/' + q('#settings-home').open + '/' + (localStorage.length > 0)", "false/true/true");
   await js("q('[data-settings-page=clear-data]').click()"); await sleep(400);
+  await js("localStorage.setItem('pomo-chibi.pet-size.v1', '160')");
   await js("q('#clear-data-confirm').click()"); await sleep(2000);
   await js(PAGE_HELPERS);
+  await check("clearing returns the pet to the standard size", "q('#pet-canvas').getBoundingClientRect().width + '/' + localStorage.getItem('pomo-chibi.pet-size.v1')", "128/null");
   await check("confirm asks to clear, then the page starts over", "sessionStorage.getItem('__cleared') + '/' + q('#scene').dataset.mode + '/' + q('#clear-data').open + '/' + q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1')", "1/rest/false/主人暫離中/null");
   await js("localStorage.clear()");
 

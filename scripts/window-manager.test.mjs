@@ -57,6 +57,7 @@ function fixture(t, saved = null, monitors = [screen()]) {
         return state.monitors;
       case "outer_position": return state.position;
       case "outer_size": return state.size;
+      case "scale_factor": return state.scale ?? 1;
       case "set_position": state.moves.push(value.Physical); state.position = value.Physical; break;
       case "set_size": state.size = value.Physical ?? value.Logical; break;
     }
@@ -78,6 +79,60 @@ test("first launch uses the work area, scaled margin and logical window size", a
   assert.deepEqual(win.moves, [{ x: 1495, y: 665 }]);
   assert.deepEqual(win.calls.find(([name]) => name === "set_size")[1], { Logical: { width: 320, height: 280 } });
   assert.equal(win.calls.at(-1)[0], "show");
+});
+
+test("a pet size chosen before start-up sets the first window size", async (t) => {
+  const win = fixture(t, null, [screen(0, 1.25)]);
+  await win.manager.setPetSize(160);
+  assert.equal(win.calls.length, 0);
+  await win.manager.initialize();
+  assert.deepEqual(win.calls.find(([name]) => name === "set_size")[1], { Logical: { width: 320, height: 312 } });
+  assert.deepEqual(win.moves, [{ x: 1495, y: 625 }]);
+});
+
+test("changing the pet size keeps the window's bottom edge, so the feet stay put", async (t) => {
+  const win = fixture(t, JSON.stringify({ x: 500, y: 400 }), [screen(0, 1.5)]);
+  win.scale = 1.5;
+  await win.manager.initialize();
+  win.moves.length = 0;
+  await win.manager.setPetSize(96);
+  assert.deepEqual(win.size, { width: 320, height: 248 });
+  assert.deepEqual(win.moves, [{ x: 500, y: 448 }]);
+  await win.manager.setPetSize(160);
+  assert.deepEqual(win.size, { width: 320, height: 312 });
+  assert.deepEqual(win.moves.at(-1), { x: 500, y: 352 });
+  const calls = win.calls.length;
+  await win.manager.setPetSize(160);
+  assert.equal(win.calls.length, calls, "the same size does nothing");
+});
+
+test("room for the 外觀 panel grows the window upward and is never saved as the position", async (t) => {
+  const win = fixture(t, JSON.stringify({ x: 500, y: 400 }));
+  await win.manager.initialize();
+  win.moves.length = 0;
+  await Promise.all([win.manager.setPetSize(128, 150), win.manager.setPetSize(160, 150)]);
+  assert.deepEqual(win.size, { width: 320, height: 462 });
+  assert.deepEqual(win.moves, [{ x: 500, y: 250 }, { x: 500, y: 218 }], "the calls run one after another");
+  await emit("tauri://move", { x: 500, y: 218 });
+  assert.equal(win.pendingSaves(), 0);
+  await win.manager.setPetSize(160);
+  assert.deepEqual(win.size, { width: 320, height: 312 });
+  assert.deepEqual(win.moves.at(-1), { x: 500, y: 368 });
+  await emit("tauri://move", { x: 500, y: 368 });
+  win.save();
+  assert.deepEqual(JSON.parse(win.stored), { x: 500, y: 368 });
+});
+
+test("while away, a new pet size waits for the desktop window", async (t) => {
+  const win = fixture(t);
+  await win.manager.initialize();
+  win.mode = "away";
+  win.calls.length = 0;
+  await win.manager.setPetSize(96);
+  assert.deepEqual(win.calls, []);
+  win.mode = "desktop";
+  await win.manager.restoreDesktop({ x: 100, y: 100 });
+  assert.deepEqual(win.calls.find(([name]) => name === "set_size")[1], { Logical: { width: 320, height: 248 } });
 });
 
 test("malformed coordinates use the first-run position", async (t) => {

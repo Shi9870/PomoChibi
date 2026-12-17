@@ -7,8 +7,13 @@ import {
   primaryMonitor,
   type Monitor,
 } from "@tauri-apps/api/window";
+import { DEFAULT_PET_SIZE, desktopWindowSize, topKeepingFeet, type PetSize } from "./petSize.ts";
 
-const DESKTOP_SIZE = new LogicalSize(320, 280);
+// roomAbove: extra height above the pet for the 外觀 panel while it is open.
+const logicalWindowSize = (size: PetSize, roomAbove = 0): LogicalSize => {
+  const { width, height } = desktopWindowSize(size);
+  return new LogicalSize(width, height + roomAbove);
+};
 const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
 
 export type WindowPosition = PhysicalPosition;
@@ -24,6 +29,7 @@ function reachablePosition(
   pet: DragBounds,
   monitors: Monitor[],
   primary: Monitor,
+  windowSize: LogicalSize,
   liveScale?: number,
 ): PhysicalPosition {
   let nearest: PhysicalPosition | undefined;
@@ -55,21 +61,21 @@ function reachablePosition(
       distance = delta;
     }
   }
-  return nearest ?? centeredDesktopPosition(primary);
+  return nearest ?? centeredDesktopPosition(primary, windowSize);
 }
 
-function centeredDesktopPosition(monitor: Monitor): PhysicalPosition {
+function centeredDesktopPosition(monitor: Monitor, windowSize: LogicalSize): PhysicalPosition {
   const scale = monitor.scaleFactor;
-  const { width, height } = DESKTOP_SIZE.toPhysical(scale);
+  const { width, height } = windowSize.toPhysical(scale);
   return new PhysicalPosition(
     monitor.position.x + Math.round((monitor.size.width - width) / 2),
     monitor.position.y + Math.round((monitor.size.height - height) / 2),
   );
 }
 
-function desktopPosition(monitor: Monitor): PhysicalPosition {
+function desktopPosition(monitor: Monitor, windowSize: LogicalSize): PhysicalPosition {
   const scale = monitor.scaleFactor;
-  const { width, height } = DESKTOP_SIZE.toPhysical(scale);
+  const { width, height } = windowSize.toPhysical(scale);
   const margin = 20 * scale;
   return new PhysicalPosition(
     monitor.workArea.position.x + Math.max(0, monitor.workArea.size.width - width - margin),
@@ -91,6 +97,12 @@ function readStoredPosition(): PhysicalPosition | null {
 }
 
 export function createWindowManager(getMode: () => WindowMode, getDragBounds: () => DragBounds) {
+  // The desktop window's size follows the pet's, plus any room the 外觀
+  // panel needs above it (setPetSize).
+  let windowSize = logicalWindowSize(DEFAULT_PET_SIZE);
+  let roomAbove = 0;
+  let placed = false;
+  let resizing: Promise<void> = Promise.resolve();
   // While away, the desktop canvas is hidden or laid out in a full-screen
   // window. Use the last desktop measurement when restoring its position.
   let desktopBounds: DragBounds | undefined;
@@ -98,15 +110,15 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
     if (getMode() !== "desktop") return;
     const rect = getDragBounds();
     if (rect.width > 0 && rect.height > 0 && rect.x >= 0 && rect.y >= 0 &&
-        rect.x + rect.width <= DESKTOP_SIZE.width && rect.y + rect.height <= DESKTOP_SIZE.height) {
+        rect.x + rect.width <= windowSize.width && rect.y + rect.height <= windowSize.height) {
       desktopBounds = rect;
     }
   }
 
   function resolvePosition(position: PhysicalPosition | null, monitors: Monitor[], primary: Monitor | null) {
-    if (!position) return primary ? centeredDesktopPosition(primary) : null;
+    if (!position) return primary ? centeredDesktopPosition(primary, windowSize) : null;
     if (!primary || !desktopBounds || !monitors.length) return position;
-    return reachablePosition(position, desktopBounds, monitors, primary);
+    return reachablePosition(position, desktopBounds, monitors, primary, windowSize);
   }
 
   const appWindow = getCurrentWindow();
@@ -114,7 +126,8 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
   let positionSaveTimer = 0;
 
   function schedulePositionSave(position: PhysicalPosition): void {
-    if (getMode() !== "desktop") return;
+    // A window grown for the 外觀 panel is not where the pet lives.
+    if (getMode() !== "desktop" || roomAbove > 0) return;
     window.clearTimeout(positionSaveTimer);
     positionSaveTimer = window.setTimeout(() => {
       positionSaveTimer = 0;
@@ -129,10 +142,35 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
     if (!primary) return;
 
     await appWindow.setFullscreen(false);
-    await appWindow.setSize(DESKTOP_SIZE);
-    await appWindow.setPosition(position ?? desktopPosition(primary));
+    await appWindow.setSize(windowSize);
+    await appWindow.setPosition(position ?? desktopPosition(primary, windowSize));
     await appWindow.setAlwaysOnTop(true);
     await appWindow.setFocusable(false);
+    placed = true;
+  }
+
+  async function resize(size: PetSize, room: number): Promise<void> {
+    const previous = windowSize;
+    windowSize = logicalWindowSize(size, room);
+    roomAbove = room;
+    desktopBounds = undefined;
+    if (!placed || getMode() !== "desktop" || previous.height === windowSize.height) return;
+    const [position, scale] = await Promise.all([appWindow.outerPosition(), appWindow.scaleFactor()]);
+    const top = topKeepingFeet(position.y, Math.round(previous.height * scale), Math.round(windowSize.height * scale));
+    await appWindow.setSize(windowSize);
+    await appWindow.setPosition(new PhysicalPosition(position.x, top));
+  }
+
+  /**
+   * Sizes the desktop window for the pet, with `room` logical px above it for
+   * the 外觀 panel, keeping the pet's feet where they were. Before the window
+   * is placed (start-up) or while away, the size is only noted and used when
+   * the desktop window is next placed. Calls run one after another.
+   */
+  function setPetSize(size: PetSize, room = 0): Promise<void> {
+    const next = resizing.then(() => resize(size, Math.max(0, Math.round(room))));
+    resizing = next.catch(() => undefined);
+    return next;
   }
 
   async function restoreDesktop(position: PhysicalPosition | null): Promise<void> {
@@ -179,7 +217,7 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
     if (getMode() !== "desktop" || positionSaveTimer) return;
     measureDesktop();
     if (!desktopBounds) return;
-    const target = reachablePosition(position, desktopBounds, monitors, primary, window.devicePixelRatio);
+    const target = reachablePosition(position, desktopBounds, monitors, primary, windowSize, window.devicePixelRatio);
     if (target.x !== position.x || target.y !== position.y) await appWindow.setPosition(target);
   }
 
@@ -214,7 +252,7 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
   // its dialogs in the largest visible work area without moving the pet.
   async function visibleDesktop() {
     const [position, monitors] = await Promise.all([appWindow.outerPosition(), availableMonitors()]);
-    const { width, height } = DESKTOP_SIZE;
+    const { width, height } = windowSize;
     let visible = { left: 0, top: 0, width, height };
     let largest = 0;
     for (const { workArea, scaleFactor } of monitors) {
@@ -248,6 +286,7 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
     showAway,
     placeDesktopWindow,
     restoreDesktop,
+    setPetSize,
     hide,
     outerPosition: () => appWindow.outerPosition(),
     isVisible: () => appWindow.isVisible(),
