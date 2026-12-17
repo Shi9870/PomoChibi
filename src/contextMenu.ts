@@ -59,13 +59,15 @@ export function createContextMenu(deps: ContextMenuDeps) {
   // The part of the window that is on screen, for the menu and the dialogs.
   async function visibleArea(): Promise<MenuArea> {
     // If the monitor query fails, use the whole window.
-    return appWindow.visibleDesktop()
-      .catch(() => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }));
+    return appWindow.visibleDesktop().catch(() => ({
+      left: 0, top: 0, width: window.innerWidth, height: window.innerHeight,
+      windowWidth: window.innerWidth, windowHeight: window.innerHeight,
+    }));
   }
 
   function fitDialogs(area: MenuArea): void {
     scene.style.setProperty("--dialog-inset",
-      `${area.top}px ${window.innerWidth - area.left - area.width}px ${window.innerHeight - area.top - area.height}px ${area.left}px`);
+      `${area.top}px ${area.windowWidth - area.left - area.width}px ${area.windowHeight - area.top - area.height}px ${area.left}px`);
     scene.style.setProperty("--visible-width", area.width + "px");
     scene.style.setProperty("--visible-height", area.height + "px");
   }

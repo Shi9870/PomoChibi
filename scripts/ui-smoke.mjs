@@ -44,11 +44,12 @@ window.__TAURI_INTERNALS__ = {
     const mon = { name: "m", size: { width: 1920, height: 1080 }, position: { x: 0, y: 0 },
       workArea: { size: { width: 1920, height: 1040 }, position: { x: 0, y: 0 } }, scaleFactor: 1 };
     const replies = { "plugin:window|primary_monitor": mon, "plugin:window|available_monitors": [mon],
-      "plugin:window|outer_position": { x: 100, y: 100 }, "plugin:window|inner_size": { width: 320, height: 280 },
+      "plugin:window|outer_position": window.__pos || { x: 100, y: 100 }, "plugin:window|inner_size": { width: 320, height: 280 },
       "plugin:window|outer_size": { width: 320, height: 280 }, "plugin:window|scale_factor": 1,
       "plugin:window|is_visible": true, get_idle_duration_ms: window.__idleMs || 0 };
     (window.__cmds = window.__cmds || []).push(cmd);
     if (cmd === "clear_all_data") sessionStorage.setItem("__cleared", "1");
+    if (cmd === "plugin:window|set_position" && window.__trackPos) window.__pos = args.value.Physical;
     if (cmd === "plugin:window|set_size" || cmd === "plugin:window|set_position") (window.__geometry = window.__geometry || []).push(cmd.split("|")[1] + " " + JSON.stringify(args.value));
     if (cmd === "set_click_through") { (window.__ignore = window.__ignore || []).push(args.enabled); return Promise.resolve(null); }
     if (cmd === "plugin:event|listen") { (window.__listeners = window.__listeners || {})[args.event] = args.handler; return Promise.resolve(1); }
@@ -295,6 +296,8 @@ async function runPage(call, port, name) {
   };
   const panelClear = "(() => { const d = q('#appearance-settings').getBoundingClientRect(), l = q('#status-label').getBoundingClientRect(); return Math.round(d.top) + '/' + (d.bottom <= l.top); })()";
   const floor = await js("petFloor()");
+  // Low on the screen, so the panel fits above the pet.
+  await js("window.__pos = { x: 100, y: 600 }");
   await openSettings("appearance"); await sleep(300);
   const opened = await followWindow();
   await check("appearance page, standard chosen, window grown for the panel", "q('#appearance-settings').open + '/' + sizeChoices() + '/' + (innerHeight > 400)", "true/小,標準*,大/true");
@@ -326,6 +329,35 @@ async function runPage(call, port, name) {
     await mouse("mouseMoved", corner); await sleep(300);
     await check(`${size}: its transparent corner lets clicks through`, "lastIgnore()", true);
   }
+  // Near the top of the screen there is no room above: the panel goes below
+  // the pet, and the pet stays where it was.
+  await js("window.__pos = { x: 100, y: 100 }");
+  await openSettings("appearance"); await sleep(300);
+  await followWindow();
+  await check("near the top, the panel goes below the pet", "q('#scene').dataset.panelSide + '/' + (q('#appearance-settings').getBoundingClientRect().top >= q('.state-controls').getBoundingClientRect().bottom) + '/' + Math.round(innerHeight - q('#appearance-settings').getBoundingClientRect().bottom)", "below/true/8");
+  await check("below: the window's top stays, so the feet keep their place", "Math.round(q('#pet-canvas').getBoundingClientRect().bottom)", 312 - floor);
+  await check("below: the pet is still 160 and the panel inside the window", "q('#pet-canvas').getBoundingClientRect().width + '/' + (q('#appearance-settings').getBoundingClientRect().bottom <= innerHeight)", "160/true");
+  await escape(); await followWindow();
+  await check("closing gives the room back", "q('#scene').dataset.panelSide + '/' + innerHeight + '/' + petFloor()", `/312/${floor}`);
+  await js("q('#settings-home-close').click()"); await sleep(300);
+  // Parked against the left edge: the panel stays in the part on screen.
+  // Low against the bottom edge, part of the window is off screen, so the
+  // panel first shows squeezed; the room made for it is still its full height.
+  await js("window.__pos = { x: 100, y: 900 }; window.__trackPos = true");
+  await openSettings("appearance"); await sleep(300);
+  await followWindow();
+  await check("at the bottom edge, the whole panel fits above the pet", "(() => { const d = q('#appearance-settings'); return q('#scene').dataset.panelSide + '/' + (d.scrollHeight <= d.clientHeight) + '/' + (d.getBoundingClientRect().bottom <= q('#status-label').getBoundingClientRect().top); })()", "above/true/true");
+  await escape(); await followWindow();
+  await js("q('#settings-home-close').click()"); await sleep(300);
+  await js("window.__trackPos = false");
+  await js("window.__pos = { x: -120, y: 600 }");
+  await openSettings("appearance"); await sleep(300);
+  await followWindow();
+  await check("at the left edge, the panel stays on screen", "(() => { const d = q('#appearance-settings').getBoundingClientRect(); return (d.left >= 120) + '/' + (d.right <= innerWidth) + '/' + (d.top >= 0); })()", "true/true/true");
+  await escape(); await followWindow();
+  await js("q('#settings-home-close').click()"); await sleep(300);
+  await js("window.__pos = { x: 100, y: 600 }");
+
   await openSettings("appearance"); await sleep(300);
   await js("document.querySelectorAll('.size-option')[1].click()"); await sleep(300);
   await escape();

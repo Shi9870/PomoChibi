@@ -123,6 +123,33 @@ test("room for the 外觀 panel grows the window upward and is never saved as th
   assert.deepEqual(JSON.parse(win.stored), { x: 500, y: 368 });
 });
 
+test("near the top of the screen the panel goes below the pet, which stays put", async (t) => {
+  const win = fixture(t, JSON.stringify({ x: 500, y: 100 }), [screen(0, 1.5)]);
+  win.scale = 1.5;
+  await win.manager.initialize();
+  win.moves.length = 0;
+  assert.equal(await win.manager.panelSide(200), "below", "300 px do not fit above y=100");
+  await win.manager.setPetSize(128, 0, 200);
+  assert.deepEqual(win.size, { width: 320, height: 480 });
+  assert.deepEqual(win.moves, [{ x: 500, y: 100 }], "the top edge, and so the pet, stays");
+  await win.manager.setPetSize(160, 0, 200);
+  assert.deepEqual(win.moves.at(-1), { x: 500, y: 52 }, "a larger pet still grows from its feet");
+  await win.manager.setPetSize(160);
+  assert.deepEqual(win.size, { width: 320, height: 312 });
+  assert.deepEqual(win.moves.at(-1), { x: 500, y: 52 });
+  const calls = win.calls.filter(([name]) => name === "set_position" || name === "set_size").map(([name]) => name);
+  assert.deepEqual(calls.slice(-2), ["set_position", "set_size"], "moved first, so the page's resize sees the final place");
+});
+
+test("the panel goes above when it fits there, and above again when it fits nowhere", async (t) => {
+  const tall = fixture(t, JSON.stringify({ x: 500, y: 600 }));
+  await tall.manager.initialize();
+  assert.equal(await tall.manager.panelSide(272), "above");
+  const short = fixture(t, JSON.stringify({ x: 500, y: 100 }), [{ ...screen(), workArea: { position: { x: 0, y: 0 }, size: { width: 1920, height: 500 } } }]);
+  await short.manager.initialize();
+  assert.equal(await short.manager.panelSide(272), "above");
+});
+
 test("while away, a new pet size waits for the desktop window", async (t) => {
   const win = fixture(t);
   await win.manager.initialize();
@@ -356,9 +383,9 @@ test("menu and dialog limits exclude clipped margins and the taskbar at 150% DPI
   const win = fixture(t, null, [screen(0, 1.5)]);
   window.devicePixelRatio = 1.5;
   win.position = { x: -144, y: -72 };
-  assert.deepEqual(await win.manager.visibleDesktop(), { left: 96, top: 48, width: 224, height: 232 });
+  assert.deepEqual(await win.manager.visibleDesktop(), { left: 96, top: 48, width: 224, height: 232, windowWidth: 320, windowHeight: 280 });
   win.position = { x: 1584, y: 776 };
-  assert.deepEqual(await win.manager.visibleDesktop(), { left: 0, top: 0, width: 224, height: 176 });
+  assert.deepEqual(await win.manager.visibleDesktop(), { left: 0, top: 0, width: 224, height: 176, windowWidth: 320, windowHeight: 280 });
 });
 
 test("live DPI changes use the rendered canvas, not just the saved monitor scale", async (t) => {

@@ -9,7 +9,7 @@ import { parsePetSize, savePetSize, storedPetSize, type PetSize } from "./petSiz
 import type { Reminders } from "./reminders";
 import { drawSceneThumbnail } from "./sceneThumbnails";
 import type { Mode, ReminderId } from "./types";
-import type { createWindowManager } from "./windowManager";
+import type { createWindowManager, PanelSide } from "./windowManager";
 
 // The settings dialogs: a home page that opens one of the pages (away, cycle,
 // reminders, appearance, privacy, clear all data). Leaving a page without saving (‹ 返回,
@@ -31,8 +31,10 @@ export type SettingsDeps = {
   idle: IdleMonitor;
   /** Deletes every saved setting and restarts the app. */
   clearAllData(): Promise<void>;
-  /** Shows the pet at a size, with `roomAbove` px of window above it for the 外觀 panel. */
-  layoutPet(size: PetSize, roomAbove?: number): Promise<void>;
+  /** Shows the pet at a size, with room in the window above or below it for the 外觀 panel. */
+  layoutPet(size: PetSize, panel?: { height: number; side: PanelSide }): Promise<void>;
+  /** Where a panel this tall fits on screen: above the pet, or below it. */
+  panelSide(height: number): Promise<PanelSide>;
 };
 
 const query = <T extends Element>(selector: string): T => document.querySelector<T>(selector)!;
@@ -235,32 +237,39 @@ export function createSettings(deps: SettingsDeps) {
   });
 
   // Appearance: the pet's size, tried on the pet itself. While the page is
-  // open the window grows upward to hold the panel above the pet; choosing a
-  // size resizes the pet at once. Saving keeps it; leaving puts it back.
+  // open the window grows to hold the panel above the pet (below it near the
+  // top of the screen); choosing a size resizes the pet at once. Saving keeps
+  // it; leaving puts it back.
   const appearanceDialog = query<HTMLDialogElement>("#appearance-settings");
   const appearanceForm = query<HTMLFormElement>("#appearance-settings-form");
   const sizeInputs = [...appearanceForm.querySelectorAll<HTMLInputElement>("input[name=pet-size]")];
   const selectedSize = () => parsePetSize(sizeInputs.find((input) => input.checked)?.value ?? null);
   const PANEL_GAP = 8;
-  let panelRoom = 0;
+  let panel: { height: number; side: PanelSide } | undefined;
 
   function openAppearance(): void {
     closeContextMenu();
     const stored = storedPetSize();
     for (const input of sizeInputs) input.checked = Number(input.value) === stored;
-    void showDialog(appearanceDialog, () => sizeInputs.find((input) => input.checked) ?? null).then(() => {
+    void showDialog(appearanceDialog, () => sizeInputs.find((input) => input.checked) ?? null).then(async () => {
       if (!appearanceDialog.open) return;
-      panelRoom = Math.ceil(appearanceDialog.getBoundingClientRect().height) + 2 * PANEL_GAP;
-      return deps.layoutPet(stored, panelRoom);
+      // The panel's full height: while the window is still small, part of it
+      // may be off screen and the dialog squeezed to a scrolling box.
+      const borders = appearanceDialog.offsetHeight - appearanceDialog.clientHeight;
+      const height = appearanceDialog.scrollHeight + borders + 2 * PANEL_GAP;
+      const side = await deps.panelSide(height);
+      if (!appearanceDialog.open) return;
+      panel = { height, side };
+      await deps.layoutPet(selectedSize(), panel);
     });
   }
 
   for (const input of sizeInputs) {
-    input.addEventListener("change", () => void deps.layoutPet(selectedSize(), panelRoom));
+    input.addEventListener("change", () => void deps.layoutPet(selectedSize(), panel));
   }
   // Saved or not, show the saved size and give the room back.
   appearanceDialog.addEventListener("close", () => {
-    panelRoom = 0;
+    panel = undefined;
     void deps.layoutPet(storedPetSize());
   });
   appearanceForm.addEventListener("submit", (event) => {

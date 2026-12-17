@@ -9,11 +9,15 @@ import {
 } from "@tauri-apps/api/window";
 import { DEFAULT_PET_SIZE, desktopWindowSize, topKeepingFeet, type PetSize } from "./petSize.ts";
 
-// roomAbove: extra height above the pet for the 外觀 panel while it is open.
-const logicalWindowSize = (size: PetSize, roomAbove = 0): LogicalSize => {
+// extra: height added above or below the pet for the 外觀 panel while it is open.
+const logicalWindowSize = (size: PetSize, extra = 0): LogicalSize => {
   const { width, height } = desktopWindowSize(size);
-  return new LogicalSize(width, height + roomAbove);
+  return new LogicalSize(width, height + extra);
 };
+
+/** Where the 外觀 panel goes: above the pet, or below it when the screen has no room above. */
+export type PanelSide = "above" | "below";
+type Room = { above: number; below: number };
 const POSITION_STORAGE_KEY = "pomo-chibi.desktop-position.v1";
 
 export type WindowPosition = PhysicalPosition;
@@ -100,7 +104,7 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
   // The desktop window's size follows the pet's, plus any room the 外觀
   // panel needs above it (setPetSize).
   let windowSize = logicalWindowSize(DEFAULT_PET_SIZE);
-  let roomAbove = 0;
+  let room: Room = { above: 0, below: 0 };
   let placed = false;
   let resizing: Promise<void> = Promise.resolve();
   // While away, the desktop canvas is hidden or laid out in a full-screen
@@ -127,7 +131,7 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
 
   function schedulePositionSave(position: PhysicalPosition): void {
     // A window grown for the 外觀 panel is not where the pet lives.
-    if (getMode() !== "desktop" || roomAbove > 0) return;
+    if (getMode() !== "desktop" || room.above > 0 || room.below > 0) return;
     window.clearTimeout(positionSaveTimer);
     positionSaveTimer = window.setTimeout(() => {
       positionSaveTimer = 0;
@@ -149,28 +153,56 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
     placed = true;
   }
 
-  async function resize(size: PetSize, room: number): Promise<void> {
+  async function resize(size: PetSize, next: Room): Promise<void> {
     const previous = windowSize;
-    windowSize = logicalWindowSize(size, room);
-    roomAbove = room;
+    const previousBelow = room.below;
+    windowSize = logicalWindowSize(size, next.above + next.below);
+    room = next;
     desktopBounds = undefined;
-    if (!placed || getMode() !== "desktop" || previous.height === windowSize.height) return;
+    if (!placed || getMode() !== "desktop" ||
+        (previous.height === windowSize.height && previousBelow === next.below)) return;
     const [position, scale] = await Promise.all([appWindow.outerPosition(), appWindow.scaleFactor()]);
-    const top = topKeepingFeet(position.y, Math.round(previous.height * scale), Math.round(windowSize.height * scale));
-    await appWindow.setSize(windowSize);
+    // The pet stands at the bottom of the part of the window above the room below it.
+    const top = topKeepingFeet(position.y, Math.round((previous.height - previousBelow) * scale),
+      Math.round((windowSize.height - next.below) * scale));
+    // Move, then resize: the page's resize event then sees the window in its
+    // final place, so the dialogs are fitted to the right part of the screen.
     await appWindow.setPosition(new PhysicalPosition(position.x, top));
+    await appWindow.setSize(windowSize);
   }
 
   /**
-   * Sizes the desktop window for the pet, with `room` logical px above it for
-   * the 外觀 panel, keeping the pet's feet where they were. Before the window
-   * is placed (start-up) or while away, the size is only noted and used when
-   * the desktop window is next placed. Calls run one after another.
+   * Sizes the desktop window for the pet, with `above` or `below` logical px
+   * of room for the 外觀 panel, keeping the pet's feet where they were. Before
+   * the window is placed (start-up) or while away, the size is only noted and
+   * used when the desktop window is next placed. Calls run one after another.
    */
-  function setPetSize(size: PetSize, room = 0): Promise<void> {
-    const next = resizing.then(() => resize(size, Math.max(0, Math.round(room))));
+  function setPetSize(size: PetSize, above = 0, below = 0): Promise<void> {
+    const clean = (px: number) => Math.max(0, Math.round(px));
+    const next = resizing.then(() => resize(size, { above: clean(above), below: clean(below) }));
     resizing = next.catch(() => undefined);
     return next;
+  }
+
+  /**
+   * Whether a panel `height` logical px tall fits on screen above the window,
+   * or else below it. With no room either way it goes above, and the dialog
+   * is fitted into the visible part of the window, over the pet.
+   */
+  async function panelSide(height: number): Promise<PanelSide> {
+    if (!placed || getMode() !== "desktop") return "above";
+    const [position, scale, monitors] = await Promise.all([
+      appWindow.outerPosition(), appWindow.scaleFactor(), availableMonitors()]);
+    const needed = Math.round(height * scale);
+    const width = Math.round(windowSize.width * scale);
+    const tall = Math.round(windowSize.height * scale);
+    const middle = { x: position.x + width / 2, y: position.y + tall / 2 };
+    const area = monitors.map((monitor) => monitor.workArea).find(({ position: p, size: s }) =>
+      middle.x >= p.x && middle.x < p.x + s.width && middle.y >= p.y && middle.y < p.y + s.height);
+    if (!area) return "above";
+    if (position.y - needed >= area.position.y) return "above";
+    if (position.y + tall + needed <= area.position.y + area.size.height) return "below";
+    return "above";
   }
 
   async function restoreDesktop(position: PhysicalPosition | null): Promise<void> {
@@ -253,7 +285,7 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
   async function visibleDesktop() {
     const [position, monitors] = await Promise.all([appWindow.outerPosition(), availableMonitors()]);
     const { width, height } = windowSize;
-    let visible = { left: 0, top: 0, width, height };
+    let visible: { left: number; top: number; width: number; height: number } = { left: 0, top: 0, width, height };
     let largest = 0;
     for (const { workArea, scaleFactor } of monitors) {
       const scale = window.devicePixelRatio || scaleFactor;
@@ -270,7 +302,8 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
         visible = { left, top, width: right - left, height: bottom - top };
       }
     }
-    return visible;
+    // The window's own size too: the page may not have been resized yet.
+    return { ...visible, windowWidth: width, windowHeight: height };
   }
 
   async function hide(): Promise<void> {
@@ -287,6 +320,7 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
     placeDesktopWindow,
     restoreDesktop,
     setPetSize,
+    panelSide,
     hide,
     outerPosition: () => appWindow.outerPosition(),
     isVisible: () => appWindow.isVisible(),

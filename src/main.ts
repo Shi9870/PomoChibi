@@ -17,7 +17,7 @@ import { createReminders } from "./reminders";
 import { createSettings } from "./settings";
 import { createStateControls } from "./stateControls";
 import type { DesktopMode, Mode } from "./types";
-import { createWindowManager } from "./windowManager";
+import { createWindowManager, type PanelSide } from "./windowManager";
 
 // Entry point: owns the current mode and the desktop pet, and wires the
 // feature modules together.
@@ -108,12 +108,18 @@ const idle = createIdleMonitor({
   away,
 });
 
-// The pet's size (設定 › 外觀), and room above it for that page's panel. The
-// window follows both, keeping the pet's feet in place.
-async function layoutPet(size: PetSize, roomAbove = 0): Promise<void> {
+// The pet's size (設定 › 外觀), and room above or below it for that page's
+// panel. The window follows both, keeping the pet's feet in place.
+async function layoutPet(size: PetSize, panel?: { height: number; side: PanelSide }): Promise<void> {
+  const above = panel?.side === "above" ? panel.height : 0;
+  const below = panel?.side === "below" ? panel.height : 0;
   scene.style.setProperty("--pet-size", `${size}px`);
-  scene.style.setProperty("--settings-room", `${roomAbove}px`);
-  await appWindow.setPetSize(size, roomAbove);
+  scene.style.setProperty("--room-above", `${above}px`);
+  scene.style.setProperty("--room-below", `${below}px`);
+  scene.dataset.panelSide = panel?.side ?? "";
+  await appWindow.setPetSize(size, above, below);
+  // Fit the open dialog to the part of the screen the window now covers.
+  if (document.querySelector("dialog[open]")) await menu.refitDialogs();
   clickThrough.refresh();
 }
 
@@ -129,6 +135,7 @@ const settings = createSettings({
   getPack: () => packReady,
   clearAllData,
   layoutPet,
+  panelSide: (height) => appWindow.panelSide(height),
 });
 
 const menu = createContextMenu({
