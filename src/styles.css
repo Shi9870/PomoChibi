@@ -103,6 +103,9 @@ button { font: inherit; color: inherit; }
 .scene[data-away-profile="bathing"] .bath-prop, .scene[data-away-profile="eating"] .eating-prop, .scene[data-away-profile="cooking"] .cooking-prop { display: inline; }
 .away-hint { position: absolute; z-index: 3; bottom: 3vh; margin: 0; padding: 7px 14px; border-radius: 999px; background: rgba(255, 250, 239, .88); color: #44304c; font-size: clamp(12px, 1.4vw, 18px); }
 .scene[data-mode="away"] .away-stage { display: flex; }
+/* Over the away art, the hint goes where awayStage.ts finds room for it. */
+.scene[data-away-story-static="true"][data-away-hint="side"] .away-hint { right: 16px; bottom: 3vh; max-width: calc(var(--away-side-room) - 32px); border-radius: 14px; text-align: center; }
+.scene[data-away-story-static="true"][data-away-hint="top"] .away-hint { top: 12px; bottom: auto; }
 
 @media (max-width: 360px), (max-height: 320px) {
   .desktop-stage { padding-bottom: 70px; }

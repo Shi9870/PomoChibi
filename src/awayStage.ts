@@ -26,6 +26,25 @@ const STORY_SEGMENTS: { id: string; anchor: AwayStoryAnchor; pauseAfter: boolean
 /** Blank time between the peeks, so each one reads as leaving the screen. */
 const PEEK_PAUSE_MS = 160;
 
+export type AwayHintPlace = "side" | "top" | "bottom";
+/** Narrower than this, the hint would wrap into more than three lines. */
+const HINT_SIDE_MIN_PX = 200;
+/** The hint's height with its margins. */
+const HINT_TOP_MIN_PX = 64;
+
+/**
+ * Where the way-back hint goes, given the free space (CSS px) beside the
+ * centred, bottom-anchored away art and above it. Below the art it would
+ * cover the sign's lower edge on short screens (720p), so it goes beside the
+ * art when there is room (any landscape screen), else above it, and only as
+ * a last resort at the bottom.
+ */
+export function awayHintPlace(sideRoom: number, topRoom: number): AwayHintPlace {
+  if (sideRoom >= HINT_SIDE_MIN_PX) return "side";
+  if (topRoom >= HINT_TOP_MIN_PX) return "top";
+  return "bottom";
+}
+
 function signOf(action: PackAction, index: number): Rect | undefined {
   return action.signRect && index >= action.signFrom ? action.signRect : undefined;
 }
@@ -141,6 +160,10 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
       sprite.style.left = `${Math.round((viewportWidth - width) / 2) / pixelRatio}px`;
       sprite.style.right = "auto";
       sprite.style.transformOrigin = "center bottom";
+      // The away screen holds a centred frame; keep the hint off it.
+      const sideRoom = (viewportWidth - width) / 2 / pixelRatio;
+      scene.dataset.awayHint = awayHintPlace(sideRoom, (viewportHeight - height) / pixelRatio);
+      scene.style.setProperty("--away-side-room", `${Math.floor(sideRoom)}px`);
     }
     scene.dataset.awayStorySign = String(step.sign !== undefined);
     if (step.sign) {

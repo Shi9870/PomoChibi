@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { buildHold, buildStory } from "../src/awayStage.ts";
+import { awayHintPlace, buildHold, buildStory } from "../src/awayStage.ts";
 import { createDesktopPlayer, createRestPicker, desktopActionIds, loadDesktopFrames, reminderDurationMs } from "../src/desktopPet.ts";
 import { PackError, parseFrameRef, parseManifest } from "../src/pack.ts";
 
@@ -164,4 +164,18 @@ test("a pack with only idle still plays every desktop state (spec Q3)", async (t
   assert.equal(reminderDurationMs(mini, "water"), 8000);
   assert.deepEqual(buildStory(mini), []);
   assert.deepEqual(buildHold(mini), []);
+});
+
+test("the away hint goes beside the art, else above it, never over the sign if avoidable", () => {
+  // Free space beside and above the art, as awayStage.ts lays it out (CSS px).
+  const place = (width, height) => {
+    const scale = Math.max(1, Math.floor(Math.min(width / 128, height / 128)));
+    return awayHintPlace((width - 128 * scale) / 2, height - 128 * scale);
+  };
+  assert.equal(place(1280, 720), "side", "720p: 640 px art leaves 320 px each side");
+  assert.equal(place(1366, 768), "side", "the art fills the height; only the sides are free");
+  assert.equal(place(1920, 1080), "side");
+  assert.equal(place(3840, 2160), "side");
+  assert.equal(place(1080, 1920), "top", "portrait: room above the art");
+  assert.equal(place(1024, 1024), "bottom", "no room anywhere: keep the old place");
 });
