@@ -274,6 +274,15 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
       else if (hold.length > 0) playSteps(hold, true, isShowing);
     },
 
+    /** Starts the away screen art over, e.g. after the reduced-motion setting changed. */
+    replayHold(isShowing: () => boolean): void {
+      stopScene?.();
+      stopScene = null;
+      window.clearTimeout(storyTimer);
+      storyTimer = 0;
+      this.playHold(isShowing);
+    },
+
     clear(): void {
       stopScene?.();
       stopScene = null;

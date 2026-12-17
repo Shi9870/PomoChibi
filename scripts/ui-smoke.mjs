@@ -403,8 +403,15 @@ async function runPage(call, port, name) {
     await js("clickMenu('切換到暫離')"); await sleep(1500);
     await check("reduced motion: bathing holds one drawn frame", `q('#scene').dataset.mode + '/' + (${canvasDrawn("#away-story-frame", 1000)})`, "away/true");
     await check("reduced motion: bathing does not move", stillFor, 1);
-    await escape(); await sleep(800);
+    // Turning the setting off while away starts the scene at once.
     await call("Emulation.setEmulatedMedia", { features: [] });
+    await check("motion back on: bathing plays again without leaving away", `${stillFor}.then((n) => n > 1)`, true);
+    await escape(); await sleep(800);
+    // The same on the desktop.
+    await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await check("reduced motion turned on: the pet stops", "petVariety(2000)", 1);
+    await call("Emulation.setEmulatedMedia", { features: [] });
+    await check("motion back on: the pet moves again without a state change", "petVariety(3000).then((n) => n > 1)", true);
     await js("localStorage.clear()");
   }
 }

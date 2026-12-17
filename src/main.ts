@@ -208,6 +208,17 @@ function updateDesktopAnimation(): void {
   else desktopPlayer?.play(state);
 }
 
+// Windows' reduce-motion setting changed while running: start the animation
+// over, so it stops or moves again at once instead of at the next state change.
+reducedMotionQuery.addEventListener("change", () => {
+  if (mode === "away") {
+    if (!away.isTransitioning()) stage.replayHold(() => mode === "away");
+    return;
+  }
+  desktopPlayer?.stop();
+  updateDesktopAnimation();
+});
+
 // The tray's 顯示小精靈 (lib.rs): resume the animation, and from the away
 // screen or its entrance come back, as a right-click would.
 void listen("companion-shown", () => {
