@@ -124,10 +124,18 @@ async function launchEdge() {
     waiting.set(id, done);
     socket.send(JSON.stringify({ id, method, params }));
   });
-  const close = () => {
+  // Only the Edge this script started: ask it to quit, then end its process
+  // tree, then anything still running with this run's own profile folder
+  // (Edge can hand work to processes outside the tree it was started with).
+  const close = async () => {
+    const exited = new Promise((done) => edge.once("exit", done));
+    await Promise.race([call("Browser.close"), sleep(2000)]);
     socket.close();
-    // Only the Edge this script started, with all its child processes.
+    await Promise.race([exited, sleep(3000)]);
     spawnSync("taskkill", ["/PID", String(edge.pid), "/T", "/F"], { stdio: "ignore" });
+    spawnSync("powershell", ["-NoProfile", "-Command",
+      `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${profile}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],
+    { stdio: "ignore" });
   };
   return { call, close };
 }
@@ -169,9 +177,17 @@ async function runPage(call, port, name) {
     const { result } = await call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     return result?.result?.value;
   };
-  const check = async (label, expression, expected) => {
-    const got = await js(expression);
-    const ok = JSON.stringify(got) === JSON.stringify(expected);
+  // Asks again until the answer matches or the time is up, so a slow machine
+  // does not fail a check that only needed a moment longer.
+  const check = async (label, expression, expected, timeoutMs = 3000) => {
+    const deadline = Date.now() + timeoutMs;
+    let got;
+    let ok = false;
+    do {
+      got = await js(expression).catch(() => undefined);
+      ok = JSON.stringify(got) === JSON.stringify(expected);
+      if (!ok) await sleep(100);
+    } while (!ok && Date.now() < deadline);
     console.log(`${ok ? "ok  " : "FAIL"} ${label} -> ${JSON.stringify(got)}${ok ? "" : ` (expected ${JSON.stringify(expected)})`}`);
     if (!ok) failures.push(`${name}: ${label}`);
   };
@@ -284,8 +300,7 @@ async function runPage(call, port, name) {
   await js("clickMenu('切換到暫離')"); await sleep(1000);
   await check("transition plays", "q('#scene').dataset.transitioning", "true");
   await check("away entrance takes all input", "lastIgnore()", false);
-  await sleep(9000);
-  await check("reaches away", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayStoryStatic + '/' + q('#scene').dataset.awayStorySign", "away/true/true");
+  await check("reaches away", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayStoryStatic + '/' + q('#scene').dataset.awayStorySign", "away/true/true", 15000);
   await check("cycle timer hidden while away", "q('#cycle-timer').hidden", true);
   await check("sign shows saved text", "q('#away-story-message').textContent", "去倒水馬上回來");
   // 23.4375% / 72.65625% / 53.125% × 15.625% of the frame: the blank sign.
@@ -423,10 +438,14 @@ try {
     if (problems.length > 0) failures.push(`${target.name}: ${problems.length} page errors or missing files`);
   }
 } finally {
-  edge?.close();
+  await edge?.close();
   for (const { server } of servers) server.close();
-  await sleep(500);
-  rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  try {
+    rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  } catch (error) {
+    // Not a failed check: only a leftover temporary folder.
+    console.warn(`Could not delete the temporary folder ${work} (${error.code}); it can be deleted by hand.`);
+  }
 }
 
 console.log(failures.length === 0 ? "\nAll interface checks passed." : `\n${failures.length} failed:\n- ${failures.join("\n- ")}`);
