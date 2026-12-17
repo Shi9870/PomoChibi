@@ -74,7 +74,11 @@ export function createClickThrough(deps: ClickThroughDeps) {
     },
     /** The native side saw the cursor over the window while clicks go through. */
     cursor(point: Point): void {
-      if (!capturing) evaluate(point);
+      if (capturing) return;
+      // Remembered: until the pointer moves, the page sends no pointer events,
+      // and a refresh must still know the cursor is over the pet.
+      lastPoint = point;
+      evaluate(point);
     },
     /** Something visible or the window's role changed; decide again. */
     refresh(): void {

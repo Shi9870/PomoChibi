@@ -4,6 +4,7 @@ import { AWAY_MESSAGE_MAX_LENGTH, limitAwayMessage, normalizeAwayProfile, saveAw
 import type { AwayStage } from "./awayStage";
 import type { Cycle } from "./cycle";
 import { hasActivityWakeConsent, type IdleMonitor } from "./idleMonitor";
+import { infoModeNotes, parseInfoMode, saveInfoMode, storedInfoMode, type InfoMode } from "./infoMode";
 import type { Pack } from "./pack";
 import { parsePetSize, savePetSize, storedPetSize, type PetSize } from "./petSize";
 import type { Reminders } from "./reminders";
@@ -35,6 +36,8 @@ export type SettingsDeps = {
   layoutPet(size: PetSize, panel?: { height: number; side: PanelSide }): Promise<void>;
   /** Where a panel this tall fits on screen: above the pet, or below it. */
   panelSide(height: number): Promise<PanelSide>;
+  /** Shows as much around the pet as an info mode does. */
+  applyInfoMode(mode: InfoMode): void;
 };
 
 const query = <T extends Element>(selector: string): T => document.querySelector<T>(selector)!;
@@ -244,6 +247,13 @@ export function createSettings(deps: SettingsDeps) {
   const appearanceForm = query<HTMLFormElement>("#appearance-settings-form");
   const sizeInputs = [...appearanceForm.querySelectorAll<HTMLInputElement>("input[name=pet-size]")];
   const selectedSize = () => parsePetSize(sizeInputs.find((input) => input.checked)?.value ?? null);
+  const infoInputs = [...appearanceForm.querySelectorAll<HTMLInputElement>("input[name=info-mode]")];
+  const selectedInfo = () => parseInfoMode(infoInputs.find((input) => input.checked)?.value);
+  const infoNote = query<HTMLElement>("#info-mode-note");
+
+  function updateInfoNote(): void {
+    infoNote.textContent = infoModeNotes[selectedInfo()];
+  }
   const PANEL_GAP = 8;
   let panel: { height: number; side: PanelSide } | undefined;
 
@@ -251,6 +261,9 @@ export function createSettings(deps: SettingsDeps) {
     closeContextMenu();
     const stored = storedPetSize();
     for (const input of sizeInputs) input.checked = Number(input.value) === stored;
+    const info = storedInfoMode();
+    for (const input of infoInputs) input.checked = input.value === info;
+    updateInfoNote();
     void showDialog(appearanceDialog, () => sizeInputs.find((input) => input.checked) ?? null).then(async () => {
       if (!appearanceDialog.open) return;
       // The panel's full height: while the window is still small, part of it
@@ -267,14 +280,22 @@ export function createSettings(deps: SettingsDeps) {
   for (const input of sizeInputs) {
     input.addEventListener("change", () => void deps.layoutPet(selectedSize(), panel));
   }
-  // Saved or not, show the saved size and give the room back.
+  for (const input of infoInputs) {
+    input.addEventListener("change", () => {
+      updateInfoNote();
+      deps.applyInfoMode(selectedInfo());
+    });
+  }
+  // Saved or not, show what is saved and give the room back.
   appearanceDialog.addEventListener("close", () => {
     panel = undefined;
+    deps.applyInfoMode(storedInfoMode());
     void deps.layoutPet(storedPetSize());
   });
   appearanceForm.addEventListener("submit", (event) => {
     event.preventDefault();
     savePetSize(selectedSize());
+    saveInfoMode(selectedInfo());
     closeDialog(appearanceDialog);
   });
 

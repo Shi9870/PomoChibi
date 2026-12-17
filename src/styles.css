@@ -23,6 +23,15 @@ button { font: inherit; color: inherit; }
 .pet-art { width: var(--pet-size, 128px); height: var(--pet-size, 128px); cursor: grab; touch-action: none; image-rendering: pixelated; filter: drop-shadow(0 5px 0 rgba(53, 38, 58, .12)); }
 .away-stage { display: none; }
 .speech { margin: -4px 0 0; padding: 6px 12px; border-radius: 10px; background: rgba(255, 250, 239, .9); color: #52475a; box-shadow: 0 2px 10px rgba(48, 35, 54, .1); }
+/* 平時顯示 (infoMode.ts). Hidden text keeps its place, so the pet never jumps,
+   and lets clicks through. Reminders and notices show in every mode; in the
+   minimal mode the state shows with the buttons and for a peek after a change. */
+.status-label, .speech { transition: opacity .25s ease, visibility 0s linear 0s; }
+.scene:is([data-info="timer"], [data-info="minimal"]):not([data-reminding="true"], [data-notice="true"]) .speech,
+.scene[data-info="minimal"][data-controls-hidden="true"]:not([data-peek="true"]) .status-label {
+  opacity: 0; visibility: hidden; transition: opacity .25s ease, visibility 0s linear .25s;
+}
+@media (prefers-reduced-motion: reduce) { .status-label, .speech { transition: none !important; } }
 .scene[data-reminding="true"] .speech { background: #fff1bd; color: #3e3044; font-weight: 700; animation: reminder-pop .35s ease-out; }
 @keyframes reminder-pop { from { transform: translateY(3px) scale(.96); } to { transform: translateY(0) scale(1); } }
 .state-controls { position: absolute; inset: auto 12px calc(12px + var(--room-below, 0px)); display: flex; justify-content: center; gap: 7px; padding: 8px; border: 1px solid rgba(77, 60, 83, .12); border-radius: 15px; background: rgba(255, 250, 239, .94); box-shadow: 0 4px 16px rgba(48, 35, 54, .12); opacity: 1; visibility: visible; transition: opacity .25s ease, visibility 0s linear 0s; }
@@ -60,7 +69,9 @@ button { font: inherit; color: inherit; }
 .settings-dialog h2 { margin: 0 0 12px; font-size: 18px; }
 /* 外觀: a panel above the pet (below it near the top of the screen), which the
    window grows to make room for, so the pet itself shows each size. */
-.appearance-dialog { margin: 8px auto auto; }
+.appearance-dialog { margin: 8px auto auto; padding: 14px 16px; }
+.appearance-dialog .settings-back { top: -14px; }
+.appearance-dialog .privacy-explanation { margin: 0 0 8px; }
 .scene[data-panel-side="below"] .appearance-dialog { margin: auto auto 8px; }
 .appearance-dialog::backdrop { background: transparent; }
 .appearance-dialog h2 { margin-bottom: 8px; }

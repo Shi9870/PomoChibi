@@ -57,6 +57,19 @@ test("the cursor reaching the pet takes input again; leaving it lets clicks thro
   assert.deepEqual(world.hover, [true, false]);
 });
 
+test("a refresh keeps taking input where the native cursor report found the pet", async () => {
+  const { clickThrough, world } = fixture();
+  clickThrough.refresh();
+  clickThrough.cursor(ON_PET);
+  await settle();
+  assert.equal(clickThrough.isCapturing(), true);
+  // The buttons appear, say, before the page has seen any pointer event.
+  clickThrough.refresh();
+  await settle();
+  assert.equal(clickThrough.isCapturing(), true);
+  assert.deepEqual(world.hover, [true]);
+});
+
 test("visible controls take input but do not count as the pet", async () => {
   const { clickThrough, world } = fixture();
   clickThrough.pointer({ x: 100, y: 250 });

@@ -181,12 +181,19 @@
           <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
           <h2 id="appearance-settings-title">外觀</h2>
           <fieldset class="size-options">
-            <legend>角色大小（下方小精靈即時預覽）</legend>
+            <legend>角色大小</legend>
             <label class="size-option"><input type="radio" name="pet-size" value="96" /><span>小</span></label>
             <label class="size-option"><input type="radio" name="pet-size" value="128" /><span>標準</span></label>
             <label class="size-option"><input type="radio" name="pet-size" value="160" /><span>大</span></label>
           </fieldset>
-          <p class="privacy-explanation">只改變小精靈與提醒動作；文字、按鈕與全螢幕暫離不變。</p>
+          <fieldset class="size-options">
+            <legend>平時顯示</legend>
+            <label class="size-option"><input type="radio" name="info-mode" value="minimal" /><span>極簡</span></label>
+            <label class="size-option"><input type="radio" name="info-mode" value="timer" /><span>計時</span></label>
+            <label class="size-option"><input type="radio" name="info-mode" value="full" /><span>完整</span></label>
+          </fieldset>
+          <p id="info-mode-note" class="privacy-explanation" aria-live="polite"></p>
+          <p class="privacy-explanation">提醒與專注結束一律會跳出文字。</p>
           <div class="dialog-actions">
             <button type="button" id="appearance-settings-cancel">取消</button>
             <button type="submit" class="primary-action">儲存</button>
@@ -218,7 +225,7 @@
           <li>專注／休息循環與提醒設定</li>
           <li>暫離情境與暫離牌文字</li>
           <li>「自動暫離與喚回」的同意與閒置時間</li>
-          <li>角色大小與小精靈在螢幕上的位置</li>
+          <li>角色大小、平時顯示的資訊與小精靈在螢幕上的位置</li>
         </ul>
         <p class="privacy-explanation">正在進行的循環會停止。清除後無法復原，所有設定回到第一次開啟時的狀態。</p>
         <div class="dialog-actions">

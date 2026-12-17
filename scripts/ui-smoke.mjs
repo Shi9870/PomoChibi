@@ -173,8 +173,10 @@ const PAGE_HELPERS = `
   window.petVariety = async (ms) => { const seen = new Set(); const end = performance.now() + ms;
     while (performance.now() < end) { seen.add(petHash()); await new Promise((r) => setTimeout(r, 100)); } return seen.size; };
   window.lastIgnore = () => (window.__ignore || []).slice(-1)[0];
+  window.shown = (s) => getComputedStyle(q(s)).visibility === 'visible';
+  window.centre = (s) => { const r = q(s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
   window.lastGeometry = () => (window.__geometry || []).slice(-2).join(' | ');
-  window.sizeChoices = () => [...document.querySelectorAll('.size-option')].map((c) => c.textContent + (c.querySelector('input').checked ? '*' : '')).join(',');
+  window.sizeChoices = () => [...document.querySelectorAll('input[name=pet-size]')].map((i) => i.parentElement).map((c) => c.textContent + (c.querySelector('input').checked ? '*' : '')).join(',');
   window.petFloor = () => Math.round(innerHeight - q('#pet-canvas').getBoundingClientRect().bottom);
 `;
 
@@ -197,7 +199,9 @@ async function runPage(call, port, name) {
     console.log(`${ok ? "ok  " : "FAIL"} ${label} -> ${JSON.stringify(got)}${ok ? "" : ` (expected ${JSON.stringify(expected)})`}`);
     if (!ok) failures.push(`${name}: ${label}`);
   };
-  const mouse = async (type, { x, y }) => {
+  const mouse = async (type, point) => {
+    if (!point) { console.log(`FAIL no point to send ${type} to`); failures.push(`${name}: no point for ${type}`); return; }
+    const { x, y } = point;
     await call("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
   };
   const key = async (keyName, code, windowsVirtualKeyCode) => {
@@ -206,10 +210,24 @@ async function runPage(call, port, name) {
     await sleep(400);
   };
   const escape = () => key("Escape", "Escape", 27);
+  // Waits for each step to show rather than a fixed time, for a busy machine.
+  const waitFor = async (expression, timeoutMs = 5000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (await js(expression).catch(() => false)) return true;
+      await sleep(100);
+    }
+    return false;
+  };
   const openSettings = async (page) => {
-    await js("rightClick()"); await sleep(300);
-    await js("clickMenu('設定')"); await sleep(300);
-    if (page) { await js(`q('[data-settings-page=${page}]').click()`); await sleep(400); }
+    await js("rightClick()"); await waitFor("!q('#context-menu').hidden");
+    await js("clickMenu('設定')"); await waitFor("q('#settings-home').open");
+    await sleep(100);
+    if (page) {
+      await js(`q('[data-settings-page=${page}]').click()`);
+      await waitFor("document.querySelector('dialog[open]') && !q('#settings-home').open");
+      await sleep(200);
+    }
   };
   const canvasDrawn = (selector, min) => `alphaCount(q('${selector}')) > ${min}`;
 
@@ -367,6 +385,47 @@ async function runPage(call, port, name) {
   await followWindow();
   await check("back to standard", "q('#pet-canvas').getBoundingClientRect().width + '/' + petFloor() + '/' + innerHeight", `128/${floor}/280`);
 
+  // 平時顯示: 計時 by default; 極簡 and 完整 tried on the pet, saved or put back.
+  const awayFrom = async () => { await js("setCursor({ x: 5, y: 5 })"); await mouse("mouseMoved", { x: 5, y: 5 }); };
+  const speechSpot = JSON.parse(await js("JSON.stringify(centre('#speech'))"));
+  await awayFrom();
+  await check("計時 by default: the state shows, the everyday line does not", "q('#scene').dataset.info + '/' + shown('#status-label') + '/' + shown('#speech')", "timer/true/false");
+  await js(`setCursor(${JSON.stringify(speechSpot)})`); await mouse("mouseMoved", speechSpot); await sleep(300);
+  await check("the hidden line lets clicks through", "lastIgnore()", true);
+  const petTop = await js("Math.round(q('#pet-canvas').getBoundingClientRect().top)");
+  await openSettings("appearance"); await sleep(300);
+  await followWindow();
+  await check("外觀 offers the three, 計時 chosen", "[...document.querySelectorAll('input[name=info-mode]')].map((i) => i.parentElement.textContent + (i.checked ? '*' : '')).join(',') + '/' + q('#info-mode-note').textContent.slice(0, 4)", "極簡,計時*,完整/顯示狀態");
+  await js("q('input[name=info-mode][value=full]').click()"); await sleep(400);
+  await check("choosing 完整 shows the line at once", "q('#scene').dataset.info + '/' + shown('#speech') + '/' + q('#info-mode-note').textContent.slice(0, 4)", "full/true/顯示狀態");
+  await js("q('#appearance-settings-cancel').click()"); await sleep(400); await followWindow();
+  await check("取消 puts 計時 back", "q('#scene').dataset.info + '/' + localStorage.getItem('pomo-chibi.info-mode.v1')", "timer/timer");
+  await js("q('[data-settings-page=appearance]').click()"); await sleep(400); await followWindow();
+  await js("q('input[name=info-mode][value=minimal]').click(); q('#appearance-settings-form').requestSubmit()"); await sleep(400); await followWindow();
+  await check("極簡 saved", "q('#scene').dataset.info + '/' + localStorage.getItem('pomo-chibi.info-mode.v1')", "minimal/minimal");
+  await awayFrom();
+  await check("極簡: once the buttons fade, only the pet is left", "shown('#status-label') + '/' + shown('#speech') + '/' + shown('.state-controls')", "false/false/false", 9000);
+  await check("極簡: the pet has not moved", "Math.round(q('#pet-canvas').getBoundingClientRect().top)", petTop);
+  const labelSpot = JSON.parse(await js("JSON.stringify(centre('#status-label'))"));
+  await js(`setCursor(${JSON.stringify(labelSpot)})`); await sleep(300);
+  await check("極簡: the hidden state lets clicks through", "lastIgnore()", true);
+  await js("setCursor(petPoint(true))"); await sleep(300);
+  await check("極簡: over the pet, the state and buttons come back", "shown('#status-label') + '/' + shown('.state-controls') + '/' + shown('#speech')", "true/true/false");
+  await awayFrom();
+  await check("極簡: hidden again once the pointer leaves", "shown('#status-label')", false, 9000);
+  // The cycle is running, so the state changes by going away and back.
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('切換到暫離')");
+  await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
+  await escape(); await waitFor("q('#scene').dataset.mode !== 'away'");
+  await check("極簡: back from away, the state peeks out without the pointer", "q('#scene').dataset.peek + '/' + shown('#status-label') + '/' + q('#state-name').textContent", "true/true/專注中");
+  await openSettings("appearance"); await sleep(300); await followWindow();
+  await js("q('input[name=info-mode][value=full]').click(); q('#appearance-settings-form').requestSubmit()"); await sleep(400); await followWindow();
+  await check("完整 saved: the line shows again", "q('#scene').dataset.info + '/' + shown('#speech') + '/' + shown('#status-label')", "full/true/true");
+  await openSettings("appearance"); await sleep(300); await followWindow();
+  await js("q('input[name=info-mode][value=timer]').click(); q('#appearance-settings-form').requestSubmit()"); await sleep(400); await followWindow();
+  await check("back to 計時", "q('#scene').dataset.info + '/' + shown('#speech')", "timer/false");
+
   // Away scene cards and the sign text.
   await openSettings("away");
   await check("away page", "q('#away-settings').open + '/' + q('#away-message-input').value + '/' + q('#away-message-count').textContent", "true/主人暫離中/5 / 20");
@@ -448,6 +507,10 @@ async function runPage(call, port, name) {
     await check("dev menu", "menuButtons().length", 11);
     await js("clickMenu('喝水提醒')"); await sleep(300);
     await check("water reminder preview", "q('#scene').dataset.reminding + '/' + q('#speech').textContent", "true/喝口水吧！");
+    await check("計時 still shows the reminder's text", "q('#scene').dataset.info + '/' + shown('#speech')", "timer/true");
+    await js("q('#scene').dataset.info = 'minimal'"); await sleep(400);
+    await check("極簡 still shows the reminder's text", "shown('#speech')", true);
+    await js("q('#scene').dataset.info = 'timer'");
     await devMenu("強制專注"); await sleep(1200);
     await check("force focus in cycle", "q('#scene').dataset.mode + '/' + q('#scene').dataset.reminding", "focus/false");
     await devMenu("暫離 · 吃飯"); await sleep(1500);
@@ -466,10 +529,11 @@ async function runPage(call, port, name) {
   await js("q('#clear-data-cancel').click()"); await sleep(300);
   await check("cancel keeps the data and goes back to home", "q('#clear-data').open + '/' + q('#settings-home').open + '/' + (localStorage.length > 0)", "false/true/true");
   await js("q('[data-settings-page=clear-data]').click()"); await sleep(400);
-  await js("localStorage.setItem('pomo-chibi.pet-size.v1', '160')");
+  await js("localStorage.setItem('pomo-chibi.pet-size.v1', '160'); localStorage.setItem('pomo-chibi.info-mode.v1', 'minimal')");
   await js("q('#clear-data-confirm').click()"); await sleep(2000);
   await js(PAGE_HELPERS);
   await check("clearing returns the pet to the standard size", "q('#pet-canvas').getBoundingClientRect().width + '/' + localStorage.getItem('pomo-chibi.pet-size.v1')", "128/null");
+  await check("clearing returns to 計時", "q('#scene').dataset.info + '/' + localStorage.getItem('pomo-chibi.info-mode.v1')", "timer/null");
   await check("confirm asks to clear, then the page starts over", "sessionStorage.getItem('__cleared') + '/' + q('#scene').dataset.mode + '/' + q('#clear-data').open + '/' + q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1')", "1/rest/false/主人暫離中/null");
   await js("localStorage.clear()");
 

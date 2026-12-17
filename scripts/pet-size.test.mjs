@@ -18,3 +18,13 @@ test("the window's bottom edge stays put when its height changes", () => {
   assert.equal(topKeepingFeet(400, 420, 468), 352);
   assert.equal(topKeepingFeet(-100, 280, 248), -68);
 });
+
+test("info modes: only the three are read back; anything else is 計時", async () => {
+  const { DEFAULT_INFO_MODE, parseInfoMode, infoModeNotes } = await import("../src/infoMode.ts");
+  assert.equal(DEFAULT_INFO_MODE, "timer");
+  for (const mode of ["minimal", "timer", "full"]) {
+    assert.equal(parseInfoMode(mode), mode);
+    assert.ok(infoModeNotes[mode].length > 0);
+  }
+  for (const raw of [null, undefined, "", "Minimal", "compact"]) assert.equal(parseInfoMode(raw), "timer");
+});

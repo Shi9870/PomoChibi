@@ -9,6 +9,7 @@ import { createContextMenu } from "./contextMenu";
 import { createCycle } from "./cycle";
 import { createDesktopPlayer, loadDesktopFrames, MIN_REMINDER_MS, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
 import { createDevMenu } from "./devMenu";
+import { storedInfoMode, type InfoMode } from "./infoMode";
 import { createIdleMonitor, initializeWakeConsent, hasActivityWakeConsent } from "./idleMonitor";
 import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } from "./modes";
 import { createFrameLoader, loadPack, type Pack } from "./pack";
@@ -45,6 +46,39 @@ const packReady = loadPack(PACK_URL).then((loaded) => (pack = loaded));
 
 const currentMode = (): Mode => mode;
 const FOCUS_END_SPEECH = "專注時間到，休息一下。";
+
+// How much shows around the pet (infoMode.ts). Some text shows for a while
+// whatever the mode: a notice in the speech bubble (the end of a focus
+// period, an error), and in the minimal mode a peek at the state after it
+// changes. Reminders show through data-reminding (reminders.ts).
+const NOTICE_MS = 8000;
+const PEEK_MS = 5000;
+let noticeTimer = 0;
+let peekTimer = 0;
+
+function applyInfoMode(info: InfoMode): void {
+  scene.dataset.info = info;
+}
+
+/** Shows the speech bubble in every mode, for `ms` or until the page reloads. */
+function showNotice(text: string, ms: number | null = NOTICE_MS): void {
+  speech.textContent = text;
+  scene.dataset.notice = "true";
+  window.clearTimeout(noticeTimer);
+  if (ms !== null) noticeTimer = window.setTimeout(() => { scene.dataset.notice = "false"; }, ms);
+}
+
+function peekAtState(): void {
+  scene.dataset.peek = "true";
+  window.clearTimeout(peekTimer);
+  peekTimer = window.setTimeout(() => { scene.dataset.peek = "false"; }, PEEK_MS);
+}
+
+// The away flow reports a failure through the speech bubble.
+const speechNotices = {
+  get textContent(): string { return speech.textContent; },
+  set textContent(text: string | null) { showNotice(text ?? ""); },
+};
 const readIdleMs = (): Promise<number> => invoke<number>("get_idle_duration_ms");
 
 const appWindow = createWindowManager(() => {
@@ -59,7 +93,7 @@ const cycle = createCycle({
   showPendingReminders: () => reminders.showPending(),
   pauseVisibleReminder: () => reminders.pauseVisible(),
   announceFocusEnd: () => {
-    if (!reminders.activeText()) speech.textContent = FOCUS_END_SPEECH;
+    if (!reminders.activeText()) showNotice(FOCUS_END_SPEECH);
   },
 });
 
@@ -86,7 +120,7 @@ const stage = createAwayStage({
 const away = createAwayFlow({
   scene,
   hint: document.querySelector<HTMLElement>(".away-hint")!,
-  speech,
+  speech: speechNotices,
   appWindow,
   stage,
   cycle,
@@ -136,6 +170,7 @@ const settings = createSettings({
   clearAllData,
   layoutPet,
   panelSide: (height) => appWindow.panelSide(height),
+  applyInfoMode,
 });
 
 const menu = createContextMenu({
@@ -183,6 +218,12 @@ async function clearAllData(): Promise<void> {
 }
 
 function renderMode(nextMode: Mode): void {
+  if (nextMode !== mode) {
+    // A new mode brings its own line; an old notice no longer applies.
+    window.clearTimeout(noticeTimer);
+    scene.dataset.notice = "false";
+    if (nextMode !== "away") peekAtState();
+  }
   mode = nextMode;
   scene.dataset.mode = nextMode;
   stateName.textContent = modeCopy[nextMode].label;
@@ -266,7 +307,7 @@ void packReady
   })
   .catch((error: unknown) => {
     console.error("Character pack failed to load", error);
-    speech.textContent = "角色素材載入失敗，請重新啟動。";
+    showNotice("角色素材載入失敗，請重新啟動。", null);
   });
 
 // Visible parts of the desktop window that take the mouse; everything else
@@ -326,8 +367,11 @@ window.addEventListener("pointerout", (event) => {
 new MutationObserver(() => clickThrough.refresh()).observe(scene, {
   attributes: true,
   subtree: true,
-  attributeFilter: ["data-mode", "data-transitioning", "hidden", "open"],
+  attributeFilter: ["data-mode", "data-transitioning", "hidden", "open",
+    "data-info", "data-notice", "data-peek", "data-reminding", "data-controls-hidden"],
 });
+// Hidden text lets clicks through once it has faded out.
+scene.addEventListener("transitionend", () => clickThrough.refresh());
 
 petCanvas.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || mode === "away") return;
@@ -353,6 +397,7 @@ async function start(): Promise<void> {
   reminders.loadSettings();
   stage.applyProfile(storedAwayProfile());
   // Before the window is placed, this only sets the size it is placed at.
+  applyInfoMode(storedInfoMode());
   await layoutPet(storedPetSize());
   await appWindow.initialize();
   clickThrough.refresh();
