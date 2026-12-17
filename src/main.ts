@@ -7,7 +7,7 @@ import { createAwayStage } from "./awayStage";
 import { createClickThrough, type Hit, type Point } from "./clickThrough";
 import { createContextMenu } from "./contextMenu";
 import { createCycle } from "./cycle";
-import { createDesktopPlayer, loadDesktopFrames, MIN_REMINDER_MS, reminderDurationMs, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
+import { createDesktopPlayer, loadDesktopFrames, MIN_REMINDER_MS, reminderTiming, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
 import { createDevMenu } from "./devMenu";
 import { storedInfoMode, type InfoMode } from "./infoMode";
 import { createIdleMonitor, initializeWakeConsent, hasActivityWakeConsent } from "./idleMonitor";
@@ -103,7 +103,10 @@ const reminders = createReminders({
   canShow: () => canShowReminder(mode, away.isTransitioning(), cycle.isActive()),
   idleSpeech: () => speechFor(mode, null),
   onChange: updateDesktopAnimation,
-  durationMs: () => (pack ? reminderDurationMs(pack, desktopStateNow()) : MIN_REMINDER_MS),
+  // Asked right after the reminder starts playing: any props the pet is
+  // still putting away delay its action.
+  durationMs: () => (pack ? reminderTiming(pack, desktopStateNow(), desktopPlayer?.delayMs() ?? 0).totalMs : MIN_REMINDER_MS),
+  doneAfterMs: (id) => (pack ? reminderTiming(pack, desktopStateNow(), desktopPlayer?.delayMs() ?? 0).doneAfterMs[id] ?? Infinity : Infinity),
 });
 
 const stateControlsUi = createStateControls(scene, stateControls);

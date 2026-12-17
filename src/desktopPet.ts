@@ -1,10 +1,17 @@
 import type { Pack, PackAction, RestPlayback } from "./pack";
+import type { ReminderId } from "./types";
 
 // What the desktop pet is doing. Reminder states combine when both are due.
 export type DesktopState = "focus" | "rest" | "water" | "movement" | "water movement" | "hidden";
 /** Loaded frames of each desktop action the pack has, by action id. */
 export type DesktopFrames<T> = Record<string, T[]>;
-export type DesktopPlayer = { play(state: DesktopState): void; stop(): void; nextRest?(): void };
+export type DesktopPlayer = {
+  play(state: DesktopState): void;
+  stop(): void;
+  /** How long until the state last asked for starts: the props still being put away. */
+  delayMs(): number;
+  nextRest?(): void;
+};
 
 type Step<T> = { frame: T; ms: number };
 type PlayerOptions = { random?: () => number; reducedMotion?: () => boolean };
@@ -105,14 +112,40 @@ const REMINDER_ACTIONS: Partial<Record<DesktopState, string[]>> = {
   "water movement": ["drink", "walk-start", "walk-loop"],
 };
 
-// A reminder stays up for at least 8 s and long enough to play its actions once:
-// water 8 s, movement 8 s, water + movement 12.8 s (drink 4.8 s, then walk 8 s).
-// Temporary rule; a better way to combine reminders is still open (spec Q13).
-export function reminderDurationMs(pack: Pack, state: DesktopState): number {
+const actionMs = (pack: Pack, id: string): number => durations(pack, id).reduce((total, ms) => total + ms, 0);
+
+export type ReminderTiming = {
+  /** How long the reminder stays up. */
+  totalMs: number;
+  /** When each reminder's own action has played through, from when it showed. */
+  doneAfterMs: Partial<Record<ReminderId, number>>;
+};
+
+// A reminder stays up for at least 8 s and long enough to play its actions
+// once, after `leadMs` of putting props away: water 8 s, movement 8 s, water
+// + movement 12.8 s (drink 4.8 s, then walk 8 s). Water is done once the
+// drink has played; movement once the walk has started and looped once.
+export function reminderTiming(pack: Pack, state: DesktopState, leadMs = 0): ReminderTiming {
   const ids = REMINDER_ACTIONS[state] ?? [];
-  const length = ids.reduce((sum, id) => sum + durations(pack, id).reduce((total, ms) => total + ms, 0), 0);
-  return Math.max(MIN_REMINDER_MS, length);
+  const doneAfterMs: Partial<Record<ReminderId, number>> = {};
+  let elapsed = leadMs;
+  if (ids.includes("drink")) {
+    elapsed += actionMs(pack, "drink");
+    doneAfterMs.water = elapsed;
+  }
+  if (ids.includes("walk-loop")) {
+    elapsed += actionMs(pack, "walk-start") + actionMs(pack, "walk-loop");
+    doneAfterMs.movement = elapsed;
+  }
+  return { totalMs: Math.max(MIN_REMINDER_MS, elapsed), doneAfterMs };
 }
+
+export function reminderDurationMs(pack: Pack, state: DesktopState): number {
+  return reminderTiming(pack, state).totalMs;
+}
+
+const isReminder = (state: DesktopState | null): boolean =>
+  state === "water" || state === "movement" || state === "water movement";
 
 export type RestChoice = { id: string; once: boolean; ms: number };
 
@@ -156,6 +189,13 @@ export function createDesktopPlayer<T>(
   // Set once the loop should stop at its next boundary (so the end starts from
   // the loop's last frame), and cleared when that happens.
   let finishLoop: (() => void) | null = null;
+  // While a rest action with props (a start and an end, like the game) plays:
+  // its start and end, and whether the end is playing. With the step on
+  // screen, a reminder can have the props put away from where they are.
+  let props: { intro: Step<T>[]; outro: Step<T>[]; ending: boolean } | null = null;
+  let shownIndex = 0;
+  // Putting props away before a reminder's action: when that will be done.
+  let putAwayUntil = 0;
 
   function stop(): void {
     window.clearTimeout(frameTimer);
@@ -164,6 +204,8 @@ export function createDesktopPlayer<T>(
     restTimer = 0;
     pendingEnd = null;
     finishLoop = null;
+    props = null;
+    putAwayUntil = 0;
   }
 
   // Plays the steps in order. With loopFrom it then repeats from that step;
@@ -192,6 +234,7 @@ export function createDesktopPlayer<T>(
         }
         index = loopFrom;
       }
+      shownIndex = index;
       const step = sequence[index++];
       show(step.frame);
       frameTimer = window.setTimeout(tick, step.ms);
@@ -204,6 +247,7 @@ export function createDesktopPlayer<T>(
       show(restIdle);
       return;
     }
+    props = null;
     const { id, once, ms } = pickRest();
     const { start, end } = pack.actions[id];
     const intro = start ? steps(pack, frames, start) : [];
@@ -220,8 +264,19 @@ export function createDesktopPlayer<T>(
       // finishes its round, the end plays, and only then the next action starts.
       playSteps([...intro, ...body], intro.length);
       pendingEnd = outro;
+      props = { intro, outro, ending: false };
       restTimer = window.setTimeout(endRest, Math.max(0, ms - totalMs(pack, end)));
     }
+  }
+
+  // The steps that put the props away from where they are now: the start
+  // played back to its first frame, the whole end, or the rest of the end.
+  // An end that is under way is not played again.
+  function putAwaySteps(): Step<T>[] {
+    if (!props) return [];
+    if (props.ending) return props.outro.slice(shownIndex + 1);
+    if (shownIndex < props.intro.length) return props.intro.slice(0, shownIndex).reverse();
+    return props.outro;
   }
 
   function endRest(): void {
@@ -230,13 +285,35 @@ export function createDesktopPlayer<T>(
     restTimer = 0;
     pendingEnd = null;
     if (!outro) return;
-    finishLoop = () => playSteps(outro, null, undefined, nextRest);
+    finishLoop = () => {
+      if (props) props.ending = true;
+      playSteps(outro, null, undefined, nextRest);
+    };
   }
 
   function play(next: DesktopState): void {
     if (next === state) return;
+    const previous = state;
     state = next;
+    // Already putting props away for a reminder: a changed reminder just
+    // waits for the same props.
+    if (putAwayUntil !== 0 && isReminder(next)) return;
+    // A reminder during the game has the props put away first. Anything else
+    // (a mode change, away, hiding) starts at once.
+    const putAway = previous === "rest" && isReminder(next) && !reducedMotion() ? putAwaySteps() : [];
     stop();
+    if (putAway.length > 0) {
+      putAwayUntil = performance.now() + putAway.reduce((sum, step) => sum + step.ms, 0);
+      playSteps(putAway, null, undefined, () => {
+        putAwayUntil = 0;
+        if (state) start(state);
+      });
+      return;
+    }
+    start(next);
+  }
+
+  function start(next: DesktopState): void {
     if (next === "focus") {
       playSteps(steps(pack, frames, "focus"), 0);
     } else if (next === "rest") {
@@ -253,6 +330,7 @@ export function createDesktopPlayer<T>(
 
   return {
     play,
+    delayMs: () => (putAwayUntil === 0 ? 0 : Math.max(0, putAwayUntil - performance.now())),
     ...(import.meta.env?.PROD ? {} : {
       nextRest(): void {
         if (state !== "rest" || reducedMotion()) return;

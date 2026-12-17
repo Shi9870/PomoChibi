@@ -149,7 +149,7 @@ test("stopping the cycle during rest leaves rest without a limit", (t) => {
   assert.equal(state.mode, "rest");
 });
 
-function reminderFixture(t, settings) {
+function reminderFixture(t, settings, extra = {}) {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 0 });
   globalThis.localStorage = storage({ "pomo-chibi.reminder-settings.v1": JSON.stringify(settings) });
   const state = { canShow: true, changes: 0 };
@@ -161,6 +161,7 @@ function reminderFixture(t, settings) {
     idleSpeech: () => "idle",
     onChange: () => { state.changes += 1; },
     durationMs: () => 8000,
+    ...extra,
   });
   reminders.loadSettings();
   return { reminders, state, scene, speech };
@@ -196,6 +197,43 @@ test("reminders that come due while hidden wait and are shown together", (t) => 
   reminders.showPending();
   assert.deepEqual(reminders.activeIds(), ["water", "movement"]);
   assert.equal(speech.textContent, "喝口水吧！　起來走動一下！");
+});
+
+test("an interrupted reminder queues again only the part not yet played through", (t) => {
+  // Water + movement: the drink is done at 4.8 s, the walk at 12.8 s.
+  const done = { water: 4800, movement: 12800 };
+  const { reminders } = reminderFixture(t, {
+    water: { enabled: true, intervalMinutes: 1 },
+    movement: { enabled: true, intervalMinutes: 1 },
+  }, { durationMs: () => 12800, doneAfterMs: (id) => done[id] });
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(reminders.activeIds(), ["water", "movement"], "due in the same second, shown together");
+  // Cut short halfway through the drink: both come back.
+  t.mock.timers.tick(3000);
+  reminders.pauseVisible();
+  reminders.showPending();
+  assert.deepEqual(reminders.activeIds(), ["water", "movement"]);
+  // Cut short after the drink, about to walk: only the walk comes back.
+  t.mock.timers.tick(5000);
+  reminders.pauseVisible();
+  reminders.showPending();
+  assert.deepEqual(reminders.activeIds(), ["movement"]);
+  // Once everything has played, nothing comes back.
+  t.mock.timers.tick(12800);
+  reminders.pauseVisible();
+  reminders.showPending();
+  assert.deepEqual(reminders.activeIds(), []);
+});
+
+test("a reminder due again and again while it cannot show is shown once", (t) => {
+  const { reminders, state } = reminderFixture(t, { water: { enabled: true, intervalMinutes: 1 } });
+  state.canShow = false;
+  t.mock.timers.tick(5 * 60_000);
+  state.canShow = true;
+  reminders.showPending();
+  assert.deepEqual(reminders.activeIds(), ["water"]);
+  t.mock.timers.tick(8000);
+  assert.deepEqual(reminders.activeIds(), [], "and no second time after it");
 });
 
 test("an interrupted reminder is queued again, but an interrupted preview is not", (t) => {

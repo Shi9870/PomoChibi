@@ -3,6 +3,8 @@ import type { ReminderId } from "./types";
 // Water and movement reminders run on their own timers, independent of the
 // focus/rest cycle. A reminder that comes due while it cannot be shown (away,
 // or focus during a cycle) waits and is shown together with any others later.
+// One that is cut short waits again, unless its action had played through:
+// after the drink, only the walk is still to come.
 export type ReminderConfig = { enabled: boolean; intervalMinutes: number };
 export type ReminderSettings = Record<ReminderId, ReminderConfig>;
 
@@ -57,6 +59,8 @@ export type ReminderDeps = {
   onChange(): void;
   /** How long the reminder that was just made visible stays on screen. */
   durationMs(): number;
+  /** For the reminder just made visible: when this one's action will have played through. */
+  doneAfterMs?(id: ReminderId): number;
 };
 
 export type Reminders = ReturnType<typeof createReminders>;
@@ -68,6 +72,8 @@ export function createReminders(deps: ReminderDeps) {
   let activeIds: ReminderId[] = [];
   let activeText: string | null = null;
   let activeTimeout = 0;
+  let shownAt = 0;
+  let doneAfter: Partial<Record<ReminderId, number>> = {};
   // A preview (developer menu) is not put back in the queue when it is interrupted.
   let previewing = false;
   let interval = 0;
@@ -109,6 +115,8 @@ export function createReminders(deps: ReminderDeps) {
     deps.scene.dataset.reminderKind = activeIds.join(" ");
     deps.speech.textContent = activeText;
     deps.onChange();
+    shownAt = Date.now();
+    doneAfter = Object.fromEntries(activeIds.map((id) => [id, deps.doneAfterMs?.(id) ?? Infinity]));
     activeTimeout = window.setTimeout(() => {
       clearVisible();
       showPending();
@@ -127,10 +135,13 @@ export function createReminders(deps: ReminderDeps) {
     deps.onChange();
   }
 
-  /** Hides the visible reminder and queues it to be shown again later. */
+  /** Hides the visible reminder and queues again the part not yet played through. */
   function pauseVisible(): void {
     if (activeTimeout === 0) return;
-    if (!previewing) activeIds.forEach((id) => pending.add(id));
+    const elapsed = Date.now() - shownAt;
+    if (!previewing) {
+      for (const id of activeIds) if (elapsed < (doneAfter[id] ?? Infinity)) pending.add(id);
+    }
     clearVisible();
   }
 

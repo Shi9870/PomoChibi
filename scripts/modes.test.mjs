@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createCycle, DEFAULT_CYCLE_SETTINGS } from "../src/cycle.ts";
-import { reminderDurationMs } from "../src/desktopPet.ts";
+import { reminderDurationMs, reminderTiming } from "../src/desktopPet.ts";
 import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } from "../src/modes.ts";
 import { parseManifest } from "../src/pack.ts";
 import { createReminders } from "../src/reminders.ts";
@@ -87,6 +87,7 @@ function app(t, reminderSettings) {
     idleSpeech: () => speechFor(state.mode, null),
     onChange: updatePet,
     durationMs: () => reminderDurationMs(pack, desktopStateFor(state.mode, reminders.activeIds())),
+    doneAfterMs: (id) => reminderTiming(pack, desktopStateFor(state.mode, reminders.activeIds())).doneAfterMs[id] ?? Infinity,
   });
   cycle.saveSettings({ ...DEFAULT_CYCLE_SETTINGS, focusMinutes: 3, restMinutes: 2, soundEnabled: false });
   reminders.loadSettings();
@@ -122,6 +123,40 @@ test("a reminder cut short by the end of rest comes back in the next rest", (t) 
   t.mock.timers.tick(3 * 60_000);
   assert.equal(state.mode, "rest");
   assert.equal(state.pet, "water");
+});
+
+test("a reminder shown with 3 s of rest left waits for the next rest, and the countdown keeps time", (t) => {
+  const { cycle, state } = app(t, { water: { enabled: true, intervalMinutes: 5 } });
+  // One second at a time, so the cycle reads the clock as it would.
+  const until = (seconds) => { while (Date.now() < seconds * 1000) t.mock.timers.tick(1000); };
+  // Focus 0:03-3:03, rest 3:03-5:03; the water comes due at 5:00.
+  until(3);
+  cycle.start();
+  until(300);
+  assert.equal(state.mode, "rest");
+  assert.equal(state.pet, "water", "due with 3 s of rest left");
+  until(303);
+  assert.equal(state.mode, "focus", "the rest still ends on time");
+  until(483);
+  assert.equal(state.mode, "rest");
+  assert.equal(state.pet, "water", "and the water comes back in full");
+});
+
+test("cut short after the drink, only the walk comes back in the next rest", (t) => {
+  const { cycle, state } = app(t, {
+    water: { enabled: true, intervalMinutes: 4 },
+    movement: { enabled: true, intervalMinutes: 4 },
+  });
+  cycle.start();
+  // Focus 0-3 min, rest 3-5 min: both come due at 4:00, in the same second.
+  t.mock.timers.tick(4 * 60_000);
+  assert.equal(state.pet, "water movement");
+  t.mock.timers.tick(6000); // the drink (4.8 s) is done, the walk under way
+  cycle.expire();
+  assert.equal(state.mode, "focus");
+  t.mock.timers.tick(3 * 60_000);
+  assert.equal(state.mode, "rest");
+  assert.equal(state.pet, "movement", "no second drink");
 });
 
 test("two reminders that meet are shown together for the longer combined time", (t) => {

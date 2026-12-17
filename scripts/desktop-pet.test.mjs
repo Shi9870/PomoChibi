@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { createDesktopPlayer, createRestPicker, desktopActionIds, loadDesktopFrames, reminderDurationMs } from "../src/desktopPet.ts";
+import { createDesktopPlayer, createRestPicker, desktopActionIds, loadDesktopFrames, reminderDurationMs, reminderTiming } from "../src/desktopPet.ts";
 import { parseManifest } from "../src/pack.ts";
 
 const manifestUrl = new URL("../public/packs/ryder/manifest.json", import.meta.url);
@@ -292,6 +292,79 @@ test("leaving rest during the game stops at once, without its exit", (t) => {
   assert.ok(!seen.some((frame) => frame.startsWith("rest-game-end/")));
   player.stop();
   assert.equal(clock.pending(), 0);
+});
+
+// The test pack's game: a 600 ms entry (2 frames), an exit of 3 x 200 ms.
+function gamePlayer(t) {
+  const clock = fakeClock(t);
+  const props = packWithGameProps();
+  const propFrames = Object.fromEntries(desktopActionIds(props).map((id) => [id, props.actions[id].frames]));
+  const seen = [];
+  const player = createDesktopPlayer(props, propFrames, (frame) => seen.push(frame), { random: () => 0 });
+  player.play("rest");
+  return { clock, player, seen, game: props.actions["rest-game"].frames };
+}
+const after = (seen, mark) => seen.slice(mark);
+
+test("a reminder while the props go on takes them off again, then plays", (t) => {
+  const { clock, player, seen } = gamePlayer(t);
+  clock.advance(300);
+  assert.equal(seen.at(-1), "rest-game-start/01.png");
+  const mark = seen.length;
+  player.play("water");
+  assert.equal(player.delayMs() > 250 && player.delayMs() <= 300, true, "the start played back takes 300 ms");
+  clock.advance(300);
+  assert.deepEqual(after(seen, mark), ["rest-game-start/00.png", "drink/00.png"]);
+  assert.equal(player.delayMs(), 0);
+});
+
+test("a reminder during the game plays the props' exit at once, then the reminder", (t) => {
+  const { clock, player, seen, game } = gamePlayer(t);
+  clock.advance(2000);
+  const mark = seen.length;
+  player.play("water");
+  clock.advance(600);
+  assert.deepEqual(after(seen, mark), ["rest-game-end/00.png", "rest-game-end/01.png", "rest-game-end/02.png", "drink/00.png"]);
+  clock.advance(20000);
+  assert.ok(!after(seen, mark + 3).some((frame) => game.includes(frame) || frame.startsWith("rest-game")), "no prop comes back");
+});
+
+test("a reminder during the exit finishes it without playing it again", (t) => {
+  const { clock, player, seen } = gamePlayer(t);
+  clock.advance(7720 + 200);
+  assert.equal(seen.at(-1), "rest-game-end/01.png");
+  player.play("movement");
+  clock.advance(200);
+  assert.equal(seen.at(-1), "walk-start/00.png");
+  assert.equal(seen.filter((frame) => frame === "rest-game-end/00.png").length, 1);
+});
+
+test("while the props go away, a second reminder joins and a mode change cuts in", (t) => {
+  const joined = gamePlayer(t);
+  joined.clock.advance(2000);
+  joined.player.play("water");
+  joined.clock.advance(200);
+  joined.player.play("water movement");
+  assert.equal(joined.player.delayMs() > 0, true, "still putting the props away");
+  joined.clock.advance(400 + total("drink"));
+  assert.equal(joined.seen.at(-1), "walk-start/00.png");
+
+  const cut = gamePlayer(t);
+  cut.clock.advance(2000);
+  cut.player.play("water");
+  cut.clock.advance(200);
+  const mark = cut.seen.length;
+  cut.player.play("focus");
+  assert.equal(cut.player.delayMs(), 0);
+  cut.clock.advance(1000);
+  assert.ok(after(cut.seen, mark).every((frame) => frame.startsWith("focus/")), "focus starts at once");
+});
+
+test("a reminder's timing counts the props being put away", () => {
+  assert.deepEqual(reminderTiming(pack, "water"), { totalMs: 8000, doneAfterMs: { water: 4800 } });
+  assert.deepEqual(reminderTiming(pack, "water", 3170), { totalMs: 8000, doneAfterMs: { water: 7970 } });
+  assert.deepEqual(reminderTiming(pack, "movement", 3170), { totalMs: 11170, doneAfterMs: { movement: 11170 } });
+  assert.deepEqual(reminderTiming(pack, "water movement", 600), { totalMs: 13400, doneAfterMs: { water: 5400, movement: 13400 } });
 });
 
 test("skipping the game (developer menu) still plays its exit, once", (t) => {
