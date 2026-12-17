@@ -87,10 +87,35 @@ fn set_click_through(
     }
 }
 
+/// How often the cursor is checked: often near the window, so the window
+/// takes input soon after the cursor reaches the pet (a click right after
+/// would otherwise go through to the program below), and rarely elsewhere.
+const CURSOR_POLL_NEAR: Duration = Duration::from_millis(8);
+const CURSOR_POLL_FAR: Duration = Duration::from_millis(40);
+/// Physical pixels around the window that count as near. Wide enough that a
+/// fast cursor (5000 px/s) is seen there before it reaches the window.
+const CURSOR_NEAR_MARGIN: i32 = 200;
+/// While the cursor rests over the window it is sent again this often, since
+/// the pet may move under it.
+const CURSOR_RESEND: Duration = Duration::from_millis(200);
+
+fn cursor_poll_interval(cursor: (i32, i32), window: (i32, i32, i32, i32)) -> Duration {
+    let (left, top, right, bottom) = window;
+    let near = cursor.0 >= left - CURSOR_NEAR_MARGIN
+        && cursor.0 < right + CURSOR_NEAR_MARGIN
+        && cursor.1 >= top - CURSOR_NEAR_MARGIN
+        && cursor.1 < bottom + CURSOR_NEAR_MARGIN;
+    if near {
+        CURSOR_POLL_NEAR
+    } else {
+        CURSOR_POLL_FAR
+    }
+}
+
 /// While click-through is on, reports the cursor (in physical pixels from the
 /// window's top left) whenever it is over the window: at once when it moves,
-/// and every 200 ms while it rests, since the pet may move under it. Outside
-/// the window nothing is sent, so the page does no work.
+/// and every 200 ms while it rests. Outside the window nothing is sent, so the
+/// page does no work.
 #[cfg(target_os = "windows")]
 fn watch_cursor(app: &tauri::AppHandle, enabled: Arc<AtomicBool>) {
     use tauri::Emitter;
@@ -103,14 +128,15 @@ fn watch_cursor(app: &tauri::AppHandle, enabled: Arc<AtomicBool>) {
     let app = app.clone();
     std::thread::spawn(move || {
         let mut last: Option<(i32, i32)> = None;
-        let mut still = 0;
+        let mut sent_at = std::time::Instant::now();
+        let mut interval = CURSOR_POLL_FAR;
         loop {
             if !enabled.load(Ordering::Relaxed) {
                 last = None;
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
-            std::thread::sleep(Duration::from_millis(40));
+            std::thread::sleep(interval);
             let mut cursor = Point { x: 0, y: 0 };
             let mut rect = Rect {
                 left: 0,
@@ -123,6 +149,14 @@ fn watch_cursor(app: &tauri::AppHandle, enabled: Arc<AtomicBool>) {
                     && get_cursor_pos(&mut cursor) != 0
                     && get_window_rect(hwnd, &mut rect) != 0
             };
+            interval = if found {
+                cursor_poll_interval(
+                    (cursor.x, cursor.y),
+                    (rect.left, rect.top, rect.right, rect.bottom),
+                )
+            } else {
+                CURSOR_POLL_FAR
+            };
             if !found
                 || cursor.x < rect.left
                 || cursor.x >= rect.right
@@ -133,9 +167,8 @@ fn watch_cursor(app: &tauri::AppHandle, enabled: Arc<AtomicBool>) {
                 continue;
             }
             let position = (cursor.x - rect.left, cursor.y - rect.top);
-            still += 1;
-            if last != Some(position) || still >= 5 {
-                still = 0;
+            if last != Some(position) || sent_at.elapsed() >= CURSOR_RESEND {
+                sent_at = std::time::Instant::now();
                 last = Some(position);
                 let _ = app.emit(CURSOR_EVENT, position);
             }
@@ -320,6 +353,17 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cursor_is_checked_often_only_near_the_window() {
+        let window = (1000, 500, 1320, 780);
+        assert_eq!(cursor_poll_interval((1100, 600), window), CURSOR_POLL_NEAR);
+        assert_eq!(cursor_poll_interval((801, 600), window), CURSOR_POLL_NEAR);
+        assert_eq!(cursor_poll_interval((1519, 979), window), CURSOR_POLL_NEAR);
+        assert_eq!(cursor_poll_interval((799, 600), window), CURSOR_POLL_FAR);
+        assert_eq!(cursor_poll_interval((1100, 980), window), CURSOR_POLL_FAR);
+        assert_eq!(cursor_poll_interval((0, 0), window), CURSOR_POLL_FAR);
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir =
