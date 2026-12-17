@@ -80,7 +80,7 @@ const stage = createAwayStage({
   sprite: document.querySelector<HTMLElement>("#away-story-sprite")!,
   canvas: document.querySelector<HTMLCanvasElement>("#away-story-frame")!,
   signMessage: document.querySelector<HTMLElement>("#away-story-message")!,
-}, () => packReady);
+}, () => packReady, () => reducedMotionQuery.matches);
 
 const away = createAwayFlow({
   scene,

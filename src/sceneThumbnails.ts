@@ -1,13 +1,14 @@
 import type { AwayProfileId } from "./awayProfile";
+import { SCENE_KEY_FRAMES } from "./awayScenes.ts";
 import { loadSheet, type Pack, type PackAction } from "./pack.ts";
 
 // The pictures on the away scene cards (設定 › 暫離情境): one frame of each
 // scene, cut from the pack's own sprite sheet, so no extra art is needed.
 const THUMBNAIL_FRAMES: Record<AwayProfileId, { action: string; frame: number }> = {
   default: { action: "away-hold", frame: 0 }, // holding the sign
-  bathing: { action: "away-hold@bathing", frame: 25 }, // in the shower
-  eating: { action: "away-hold@eating", frame: 23 }, // eating from the bowl
-  cooking: { action: "away-hold@cooking", frame: 23 }, // the egg in the pan
+  bathing: { action: "away-hold@bathing", frame: SCENE_KEY_FRAMES.bathing },
+  eating: { action: "away-hold@eating", frame: SCENE_KEY_FRAMES.eating },
+  cooking: { action: "away-hold@cooking", frame: SCENE_KEY_FRAMES.cooking },
 };
 
 export type ThumbnailSource = { action: PackAction; x: number; y: number; size: number };

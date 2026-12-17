@@ -10,6 +10,22 @@ export const sceneNotes: Record<SceneId, string> = {
   cooking: "循環播放煎蛋、裝盤的動作，不顯示牌子。",
 };
 
+/** A frame that shows what each scene is about: the card picture in the settings. */
+export const SCENE_KEY_FRAMES: Record<SceneId, number> = {
+  bathing: 25, // in the shower
+  eating: 23, // eating from the bowl
+  cooking: 23, // the egg in the pan
+};
+
+/**
+ * The frame to hold when the system asks for reduced motion: the end of a
+ * scene that plays once (bathing ends with the notice up), else the key frame.
+ */
+export function sceneStillFrame(id: SceneId, action: PackAction): number {
+  const last = action.frames.length - 1;
+  return action.loop ? Math.min(SCENE_KEY_FRAMES[id], last) : last;
+}
+
 const NOTICE_COLOR = "#491e0d";
 
 type Notice = { rect: Rect; clip: Path2D };

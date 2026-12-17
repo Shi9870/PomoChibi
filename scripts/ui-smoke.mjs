@@ -369,6 +369,29 @@ async function runPage(call, port, name) {
   await js(PAGE_HELPERS);
   await check("confirm asks to clear, then the page starts over", "sessionStorage.getItem('__cleared') + '/' + q('#scene').dataset.mode + '/' + q('#clear-data').open + '/' + q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1')", "1/rest/false/主人暫離中/null");
   await js("localStorage.clear()");
+
+  if (name === "release") {
+    // Reduced motion: away skips the storyboard and holds one frame.
+    await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await call("Page.reload"); await sleep(2000);
+    await js(PAGE_HELPERS);
+    const awayFrameHash = "(() => { const c = q('#away-story-frame'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) | 0; return h; })()";
+    const stillFor = `(async () => { const seen = new Set(); for (let i = 0; i < 15; i++) { seen.add(${awayFrameHash}); await new Promise((r) => setTimeout(r, 100)); } return seen.size; })()`;
+    await js("rightClick()"); await sleep(300);
+    await js("clickMenu('切換到暫離')"); await sleep(1500);
+    await check("reduced motion: away holds the sign at once", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayStorySign + '/' + q('#away-story-message').textContent", "away/true/主人暫離中");
+    await check("reduced motion: the sign does not move", stillFor, 1);
+    await escape(); await sleep(800);
+    await openSettings("away");
+    await js("document.querySelectorAll('.scene-card')[1].click(); q('#away-settings-form').requestSubmit()"); await sleep(300);
+    await js("rightClick()"); await sleep(300);
+    await js("clickMenu('切換到暫離')"); await sleep(1500);
+    await check("reduced motion: bathing holds one drawn frame", `q('#scene').dataset.mode + '/' + (${canvasDrawn("#away-story-frame", 1000)})`, "away/true");
+    await check("reduced motion: bathing does not move", stillFor, 1);
+    await escape(); await sleep(800);
+    await call("Emulation.setEmulatedMedia", { features: [] });
+    await js("localStorage.clear()");
+  }
 }
 
 // --- Run --------------------------------------------------------------------
@@ -390,10 +413,12 @@ try {
     await runPage(edge.call, served.port, target.name);
     const { requests, problems } = served.log;
     const count = (path) => requests.filter((request) => request === path).length;
-    // index.html preloads these; each must be fetched once, not again by the code.
+    // index.html preloads these; each must be fetched once per page load, not again by the code.
+    const pageLoads = count("/index.html");
     const loads = `${count("/packs/ryder/manifest.json")}/${count("/packs/ryder/rest/00.png")}`;
-    console.log(`${loads === "2/2" ? "ok  " : "FAIL"} ${target.name}: manifest and first frame each loaded once per page load -> ${loads}`);
-    if (loads !== "2/2") failures.push(`${target.name}: preloads fetched again`);
+    const ok = loads === `${pageLoads}/${pageLoads}`;
+    console.log(`${ok ? "ok  " : "FAIL"} ${target.name}: manifest and first frame each loaded once per page load -> ${loads} for ${pageLoads} loads`);
+    if (!ok) failures.push(`${target.name}: preloads fetched again`);
     for (const problem of problems) console.log(`FAIL ${target.name}: ${problem}`);
     if (problems.length > 0) failures.push(`${target.name}: ${problems.length} page errors or missing files`);
   }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { drawScene, playScene, sceneAction } from "../src/awayScenes.ts";
+import { drawScene, playScene, sceneAction, sceneStillFrame } from "../src/awayScenes.ts";
 import { parseManifest } from "../src/pack.ts";
 import { thumbnailSource } from "../src/sceneThumbnails.ts";
 
@@ -91,4 +91,12 @@ test("each away scene card shows one frame cut from its own sheet", () => {
   const withoutEating = { ...pack, actions: { ...pack.actions } };
   delete withoutEating.actions["away-hold@eating"];
   assert.equal(thumbnailSource(withoutEating, "eating"), null, "a pack without the scene leaves the card blank");
+});
+
+test("with reduced motion each scene holds a frame that still tells the story", () => {
+  const still = (id) => sceneStillFrame(id, sceneAction(pack, id));
+  assert.equal(still("bathing"), sceneAction(pack, "bathing").frames.length - 1, "bathing ends with the notice up");
+  assert.ok(sceneAction(pack, "bathing").notice.rects.has(still("bathing")), "and that frame carries the notice");
+  assert.equal(still("eating"), 23);
+  assert.equal(still("cooking"), 23);
 });

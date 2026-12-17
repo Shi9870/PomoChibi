@@ -1,4 +1,4 @@
-import { drawScene, loadScene, playScene, sceneNotes, type AwayScene } from "./awayScenes.ts";
+import { drawScene, loadScene, playScene, sceneNotes, sceneStillFrame, type AwayScene } from "./awayScenes.ts";
 import { storedAwayMessage, type AwayProfileId } from "./awayProfile.ts";
 import { createFrameLoader, type Pack, type PackAction, type Rect } from "./pack.ts";
 
@@ -85,7 +85,11 @@ export type AwayStageElements = {
 
 export type AwayStage = ReturnType<typeof createAwayStage>;
 
-export function createAwayStage(elements: AwayStageElements, getPack: () => Promise<Pack>) {
+/**
+ * `reducedMotion` is the system's "reduce motion" setting: the storyboard is
+ * skipped and the away screen holds one frame that still tells the story.
+ */
+export function createAwayStage(elements: AwayStageElements, getPack: () => Promise<Pack>, reducedMotion: () => boolean = () => false) {
   const { scene, message, art, sprite, canvas, signMessage } = elements;
   const context = canvas.getContext("2d", { alpha: true })!;
   let activeScene: AwayScene | null = null;
@@ -251,7 +255,7 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
 
     /** Steps through the storyboard while isPlaying() holds, then calls onDone. */
     playStoryboard(isPlaying: () => boolean, onDone: () => void): void {
-      playSteps(story, false, isPlaying, onDone);
+      playSteps(reducedMotion() ? [] : story, false, isPlaying, onDone);
     },
 
     stopStoryboard(): void {
@@ -261,6 +265,11 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
 
     /** Shows the away screen art: loops the active scene, or the pack's away-hold. */
     playHold(isShowing: () => boolean): void {
+      if (reducedMotion()) {
+        if (activeScene) showSceneFrame(sceneStillFrame(activeScene.id, activeScene.action));
+        else if (hold.length > 0) showStep(hold[hold.length - 1]);
+        return;
+      }
       if (activeScene) stopScene = playScene(activeScene.action, showSceneFrame);
       else if (hold.length > 0) playSteps(hold, true, isShowing);
     },
