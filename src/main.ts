@@ -13,10 +13,10 @@ import { storedInfoMode, type InfoMode } from "./infoMode";
 import { createIdleMonitor, initializeWakeConsent, hasActivityWakeConsent } from "./idleMonitor";
 import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } from "./modes";
 import { createFrameLoader, loadPack, type Pack } from "./pack";
+import { createPetHover } from "./petHover";
 import { storedPetSize, type PetSize } from "./petSize";
 import { createReminders } from "./reminders";
 import { createSettings } from "./settings";
-import { createStateControls } from "./stateControls";
 import type { DesktopMode, Mode } from "./types";
 import { createWindowManager, type PanelSide } from "./windowManager";
 
@@ -24,7 +24,6 @@ import { createWindowManager, type PanelSide } from "./windowManager";
 // feature modules together.
 const scene = document.querySelector<HTMLElement>("#scene")!;
 const stateName = document.querySelector<HTMLElement>("#state-name")!;
-const stateControls = document.querySelector<HTMLElement>(".state-controls")!;
 const cycleTimer = document.querySelector<HTMLElement>("#cycle-timer")!;
 const speech = document.querySelector<HTMLElement>("#speech")!;
 const petCanvas = document.querySelector<HTMLCanvasElement>("#pet-canvas")!;
@@ -109,7 +108,7 @@ const reminders = createReminders({
   doneAfterMs: (id) => (pack ? reminderTiming(pack, desktopStateNow(), desktopPlayer?.delayMs() ?? 0).doneAfterMs[id] ?? Infinity : Infinity),
 });
 
-const stateControlsUi = createStateControls(scene, stateControls);
+const petHover = createPetHover(scene);
 
 const stage = createAwayStage({
   scene,
@@ -190,7 +189,8 @@ const menu = createContextMenu({
   away,
   getMode: currentMode,
   setMode,
-  isCycleActive: () => cycle.isActive(),
+  cycleLabel,
+  toggleCycle,
   hasWakeConsent: hasActivityWakeConsent,
   openSettings: () => settings.openHome(),
   devMenu: import.meta.env.DEV
@@ -231,13 +231,6 @@ function renderMode(nextMode: Mode): void {
   scene.dataset.mode = nextMode;
   stateName.textContent = modeCopy[nextMode].label;
   speech.textContent = speechFor(nextMode, reminders.activeText());
-  document.querySelectorAll<HTMLButtonElement>("[data-state]").forEach((button) => {
-    button.setAttribute("aria-pressed", String(button.dataset.state === nextMode));
-    // Disabled exactly when setMode would refuse it: during a cycle that is
-    // focus and rest (the cycle switches those), but going away still works.
-    const target = button.dataset.state as Mode;
-    button.disabled = modeChange(nextMode, target, false, cycle.isActive()) === "ignore";
-  });
   updateDesktopAnimation();
 }
 
@@ -251,11 +244,21 @@ async function setMode(nextMode: Mode): Promise<void> {
     await away.leave(nextMode as DesktopMode);
   } else if (change === "switch") {
     renderMode(nextMode);
-    // Without a cycle, focus lasts one focus length; rest has no limit.
-    if (nextMode === "focus") cycle.startFocusLimit();
-    else cycle.endFocusLimit();
     reminders.showPending();
   }
+}
+
+/** The menu's first item: 開始循環, or 停止循環 with the phase and the minutes left. */
+function cycleLabel(): string {
+  const left = cycle.remainingMs();
+  if (left === null) return "開始循環";
+  const minutes = Math.max(1, Math.ceil(left / 60_000));
+  return `停止循環（${mode === "focus" ? "專注" : "休息"}剩 ${minutes} 分）`;
+}
+
+function toggleCycle(): void {
+  if (cycle.isActive()) cycle.stop();
+  else cycle.start();
 }
 
 // desktop-v5 frames, see desktopPet.ts.
@@ -315,7 +318,7 @@ void packReady
 
 // Visible parts of the desktop window that take the mouse; everything else
 // lets clicks through to the programs underneath (see clickThrough.ts).
-const SOLID_ELEMENTS = ".status-label, .speech, .state-controls, .context-menu, dialog";
+const SOLID_ELEMENTS = ".status-label, .speech, .context-menu, dialog";
 // Count pixels this close to the pet as the pet, so gaps in its outline
 // (between hair spikes, say) do not let a click slip through.
 const PET_MARGIN_PX = 2;
@@ -348,7 +351,7 @@ const clickThrough = createClickThrough({
     document.querySelector("dialog[open]") !== null,
   hitTest,
   setClickThrough: (enabled) => invoke("set_click_through", { enabled }),
-  onPetHover: (over) => stateControlsUi.petHover(over),
+  onPetHover: (over) => petHover.petHover(over),
 });
 // Physical pixels from the window's top left (see set_click_through in lib.rs).
 void listen<[number, number]>("cursor-over-window", ({ payload: [x, y] }) => {
@@ -371,7 +374,7 @@ new MutationObserver(() => clickThrough.refresh()).observe(scene, {
   attributes: true,
   subtree: true,
   attributeFilter: ["data-mode", "data-transitioning", "hidden", "open",
-    "data-info", "data-notice", "data-peek", "data-reminding", "data-controls-hidden"],
+    "data-info", "data-notice", "data-peek", "data-reminding", "data-hover"],
 });
 // Hidden text lets clicks through once it has faded out.
 scene.addEventListener("transitionend", () => clickThrough.refresh());
@@ -385,13 +388,6 @@ petCanvas.addEventListener("pointerdown", (event) => {
   void appWindow.startDragging();
 });
 
-for (const button of document.querySelectorAll<HTMLButtonElement>("[data-state]")) {
-  button.addEventListener("click", () => {
-    const nextMode = button.dataset.state as Mode | undefined;
-    if (nextMode) void setMode(nextMode);
-  });
-}
-
 async function start(): Promise<void> {
   initializeWakeConsent((window as Window & { pomoConsentGeneration?: number | null }).pomoConsentGeneration ?? null);
   idle.loadThreshold();
@@ -404,7 +400,6 @@ async function start(): Promise<void> {
   await layoutPet(storedPetSize());
   await appWindow.initialize();
   clickThrough.refresh();
-  stateControlsUi.startAutoHide();
   if (hasActivityWakeConsent()) idle.start();
   await appWindow.watchMonitors();
 }

@@ -34,7 +34,7 @@ export type AwayFlow = ReturnType<typeof createAwayFlow>;
 
 export function createAwayFlow(deps: AwayFlowDeps) {
   const { scene, stage, cycle, reminders, appWindow } = deps;
-  let returnMode: DesktopMode = "focus";
+  let returnMode: DesktopMode = "rest";
   let savedPosition: WindowPosition | null = null;
   let wakeAfter = Number.POSITIVE_INFINITY;
   let wakeListenersActive = false;

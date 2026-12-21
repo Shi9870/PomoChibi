@@ -15,7 +15,9 @@ export type ContextMenuDeps = {
   away: Pick<AwayFlow, "isTransitioning" | "isTransitionActive" | "cancel" | "leave">;
   getMode(): Mode;
   setMode(mode: Mode): Promise<void>;
-  isCycleActive(): boolean;
+  /** 開始循環, or 停止循環 with the time left while one runs. */
+  cycleLabel(): string;
+  toggleCycle(): void;
   hasWakeConsent(): boolean;
   openSettings(): void;
   /** Developer builds add a submenu of test actions. */
@@ -92,17 +94,18 @@ export function createContextMenu(deps: ContextMenuDeps) {
     if (deps.getMode() === "away" || away.isTransitioning()) return;
     close();
     fitDialogs(area);
-    const cycleActive = deps.isCycleActive();
-    addButton("切換到專注", () => void deps.setMode("focus"), cycleActive);
-    addButton("切換到休息", () => void deps.setMode("rest"), cycleActive);
-    addButton("切換到暫離", () => void deps.setMode("away"));
+    addButton(deps.cycleLabel(), () => {
+      close();
+      deps.toggleCycle();
+    });
+    addButton("暫離", () => void deps.setMode("away"));
     addButton("設定", deps.openSettings);
     const devMenu = deps.devMenu;
     if (devMenu) addButton(devMenu.label, () => devMenu.open(menu, event, area));
     addButton("隱藏小精靈", () => void hideCompanion());
     addButton("結束程式", () => void appWindow.close());
 
-    place(event, 190, area);
+    place(event, 210, area);
   }
 
   const menu = {

@@ -54,7 +54,8 @@ test("the cycle counts down, switches phase and shows waiting reminders on rest"
   assert.equal(state.mode, "focus");
   assert.equal(state.paused, 1);
   cycle.stop();
-  assert.equal(timer.hidden, false, "the focus in progress keeps counting, as a limited focus");
+  assert.equal(state.mode, "rest");
+  assert.equal(timer.hidden, true);
 });
 
 test("pausing the cycle keeps the remaining time for when it resumes", (t) => {
@@ -78,64 +79,20 @@ test("the cycle always starts with focus, even from rest", (t) => {
   assert.equal(state.paused, 1, "a reminder shown in rest waits for the next rest");
 });
 
-test("focus chosen by hand lasts one focus length, then turns to rest for good", (t) => {
-  const { cycle, state, timer } = cycleFixture(t);
-  cycle.startFocusLimit();
-  assert.equal(cycle.isActive(), false, "it is not a cycle: reminders and manual switching still work");
-  assert.equal(timer.textContent, "02:00");
-  t.mock.timers.tick(60_000);
-  assert.equal(timer.textContent, "01:00");
-  cycle.startFocusLimit();
-  assert.equal(timer.textContent, "01:00", "choosing focus again does not restart it");
-  t.mock.timers.tick(60_000);
-  assert.equal(state.mode, "rest");
-  assert.equal(state.announced, 1);
-  assert.equal(state.shown, 1);
-  assert.equal(timer.hidden, true);
-  t.mock.timers.tick(60 * 60_000);
-  assert.deepEqual(state.rendered, ["rest"], "rest has no limit");
-});
-
-test("rest chosen by hand ends the focus limit", (t) => {
-  const { cycle, state, timer } = cycleFixture(t);
-  cycle.startFocusLimit();
-  state.mode = "rest";
-  cycle.endFocusLimit();
-  assert.equal(timer.hidden, true);
-  t.mock.timers.tick(10 * 60_000);
-  assert.deepEqual(state.rendered, []);
-  assert.equal(state.announced, 0);
-});
-
-test("away pauses the focus limit, and coming back in rest ends it", (t) => {
-  const { cycle, state, timer } = cycleFixture(t);
-  cycle.startFocusLimit();
-  t.mock.timers.tick(30_000);
-  cycle.pause();
-  state.mode = "away";
-  t.mock.timers.tick(10 * 60_000);
-  state.mode = "focus";
-  cycle.resume();
-  assert.equal(timer.textContent, "01:30");
-  cycle.pause();
-  state.mode = "rest";
-  cycle.resume();
-  assert.equal(timer.hidden, true);
-  t.mock.timers.tick(10 * 60_000);
-  assert.deepEqual(state.rendered, [], "no focus end is announced from rest");
-  assert.equal(state.announced, 0);
-});
-
-test("stopping the cycle during focus keeps its remaining time as a limit", (t) => {
+test("stopping the cycle during focus goes back to rest, with no countdown", (t) => {
   const { cycle, state, timer } = cycleFixture(t);
   cycle.start();
   t.mock.timers.tick(30_000);
+  assert.equal(cycle.remainingMs(), 90_000);
   cycle.stop();
   assert.equal(cycle.isActive(), false);
-  assert.equal(timer.textContent, "01:30");
-  t.mock.timers.tick(90_000);
+  assert.equal(cycle.remainingMs(), null);
   assert.equal(state.mode, "rest");
-  assert.equal(state.announced, 1);
+  assert.equal(timer.hidden, true);
+  assert.equal(state.shown, 1, "reminders held for the rest phase can show now");
+  t.mock.timers.tick(60 * 60_000);
+  assert.deepEqual(state.rendered, ["focus", "rest"], "rest has no limit");
+  assert.equal(state.announced, 0, "stopping by hand is not a focus end");
 });
 
 test("stopping the cycle during rest leaves rest without a limit", (t) => {
@@ -147,6 +104,27 @@ test("stopping the cycle during rest leaves rest without a limit", (t) => {
   assert.equal(timer.hidden, true);
   t.mock.timers.tick(10 * 60_000);
   assert.equal(state.mode, "rest");
+});
+
+test("the end of each focus phase is announced", (t) => {
+  const { cycle, state } = cycleFixture(t);
+  cycle.start();
+  t.mock.timers.tick(2 * 60_000);
+  assert.equal(state.announced, 1);
+  t.mock.timers.tick(60_000);
+  assert.equal(state.announced, 1, "the end of rest is not");
+  t.mock.timers.tick(2 * 60_000);
+  assert.equal(state.announced, 2);
+});
+
+test("the time left survives a pause, for the menu", (t) => {
+  const { cycle, state } = cycleFixture(t);
+  cycle.start();
+  t.mock.timers.tick(20_000);
+  cycle.pause();
+  state.mode = "away";
+  t.mock.timers.tick(5 * 60_000);
+  assert.equal(cycle.remainingMs(), 100_000);
 });
 
 function reminderFixture(t, settings, extra = {}) {

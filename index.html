@@ -11,7 +11,7 @@
     <script type="module" src="/src/main.ts" defer></script>
   </head>
   <body>
-    <main id="scene" class="scene" data-mode="rest" data-controls-hidden="false">
+    <main id="scene" class="scene" data-mode="rest" data-hover="false">
       <section class="desktop-stage" aria-label="桌面小精靈">
         <p id="status-label" class="status-label"><span id="state-name" aria-live="polite">休息中</span> <span id="cycle-timer" class="cycle-timer" aria-live="off" hidden></span></p>
         <canvas class="pet-art" id="pet-canvas" width="128" height="128" role="img" aria-label="休息中的小精靈"></canvas>
@@ -127,7 +127,7 @@
         <form id="cycle-settings-form">
           <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
           <h2 id="cycle-settings-title">專注／休息循環</h2>
-          <p class="privacy-explanation">開始後從專注開始，在專注和休息之間自動切換；循環中不能手動切換狀態。進入暫離時會暫停，回來後接續剩餘時間。程式開啟時是休息狀態，不會自動開始循環。沒有循環時，手動切到專注會依專注時間倒數，時間到回到休息。</p>
+          <p class="privacy-explanation">開始後從專注開始，在專注和休息之間自動切換。進入暫離時會暫停，回來後接續剩餘時間。停止循環會回到休息。程式開啟時是休息狀態，不會自動開始循環。右鍵選單也能開始或停止循環。</p>
           <label for="focus-duration">專注時間（分鐘）</label>
           <input id="focus-duration" type="number" min="1" max="180" step="1" required />
           <label for="rest-duration">休息時間（分鐘）</label>
@@ -233,12 +233,6 @@
           <button type="button" id="clear-data-confirm" class="danger-action">清除並重新啟動</button>
         </div>
       </dialog>
-
-      <nav class="state-controls" aria-label="切換小精靈狀態">
-        <button type="button" data-state="focus" aria-pressed="false">專注</button>
-        <button type="button" data-state="rest" aria-pressed="true">休息</button>
-        <button type="button" data-state="away" aria-pressed="false">暫離</button>
-      </nav>
 
       <div id="context-menu" class="context-menu" role="menu" hidden></div>
     </main>

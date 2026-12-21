@@ -1,6 +1,6 @@
 // Lets clicks on the transparent parts of the desktop window reach the
 // programs underneath. The window takes mouse input only while the pointer is
-// over something visible: the pet's own pixels, its labels and controls.
+// over something visible: the pet's own pixels, its labels and the menu.
 // While clicks go through, the page receives no pointer events; the native
 // side then reports the cursor whenever it is over the window (cursor()).
 

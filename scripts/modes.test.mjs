@@ -9,16 +9,16 @@ import { createReminders } from "../src/reminders.ts";
 
 const pack = parseManifest(JSON.parse(readFileSync(new URL("../public/packs/ryder/manifest.json", import.meta.url), "utf8")), "/packs/ryder/");
 
-test("mode changes from the buttons and the menu", () => {
+test("mode changes from the menu", () => {
   const cases = [
     // current, next, transitioning, cycle → result
-    ["focus", "rest", false, false, "switch"],
-    ["rest", "focus", false, false, "switch"],
-    ["focus", "focus", false, false, "switch"],
-    ["focus", "away", false, false, "begin-away"],
+    // Without a cycle the pet rests: focus only comes with the cycle.
+    ["rest", "focus", false, false, "ignore"],
+    ["away", "focus", false, false, "ignore"],
+    ["rest", "rest", false, false, "switch"],
+    ["rest", "away", false, false, "begin-away"],
     ["rest", "away", false, true, "begin-away"],
     ["away", "away", false, false, "none"],
-    ["away", "focus", false, false, "leave-away"],
     ["away", "rest", false, false, "leave-away"],
     // During a cycle only going away is allowed.
     ["focus", "rest", false, true, "ignore"],
@@ -80,6 +80,7 @@ function app(t, reminderSettings) {
     renderMode,
     showPendingReminders: () => reminders.showPending(),
     pauseVisibleReminder: () => reminders.pauseVisible(),
+    announceFocusEnd: () => {},
   });
   const reminders = createReminders({
     scene, speech,

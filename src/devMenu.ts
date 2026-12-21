@@ -9,7 +9,7 @@ import type { DesktopMode, Mode, ReminderId } from "./types";
 // this only when import.meta.env.DEV, so release builds leave it out.
 export type DevMenuDeps = {
   reminders: Pick<Reminders, "preview" | "isPreviewing" | "pauseVisible" | "showPending">;
-  cycle: Pick<Cycle, "isActive" | "expire">;
+  cycle: Pick<Cycle, "isActive" | "expire" | "start">;
   away: Pick<AwayFlow, "begin">;
   getMode(): Mode;
   setMode(mode: Mode): Promise<void>;
@@ -23,7 +23,9 @@ export function createDevMenu(deps: DevMenuDeps) {
   function switchMode(next: DesktopMode): void {
     if (reminders.isPreviewing()) reminders.pauseVisible();
     if (!cycle.isActive()) {
-      void deps.setMode(next);
+      // Without a cycle the pet already rests; focus comes with the cycle.
+      if (next === "focus") cycle.start();
+      else reminders.showPending();
     } else if (deps.getMode() !== next) {
       // Expire the current phase so the actual cycle settings and cue apply.
       cycle.expire();

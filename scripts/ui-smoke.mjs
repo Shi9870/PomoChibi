@@ -243,7 +243,7 @@ async function runPage(call, port, name) {
   await check("state label", "q('#state-name').textContent", "休息中");
   await check("starts letting clicks through", "JSON.stringify(window.__ignore)", "[true]");
   await js("setCursor(petPoint(true))"); await sleep(400);
-  await check("cursor over the pet takes input", "lastIgnore() + '/' + q('#scene').dataset.controlsHidden", "false/false");
+  await check("cursor over the pet takes input", "lastIgnore() + '/' + q('#scene').dataset.hover", "false/true");
   const clear = JSON.parse(await js("JSON.stringify(petPoint(false))"));
   await js(`setCursor(${JSON.stringify(clear)})`);
   await mouse("mouseMoved", clear); await sleep(400);
@@ -264,17 +264,19 @@ async function runPage(call, port, name) {
   await js("document.body.click()"); await sleep(300);
   await check("closing the menu lets clicks through again", "q('#context-menu').hidden + '/' + lastIgnore()", "true/true");
 
-  // State buttons and the focus limit.
-  await js("q('[data-state=focus]').click()"); await sleep(1200);
-  await check("focus by hand counts down the focus length", "q('#scene').dataset.mode + '/' + q('#cycle-timer').hidden + '/' + /^(49|50):/.test(q('#cycle-timer').textContent)", "focus/false/true");
-  await js("q('[data-state=rest]').click()"); await sleep(300);
-  await check("rest button ends the countdown", "q('#scene').dataset.mode + '/' + q('#state-name').textContent + '/' + q('#cycle-timer').hidden", "rest/休息中/true");
-
-  // Menu.
+  // Menu: no button bar, the cycle starts and stops from here.
+  await check("no button bar under the pet", "document.querySelectorAll('.state-controls, [data-state]').length", 0);
   await js("rightClick()"); await sleep(300);
-  await check("menu items", "menuButtons()", ["切換到專注", "切換到休息", "切換到暫離", "設定", ...(name === "dev" ? ["開發測試 ›"] : []), "隱藏小精靈", "結束程式"]);
+  await check("menu items", "menuButtons()", ["開始循環", "暫離", "設定", ...(name === "dev" ? ["開發測試 ›"] : []), "隱藏小精靈", "結束程式"]);
   await js("document.body.click()"); await sleep(200);
   await check("click outside closes menu", "q('#context-menu').hidden", true);
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('開始循環')"); await sleep(1200);
+  await check("開始循環 starts with focus", "q('#scene').dataset.mode + '/' + q('#context-menu').hidden + '/' + q('#cycle-timer').hidden + '/' + /^(49|50):/.test(q('#cycle-timer').textContent)", "focus/true/false/true");
+  await js("rightClick()"); await sleep(300);
+  await check("during the cycle the menu offers to stop it, with the time left", "menuButtons()[0]", "停止循環（專注剩 50 分）");
+  await js("clickMenu(menuButtons()[0])"); await sleep(300);
+  await check("停止循環 goes back to rest, no countdown", "q('#scene').dataset.mode + '/' + q('#state-name').textContent + '/' + q('#cycle-timer').hidden", "rest/休息中/true");
 
   // Settings navigation.
   await openSettings();
@@ -294,7 +296,9 @@ async function runPage(call, port, name) {
   await check("cycle fields filled", "q('#focus-duration').value + '/' + q('#rest-duration').value + '/' + q('#cycle-toggle').textContent", "50/10/開始循環");
   await js("q('#focus-duration').value = '2'; q('#cycle-toggle').click()"); await sleep(1200);
   await check("cycle starts with focus", "q('#scene').dataset.mode + '/' + q('#cycle-settings').open + '/' + q('#cycle-timer').hidden + '/' + q('#cycle-timer').textContent.slice(0, 2)", "focus/false/false/01");
-  await check("state buttons locked in cycle", "q('[data-state=focus]').disabled", true);
+  await js("rightClick()"); await sleep(300);
+  await check("the menu follows the cycle started in settings", "menuButtons()[0]", "停止循環（專注剩 2 分）");
+  await js("document.body.click()"); await sleep(200);
 
   // Reminders: 取消 goes back without saving.
   await openSettings("reminders");
@@ -339,7 +343,7 @@ async function runPage(call, port, name) {
       `false/${size}/${size}/set_size {"Logical":{"width":320,"height":${height}}}`);
     await followWindow();
     await check(`${size}: the feet stay as far from the bottom edge`, "petFloor()", floor);
-    await check(`${size}: speech stays clear of the buttons`, "q('#speech').getBoundingClientRect().bottom <= q('.state-controls').getBoundingClientRect().top", true);
+    await check(`${size}: speech stays inside the window`, "q('#speech').getBoundingClientRect().bottom <= innerHeight", true);
     await js("setCursor(petPoint(true))"); await sleep(300);
     await check(`${size}: the pet takes input`, "lastIgnore()", false);
     const corner = JSON.parse(await js("JSON.stringify(petPoint(false))"));
@@ -352,7 +356,7 @@ async function runPage(call, port, name) {
   await js("window.__pos = { x: 100, y: 100 }");
   await openSettings("appearance"); await sleep(300);
   await followWindow();
-  await check("near the top, the panel goes below the pet", "q('#scene').dataset.panelSide + '/' + (q('#appearance-settings').getBoundingClientRect().top >= q('.state-controls').getBoundingClientRect().bottom) + '/' + Math.round(innerHeight - q('#appearance-settings').getBoundingClientRect().bottom)", "below/true/8");
+  await check("near the top, the panel goes below the pet", "q('#scene').dataset.panelSide + '/' + (q('#appearance-settings').getBoundingClientRect().top >= q('#pet-canvas').getBoundingClientRect().bottom) + '/' + Math.round(innerHeight - q('#appearance-settings').getBoundingClientRect().bottom)", "below/true/8");
   await check("below: the window's top stays, so the feet keep their place", "Math.round(q('#pet-canvas').getBoundingClientRect().bottom)", 312 - floor);
   await check("below: the pet is still 160 and the panel inside the window", "q('#pet-canvas').getBoundingClientRect().width + '/' + (q('#appearance-settings').getBoundingClientRect().bottom <= innerHeight)", "160/true");
   await escape(); await followWindow();
@@ -404,18 +408,18 @@ async function runPage(call, port, name) {
   await js("q('input[name=info-mode][value=minimal]').click(); q('#appearance-settings-form').requestSubmit()"); await sleep(400); await followWindow();
   await check("極簡 saved", "q('#scene').dataset.info + '/' + localStorage.getItem('pomo-chibi.info-mode.v1')", "minimal/minimal");
   await awayFrom();
-  await check("極簡: once the buttons fade, only the pet is left", "shown('#status-label') + '/' + shown('#speech') + '/' + shown('.state-controls')", "false/false/false", 9000);
+  await check("極簡: a while after the pointer leaves, only the pet is left", "shown('#status-label') + '/' + shown('#speech')", "false/false", 9000);
   await check("極簡: the pet has not moved", "Math.round(q('#pet-canvas').getBoundingClientRect().top)", petTop);
   const labelSpot = JSON.parse(await js("JSON.stringify(centre('#status-label'))"));
   await js(`setCursor(${JSON.stringify(labelSpot)})`); await sleep(300);
   await check("極簡: the hidden state lets clicks through", "lastIgnore()", true);
   await js("setCursor(petPoint(true))"); await sleep(300);
-  await check("極簡: over the pet, the state and buttons come back", "shown('#status-label') + '/' + shown('.state-controls') + '/' + shown('#speech')", "true/true/false");
+  await check("極簡: over the pet, the state comes back", "shown('#status-label') + '/' + shown('#speech')", "true/false");
   await awayFrom();
   await check("極簡: hidden again once the pointer leaves", "shown('#status-label')", false, 9000);
   // The cycle is running, so the state changes by going away and back.
   await js("rightClick()"); await sleep(300);
-  await js("clickMenu('切換到暫離')");
+  await js("clickMenu('暫離')");
   await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
   await escape(); await waitFor("q('#scene').dataset.mode !== 'away'");
   await check("極簡: back from away, the state peeks out without the pointer", "q('#scene').dataset.peek + '/' + shown('#status-label') + '/' + q('#state-name').textContent", "true/true/專注中");
@@ -442,7 +446,7 @@ async function runPage(call, port, name) {
 
   // Going away and coming back.
   await js("rightClick()"); await sleep(300);
-  await js("clickMenu('切換到暫離')"); await sleep(1000);
+  await js("clickMenu('暫離')"); await sleep(1000);
   await check("transition plays", "q('#scene').dataset.transitioning", "true");
   await check("away entrance takes all input", "lastIgnore()", false);
   await check("reaches away", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayStoryStatic + '/' + q('#scene').dataset.awayStorySign", "away/true/true", 15000);
@@ -545,14 +549,14 @@ async function runPage(call, port, name) {
     const awayFrameHash = "(() => { const c = q('#away-story-frame'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) | 0; return h; })()";
     const stillFor = `(async () => { const seen = new Set(); for (let i = 0; i < 15; i++) { seen.add(${awayFrameHash}); await new Promise((r) => setTimeout(r, 100)); } return seen.size; })()`;
     await js("rightClick()"); await sleep(300);
-    await js("clickMenu('切換到暫離')"); await sleep(1500);
+    await js("clickMenu('暫離')"); await sleep(1500);
     await check("reduced motion: away holds the sign at once", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayStorySign + '/' + q('#away-story-message').textContent", "away/true/主人暫離中");
     await check("reduced motion: the sign does not move", stillFor, 1);
     await escape(); await sleep(800);
     await openSettings("away");
     await js("document.querySelectorAll('.scene-card')[1].click(); q('#away-settings-form').requestSubmit()"); await sleep(300);
     await js("rightClick()"); await sleep(300);
-    await js("clickMenu('切換到暫離')"); await sleep(1500);
+    await js("clickMenu('暫離')"); await sleep(1500);
     await check("reduced motion: bathing holds one drawn frame", `q('#scene').dataset.mode + '/' + (${canvasDrawn("#away-story-frame", 1000)})`, "away/true");
     await check("reduced motion: bathing does not move", stillFor, 1);
     // Turning the setting off while away starts the scene at once.

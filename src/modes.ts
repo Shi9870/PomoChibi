@@ -41,13 +41,15 @@ export type ModeChange =
   | "switch";
 
 /**
- * What a request to change mode (state buttons, right-click menu) does. While
- * the away transition plays, every request is ignored; during a cycle the
- * cycle decides between focus and rest, so only going away is allowed.
+ * What a request to change mode (right-click menu, developer menu) does. While
+ * the away transition plays, every request is ignored. Focus and rest belong
+ * to the cycle: without one the pet rests, and during one the cycle decides,
+ * so on the desktop only going away is left.
  */
 export function modeChange(current: Mode, next: Mode, transitioning: boolean, cycleActive: boolean): ModeChange {
   if (transitioning) return "ignore";
   if (cycleActive && next !== "away") return "ignore";
+  if (next === "focus") return "ignore";
   if (next === "away") return current === "away" ? "none" : "begin-away";
   if (current === "away") return "leave-away";
   return "switch";
