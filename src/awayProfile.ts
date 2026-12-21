@@ -19,6 +19,11 @@ export const AWAY_MESSAGE_MAX_LENGTH = 20;
 export const limitAwayMessage = (text: string): string =>
   Array.from(text).slice(0, AWAY_MESSAGE_MAX_LENGTH).join("");
 
+export const AWAY_PROFILES: readonly AwayProfileId[] = ["default", "bathing", "eating", "cooking"];
+export const AWAY_PROFILE_LABELS: Record<AwayProfileId, string> = {
+  default: "預設", bathing: "洗澡", eating: "吃飯", cooking: "煮飯",
+};
+
 export function normalizeAwayProfile(profile: string | null | undefined): AwayProfileId {
   return profile === "bathing" || profile === "eating" || profile === "cooking" ? profile : "default";
 }

@@ -399,5 +399,10 @@ export function createSettings(deps: SettingsDeps) {
       closeContextMenu();
       showHome();
     },
+    /** Opens one page straight from the menu; ‹ 返回 then leads to the home page. */
+    openPage(page: string): void {
+      closeContextMenu();
+      openPage(page);
+    },
   };
 }

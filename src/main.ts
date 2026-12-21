@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAwayFlow } from "./awayFlow";
-import { storedAwayProfile } from "./awayProfile";
+import { saveAwayProfile, storedAwayMessage, storedAwayProfile } from "./awayProfile";
 import { createAwayStage } from "./awayStage";
 import { createClickThrough, type Hit, type Point } from "./clickThrough";
 import { createContextMenu } from "./contextMenu";
@@ -16,6 +16,7 @@ import { createFrameLoader, loadPack, type Pack } from "./pack";
 import { createPetHover } from "./petHover";
 import { storedPetSize, type PetSize } from "./petSize";
 import { createReminders } from "./reminders";
+import { drawSceneThumbnail } from "./sceneThumbnails";
 import { createSettings } from "./settings";
 import type { DesktopMode, Mode } from "./types";
 import { createWindowManager, type PanelSide } from "./windowManager";
@@ -189,8 +190,18 @@ const menu = createContextMenu({
   away,
   getMode: currentMode,
   setMode,
-  cycleLabel,
+  cycleItem,
   toggleCycle,
+  awayProfile: storedAwayProfile,
+  chooseAway: (profile) => {
+    saveAwayProfile(profile, storedAwayMessage());
+    stage.applyProfile(profile);
+    void setMode("away");
+  },
+  editAwaySign: () => settings.openPage("away"),
+  drawAwayThumbnail: (profile, canvas) => {
+    if (pack) drawSceneThumbnail(pack, profile, canvas).catch((error: unknown) => console.error("Scene picture failed to load", error));
+  },
   hasWakeConsent: hasActivityWakeConsent,
   openSettings: () => settings.openHome(),
   devMenu: import.meta.env.DEV
@@ -249,11 +260,11 @@ async function setMode(nextMode: Mode): Promise<void> {
 }
 
 /** The menu's first item: 開始循環, or 停止循環 with the phase and the minutes left. */
-function cycleLabel(): string {
+function cycleItem(): { label: string; detail?: string } {
   const left = cycle.remainingMs();
-  if (left === null) return "開始循環";
+  if (left === null) return { label: "開始循環" };
   const minutes = Math.max(1, Math.ceil(left / 60_000));
-  return `停止循環（${mode === "focus" ? "專注" : "休息"}剩 ${minutes} 分）`;
+  return { label: "停止循環", detail: `${mode === "focus" ? "專注" : "休息"}剩 ${minutes} 分` };
 }
 
 function toggleCycle(): void {

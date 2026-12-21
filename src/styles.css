@@ -41,6 +41,12 @@ button { font: inherit; color: inherit; }
 .context-menu[hidden] { display: none; }
 .context-menu button { display: block; width: 100%; text-align: left; }
 .context-menu button:disabled { opacity: .48; cursor: not-allowed; }
+.context-menu .menu-detail { display: block; color: #665475; font-size: 12px; font-variant-numeric: tabular-nums; }
+.context-menu button[aria-expanded="true"], .context-submenu button[aria-checked="true"] { background: #ded2e7; color: #47334f; font-weight: 700; }
+.context-submenu { z-index: 21; }
+.context-submenu button[data-away-profile] { display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 5px; }
+.context-submenu .menu-thumbnail { flex: none; width: 28px; height: 28px; border-radius: 6px; background: #f6f1e6; }
+.context-submenu .menu-separator { height: 1px; margin: 4px 6px; border: 0; background: rgba(66, 49, 73, .14); }
 .settings-dialog {
   inset: var(--dialog-inset, 0);
   width: min(300px, calc(var(--visible-width, 100vw) - 24px));

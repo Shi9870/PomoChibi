@@ -149,6 +149,9 @@ const PAGE_HELPERS = `
   window.q = (s) => document.querySelector(s);
   window.menuButtons = () => [...document.querySelectorAll('#context-menu button')].map((b) => b.textContent);
   window.clickMenu = (label) => [...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === label).click();
+  // 暫離 › opens the scene list; pick a scene there (the saved one by default).
+  window.clickAway = (profile) => { clickMenu('暫離 ›'); q(profile ? '.context-submenu [data-away-profile=' + profile + ']' : '.context-submenu [aria-checked=true]').click(); };
+  window.submenuButtons = () => [...document.querySelectorAll('.context-submenu button')].map((b) => b.textContent + (b.getAttribute('aria-checked') === 'true' ? '*' : ''));
   window.rightClick = () => window.dispatchEvent(new MouseEvent('contextmenu', { clientX: 150, clientY: 120, bubbles: true, cancelable: true }));
   window.alphaCount = (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; };
   window.petPixels = () => alphaCount(q('#pet-canvas'));
@@ -267,14 +270,14 @@ async function runPage(call, port, name) {
   // Menu: no button bar, the cycle starts and stops from here.
   await check("no button bar under the pet", "document.querySelectorAll('.state-controls, [data-state]').length", 0);
   await js("rightClick()"); await sleep(300);
-  await check("menu items", "menuButtons()", ["開始循環", "暫離", "設定", ...(name === "dev" ? ["開發測試 ›"] : []), "隱藏小精靈", "結束程式"]);
+  await check("menu items", "menuButtons()", ["開始循環", "暫離 ›", "設定", ...(name === "dev" ? ["開發測試 ›"] : []), "隱藏小精靈", "結束程式"]);
   await js("document.body.click()"); await sleep(200);
   await check("click outside closes menu", "q('#context-menu').hidden", true);
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('開始循環')"); await sleep(1200);
   await check("開始循環 starts with focus", "q('#scene').dataset.mode + '/' + q('#context-menu').hidden + '/' + q('#cycle-timer').hidden + '/' + /^(49|50):/.test(q('#cycle-timer').textContent)", "focus/true/false/true");
   await js("rightClick()"); await sleep(300);
-  await check("during the cycle the menu offers to stop it, with the time left", "menuButtons()[0]", "停止循環（專注剩 50 分）");
+  await check("during the cycle the menu offers to stop it, with the time left", "menuButtons()[0]", "停止循環專注剩 50 分");
   await js("clickMenu(menuButtons()[0])"); await sleep(300);
   await check("停止循環 goes back to rest, no countdown", "q('#scene').dataset.mode + '/' + q('#state-name').textContent + '/' + q('#cycle-timer').hidden", "rest/休息中/true");
 
@@ -297,7 +300,7 @@ async function runPage(call, port, name) {
   await js("q('#focus-duration').value = '2'; q('#cycle-toggle').click()"); await sleep(1200);
   await check("cycle starts with focus", "q('#scene').dataset.mode + '/' + q('#cycle-settings').open + '/' + q('#cycle-timer').hidden + '/' + q('#cycle-timer').textContent.slice(0, 2)", "focus/false/false/01");
   await js("rightClick()"); await sleep(300);
-  await check("the menu follows the cycle started in settings", "menuButtons()[0]", "停止循環（專注剩 2 分）");
+  await check("the menu follows the cycle started in settings", "menuButtons()[0]", "停止循環專注剩 2 分");
   await js("document.body.click()"); await sleep(200);
 
   // Reminders: 取消 goes back without saving.
@@ -419,7 +422,7 @@ async function runPage(call, port, name) {
   await check("極簡: hidden again once the pointer leaves", "shown('#status-label')", false, 9000);
   // The cycle is running, so the state changes by going away and back.
   await js("rightClick()"); await sleep(300);
-  await js("clickMenu('暫離')");
+  await js("clickAway()");
   await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
   await escape(); await waitFor("q('#scene').dataset.mode !== 'away'");
   await check("極簡: back from away, the state peeks out without the pointer", "q('#scene').dataset.peek + '/' + shown('#status-label') + '/' + q('#state-name').textContent", "true/true/專注中");
@@ -444,9 +447,32 @@ async function runPage(call, port, name) {
   await js("q('#away-message-input').value = '去倒水馬上回來'; q('#away-message-input').dispatchEvent(new Event('input')); q('#away-settings-form').requestSubmit()"); await sleep(300);
   await check("away message saved", "q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1')", "去倒水馬上回來/去倒水馬上回來");
 
+  // 暫離 › in the menu: the scenes open beside it and go away at once.
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('暫離 ›')"); await sleep(600);
+  await check("暫離 › lists the scenes, the saved one marked", "submenuButtons()", ["預設*", "洗澡", "吃飯", "煮飯", "修改牌子文字…"]);
+  await check("the list sits beside the menu, inside the window", "(() => { const m = q('#context-menu').getBoundingClientRect(), s = q('.context-submenu').getBoundingClientRect(); return ((s.left >= m.right) || (s.right <= m.left)) + '/' + (s.left >= 0 && s.right <= innerWidth && s.bottom <= innerHeight); })()", "true/true");
+  await check("each scene has its small picture", "[...document.querySelectorAll('.context-submenu canvas')].map((c) => alphaCount(c) > 500).join(',')", "true,true,true,true");
+  await js("[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '設定').dispatchEvent(new PointerEvent('pointerenter'))"); await sleep(200);
+  await check("pointing at another item puts the list away", "q('.context-submenu').hidden + '/' + q('#context-menu').hidden", "true/false");
+  await js("clickMenu('暫離 ›')"); await sleep(300);
+  await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
+  await check("修改牌子文字… opens the away page", "q('#context-menu').hidden + '/' + q('#away-settings').open", "true/true");
+  await escape(); await escape();
+  await js("rightClick()"); await sleep(300);
+  await js("clickAway('eating')");
+  await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
+  await check("choosing 吃飯 goes away with it and keeps the choice", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile + '/' + localStorage.getItem('pomo-chibi.away-profile.v1')", "away/eating/eating");
+  await js("rightClick()"); await waitFor("q('#scene').dataset.mode !== 'away'"); await sleep(600);
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('暫離 ›')"); await sleep(300);
+  await check("next time 吃飯 is the marked one", "submenuButtons().join(',')", "預設,洗澡,吃飯*,煮飯,修改牌子文字…");
+  await js("document.body.click()"); await sleep(200);
+  await check("a click outside closes both", "q('#context-menu').hidden + '/' + q('.context-submenu').hidden", "true/true");
+
   // Going away and coming back.
   await js("rightClick()"); await sleep(300);
-  await js("clickMenu('暫離')"); await sleep(1000);
+  await js("clickAway('default')"); await sleep(1000);
   await check("transition plays", "q('#scene').dataset.transitioning", "true");
   await check("away entrance takes all input", "lastIgnore()", false);
   await check("reaches away", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayStoryStatic + '/' + q('#scene').dataset.awayStorySign", "away/true/true", 15000);
@@ -549,14 +575,14 @@ async function runPage(call, port, name) {
     const awayFrameHash = "(() => { const c = q('#away-story-frame'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) | 0; return h; })()";
     const stillFor = `(async () => { const seen = new Set(); for (let i = 0; i < 15; i++) { seen.add(${awayFrameHash}); await new Promise((r) => setTimeout(r, 100)); } return seen.size; })()`;
     await js("rightClick()"); await sleep(300);
-    await js("clickMenu('暫離')"); await sleep(1500);
+    await js("clickAway()"); await sleep(1500);
     await check("reduced motion: away holds the sign at once", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayStorySign + '/' + q('#away-story-message').textContent", "away/true/主人暫離中");
     await check("reduced motion: the sign does not move", stillFor, 1);
     await escape(); await sleep(800);
     await openSettings("away");
     await js("document.querySelectorAll('.scene-card')[1].click(); q('#away-settings-form').requestSubmit()"); await sleep(300);
     await js("rightClick()"); await sleep(300);
-    await js("clickMenu('暫離')"); await sleep(1500);
+    await js("clickAway()"); await sleep(1500);
     await check("reduced motion: bathing holds one drawn frame", `q('#scene').dataset.mode + '/' + (${canvasDrawn("#away-story-frame", 1000)})`, "away/true");
     await check("reduced motion: bathing does not move", stillFor, 1);
     // Turning the setting off while away starts the scene at once.
