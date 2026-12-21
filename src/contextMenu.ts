@@ -7,7 +7,9 @@ import type { createWindowManager } from "./windowManager";
 // The right-click menu. On the desktop it opens a menu fitted inside the part
 // of the window that is on screen; during the away transition a right click
 // cancels it, and on the away screen it brings the pet back. Its 暫離 item
-// opens a submenu of the away scenes beside it, on whichever side has room.
+// opens a submenu of the away scenes beside it, on whichever side has room;
+// outside a cycle its 狀態 item opens one of what the pet does while resting.
+const REST_ACTIVITIES = [["rest", "休息中"], ["game", "遊戲中"]] as const;
 type WindowManager = ReturnType<typeof createWindowManager>;
 export type MenuArea = Awaited<ReturnType<WindowManager["visibleDesktop"]>>;
 
@@ -22,10 +24,13 @@ export type ContextMenuDeps = {
   /** 開始循環, or 停止循環 with the phase and time left as a second line. */
   cycleItem(): { label: string; detail?: string };
   toggleCycle(): void;
+  /** 狀態 ›: what the pet does while resting; null hides the item (during a cycle). */
+  restActivity(): "rest" | "game" | null;
+  chooseRestActivity(activity: "rest" | "game"): void;
   awayProfile(): AwayProfileId;
   /** Saves the scene and goes away with it. */
   chooseAway(profile: AwayProfileId): void;
-  /** Opens 設定 › 暫離情境, where the default sign's text is edited. */
+  /** Opens the page where the default sign's and the scenes' notice texts are edited. */
   editAwaySign(): void;
   drawAwayThumbnail(profile: AwayProfileId, canvas: HTMLCanvasElement): void;
   hasWakeConsent(): boolean;
@@ -41,15 +46,17 @@ export function createContextMenu(deps: ContextMenuDeps) {
   const submenu = document.createElement("div");
   submenu.className = "context-menu context-submenu";
   submenu.role = "menu";
-  submenu.ariaLabel = "暫離情境";
   submenu.hidden = true;
   element.after(submenu);
   let area: MenuArea | null = null;
 
+  let submenuAnchor: HTMLElement | null = null;
+
   function closeSubmenu(): void {
     submenu.hidden = true;
     submenu.replaceChildren();
-    element.querySelector("[aria-haspopup]")?.setAttribute("aria-expanded", "false");
+    submenuAnchor?.setAttribute("aria-expanded", "false");
+    submenuAnchor = null;
   }
 
   function close(): void {
@@ -70,7 +77,7 @@ export function createContextMenu(deps: ContextMenuDeps) {
     return button;
   }
 
-  // Beside the menu, level with its 暫離 item; over the menu if neither side has room.
+  // Beside the menu, level with its item; over the menu if neither side has room.
   function placeSubmenu(anchor: HTMLElement, at: MenuArea): void {
     submenu.style.maxHeight = (at.height - 16) + "px";
     submenu.style.left = "0px";
@@ -89,8 +96,30 @@ export function createContextMenu(deps: ContextMenuDeps) {
     submenu.style.top = y + "px";
   }
 
-  function openSubmenu(anchor: HTMLButtonElement): void {
-    if (!area || !submenu.hidden) return;
+  /** Opens the list for an item; another item's list closes first. */
+  function openSubmenu(anchor: HTMLButtonElement, fill: () => void): void {
+    if (!area || submenuAnchor === anchor) return;
+    closeSubmenu();
+    submenuAnchor = anchor;
+    submenu.ariaLabel = anchor.dataset.submenu ?? "";
+    fill();
+    anchor.setAttribute("aria-expanded", "true");
+    placeSubmenu(anchor, area);
+  }
+
+  function fillRestActivities(): void {
+    const current = deps.restActivity();
+    for (const [activity, label] of REST_ACTIVITIES) {
+      const button = addButton(label, () => {
+        close();
+        deps.chooseRestActivity(activity);
+      }, false, submenu);
+      button.role = "menuitemradio";
+      button.setAttribute("aria-checked", String(activity === current));
+    }
+  }
+
+  function fillAwayScenes(): void {
     const current = deps.awayProfile();
     for (const profile of AWAY_PROFILES) {
       const button = addButton("", () => {
@@ -109,12 +138,23 @@ export function createContextMenu(deps: ContextMenuDeps) {
       deps.drawAwayThumbnail(profile, picture);
     }
     submenu.append(Object.assign(document.createElement("hr"), { className: "menu-separator" }));
-    addButton("修改牌子文字…", () => {
+    addButton("修改告示文字…", () => {
       close();
       deps.editAwaySign();
     }, false, submenu);
-    anchor.setAttribute("aria-expanded", "true");
-    placeSubmenu(anchor, area);
+  }
+
+  /** An item that opens a list beside the menu when pointed at or clicked. */
+  function addSubmenuItem(label: string, name: string, fill: () => void): HTMLButtonElement {
+    const button = addButton(label, () => {
+      openSubmenu(button, fill);
+      submenu.querySelector<HTMLButtonElement>("[aria-checked=true]")?.focus({ preventScroll: true });
+    });
+    button.dataset.submenu = name;
+    button.setAttribute("aria-haspopup", "menu");
+    button.setAttribute("aria-expanded", "false");
+    button.addEventListener("pointerenter", () => openSubmenu(button, fill));
+    return button;
   }
 
   function place(event: MouseEvent, width: number, area: MenuArea): void {
@@ -178,22 +218,17 @@ export function createContextMenu(deps: ContextMenuDeps) {
     if (cycle.detail) {
       cycleButton.append(Object.assign(document.createElement("span"), { className: "menu-detail", textContent: cycle.detail }));
     }
-    // Pointing at it already opens the list, so a click keeps it open.
-    const awayButton = addButton("暫離 ›", () => {
-      openSubmenu(awayButton);
-      submenu.querySelector<HTMLButtonElement>("[aria-checked=true]")?.focus({ preventScroll: true });
-    });
-    awayButton.setAttribute("aria-haspopup", "menu");
-    awayButton.setAttribute("aria-expanded", "false");
-    awayButton.addEventListener("pointerenter", () => openSubmenu(awayButton));
+    // Pointing at these already opens their list, so a click keeps it open.
+    if (deps.restActivity() !== null) addSubmenuItem("狀態 ›", "狀態", fillRestActivities);
+    addSubmenuItem("暫離 ›", "暫離情境", fillAwayScenes);
     addButton("設定", deps.openSettings);
     const devMenu = deps.devMenu;
     if (devMenu) addButton(devMenu.label, () => devMenu.open(menu, event, visible));
     addButton("隱藏小精靈", () => void hideCompanion());
     addButton("結束程式", () => void appWindow.close());
-    // Pointing at another item puts the scene list away again.
-    for (const button of element.querySelectorAll<HTMLButtonElement>("button")) {
-      if (button !== awayButton) button.addEventListener("pointerenter", closeSubmenu);
+    // Pointing at an item without a list puts the open list away again.
+    for (const button of element.querySelectorAll<HTMLButtonElement>("button:not([aria-haspopup])")) {
+      button.addEventListener("pointerenter", closeSubmenu);
     }
 
     place(event, 150, visible);

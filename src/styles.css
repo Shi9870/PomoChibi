@@ -86,6 +86,12 @@ button { font: inherit; color: inherit; }
 .reminder-option > label:not(.consent-option) { margin-top: 8px; font-size: 13px; }
 .settings-dialog input:disabled { background: #eee9ef; color: #655b6b; }
 .character-count { margin: 5px 0 14px; color: #6a606f; text-align: right; font-size: 12px; }
+.notice-editor { margin: 0 0 6px; padding: 0; border: 0; }
+.notice-editor legend { margin-bottom: 7px; padding: 0; color: #52475a; }
+.notice-row { display: grid; grid-template-columns: 2.4em minmax(0, 1fr) 3.6em; align-items: center; gap: 6px; margin-bottom: 7px; }
+.settings-dialog .notice-row label { margin: 0; }
+.settings-dialog .notice-row input { padding: 7px 8px; }
+.notice-count { color: #6a606f; font-size: 12px; text-align: right; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .dialog-actions button { padding: 7px 12px; border: 1px solid #d5cbd8; border-radius: 8px; background: transparent; cursor: pointer; }
 .dialog-actions .primary-action { border-color: #51405b; background: #51405b; color: white; }

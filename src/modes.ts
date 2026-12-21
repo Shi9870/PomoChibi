@@ -9,20 +9,33 @@ export const modeCopy: Record<Mode, { label: string; speech: string }> = {
   away: { label: "暫離中", speech: "主人暫離中" },
 };
 
+/**
+ * 遊戲中 (狀態 › in the right-click menu): a way of resting, chosen only
+ * outside a cycle. `gaming` below means it is chosen and applies now.
+ */
+export const gameCopy = { label: "遊戲中", speech: "打一場放鬆一下。" };
+
+/** The state name above the pet. */
+export function labelFor(mode: Mode, gaming = false): string {
+  return gaming && mode === "rest" ? gameCopy.label : modeCopy[mode].label;
+}
+
 /** The speech bubble: a visible reminder wins; the away screen has none. */
-export function speechFor(mode: Mode, reminderText: string | null): string {
-  return mode === "away" ? "" : reminderText ?? modeCopy[mode].speech;
+export function speechFor(mode: Mode, reminderText: string | null, gaming = false): string {
+  if (mode === "away") return "";
+  return reminderText ?? (gaming && mode === "rest" ? gameCopy.speech : modeCopy[mode].speech);
 }
 
 /** What the desktop pet plays: the reminder action while one is visible, otherwise the mode's animation. */
-export function desktopStateFor(mode: Mode, activeReminders: readonly ReminderId[]): DesktopState {
+export function desktopStateFor(mode: Mode, activeReminders: readonly ReminderId[], gaming = false): DesktopState {
   if (mode === "away") return "hidden";
   const water = activeReminders.includes("water");
   const movement = activeReminders.includes("movement");
   if (water && movement) return "water movement";
   if (water) return "water";
   if (movement) return "movement";
-  return mode === "rest" ? "rest" : "focus";
+  if (mode === "rest") return gaming ? "game" : "rest";
+  return "focus";
 }
 
 /** Reminders wait while away (or going away) and, during a cycle, until the rest phase. */

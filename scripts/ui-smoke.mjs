@@ -297,7 +297,7 @@ async function runPage(call, port, name) {
   // Menu: no button bar, the cycle starts and stops from here.
   await check("no button bar under the pet", "document.querySelectorAll('.state-controls, [data-state]').length", 0);
   await js("rightClick()"); await sleep(300);
-  await check("menu items", "menuButtons()", ["開始循環", "暫離 ›", "設定", ...(name === "dev" ? ["開發測試 ›"] : []), "隱藏小精靈", "結束程式"]);
+  await check("menu items", "menuButtons()", ["開始循環", "狀態 ›", "暫離 ›", "設定", ...(name === "dev" ? ["開發測試 ›"] : []), "隱藏小精靈", "結束程式"]);
   await js("document.body.click()"); await sleep(200);
   await check("click outside closes menu", "q('#context-menu').hidden", true);
   await js("rightClick()"); await sleep(300);
@@ -307,6 +307,27 @@ async function runPage(call, port, name) {
   await check("during the cycle the menu offers to stop it, with the time left", "menuButtons()[0]", "停止循環專注剩 50 分");
   await js("clickMenu(menuButtons()[0])"); await sleep(300);
   await check("停止循環 goes back to rest, no countdown", "q('#scene').dataset.mode + '/' + q('#state-name').textContent + '/' + q('#cycle-timer').hidden", "rest/休息中/true");
+
+  // 狀態 ›, outside a cycle: 遊戲中 is a way of resting.
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('狀態 ›')"); await sleep(300);
+  await check("狀態 › lists rest and the game, rest marked", "submenuButtons()", ["休息中*", "遊戲中"]);
+  await js("[...document.querySelectorAll('.context-submenu button')].find((b) => b.textContent === '遊戲中').click()"); await sleep(400);
+  await check("遊戲中 names itself and plays the game", "q('#state-name').textContent + '/' + q('#pet-canvas').getAttribute('aria-label') + '/' + q('#context-menu').hidden", "遊戲中/打遊戲中的小精靈/true");
+  await check("the game moves", "petVariety(1500).then((n) => n > 1)", true);
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('狀態 ›')"); await sleep(300);
+  await check("now 遊戲中 is the marked one", "submenuButtons().join(',')", "休息中,遊戲中*");
+  await js("[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '暫離 ›').dispatchEvent(new PointerEvent('pointerenter'))"); await sleep(300);
+  await check("pointing at 暫離 › swaps the list", "submenuButtons()[0] + '/' + q('.context-submenu').getAttribute('aria-label')", "預設*/暫離情境");
+  await js("document.body.click()"); await sleep(200);
+  // A cycle puts it aside: no 狀態 during one, and plain rest after it.
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('開始循環')"); await sleep(600);
+  await js("rightClick()"); await sleep(300);
+  await check("no 狀態 during a cycle", "menuButtons().includes('狀態 ›')", false);
+  await js("clickMenu(menuButtons()[0])"); await sleep(300);
+  await check("after the cycle it is plain rest again", "q('#state-name').textContent", "休息中");
 
   // Settings navigation.
   await openSettings();
@@ -479,7 +500,7 @@ async function runPage(call, port, name) {
   await js("q('input[name=info-mode][value=timer]').click(); q('#appearance-settings-form').requestSubmit()"); await sleep(400); await followWindow();
   await check("back to 計時", "q('#scene').dataset.info + '/' + shown('#speech')", "timer/false");
 
-  // The default sign's text: its own page, from 暫離 › 修改牌子文字…; the scenes are no longer in 設定.
+  // The notice texts: their own page, from 暫離 › 修改告示文字…; the scenes are no longer in 設定.
   await openSettings();
   await check("設定 has no away page any more", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,外觀,隱私,清除所有資料");
   await escape();
@@ -489,18 +510,27 @@ async function runPage(call, port, name) {
   await check("sign page", "q('#away-settings').open + '/' + q('#away-message-input').value + '/' + q('#away-message-count').textContent + '/' + q('#settings-home').open", "true/主人暫離中/5 / 20/false");
   await js("q('#away-message-input').value = '去倒水馬上回來'; q('#away-message-input').dispatchEvent(new Event('input')); q('#away-settings-form').requestSubmit()"); await sleep(300);
   await check("away message saved, the scene kept", "q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1') + '/' + q('#away-settings').open + '/' + q('#settings-home').open + '/' + lastIgnore()", "去倒水馬上回來/去倒水馬上回來/false/false/true");
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('暫離 ›')"); await sleep(300);
+  await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
+  await check("the other scenes' notices show the pack's text as the hint",
+    "[...document.querySelectorAll('[data-notice-scene]')].map((i) => i.placeholder + '=' + i.value).join(',') + '/' + document.activeElement.id",
+    "在洗澡非禮勿視=,吃飯中，等我一下=,煮飯中，馬上回來=,如廁中，馬上回來=/away-message-input");
+  await check("the whole page fits, down to 儲存", "(() => { const d = q('#away-settings'); d.scrollTop = d.scrollHeight; const b = q('#away-settings .primary-action').getBoundingClientRect(); return b.bottom <= innerHeight && b.top >= 0; })()", true);
+  await js("q('#notice-input-eating').value = '吃拉麵中'; q('#notice-input-eating').dispatchEvent(new Event('input')); q('#away-settings-form').requestSubmit()"); await sleep(300);
+  await check("a scene's notice is saved on its own", "localStorage.getItem('pomo-chibi.away-notices.v1') + '/' + localStorage.getItem('pomo-chibi.away-message.v1')", '{"eating":"吃拉麵中"}/去倒水馬上回來');
 
   // 暫離 › in the menu: the scenes open beside it and go away at once.
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(600);
-  await check("暫離 › lists the scenes, the saved one marked", "submenuButtons()", ["預設*", "洗澡", "吃飯", "煮飯", "如廁", "修改牌子文字…"]);
+  await check("暫離 › lists the scenes, the saved one marked", "submenuButtons()", ["預設*", "洗澡", "吃飯", "煮飯", "如廁", "修改告示文字…"]);
   await check("the list sits beside the menu, inside the window", "(() => { const m = q('#context-menu').getBoundingClientRect(), s = q('.context-submenu').getBoundingClientRect(); return ((s.left >= m.right) || (s.right <= m.left)) + '/' + (s.left >= 0 && s.right <= innerWidth && s.bottom <= innerHeight); })()", "true/true");
   await check("each scene has its small picture", "[...document.querySelectorAll('.context-submenu canvas')].map((c) => alphaCount(c) > 500).join(',')", "true,true,true,true,true");
   await js("[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '設定').dispatchEvent(new PointerEvent('pointerenter'))"); await sleep(200);
   await check("pointing at another item puts the list away", "q('.context-submenu').hidden + '/' + q('#context-menu').hidden", "true/false");
   await js("clickMenu('暫離 ›')"); await sleep(300);
   await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
-  await check("修改牌子文字… opens the sign page", "q('#context-menu').hidden + '/' + q('#away-settings').open", "true/true");
+  await check("修改告示文字… opens the notice page", "q('#context-menu').hidden + '/' + q('#away-settings').open", "true/true");
   await escape();
   await check("Esc closes it, not back to a home page", "q('#away-settings').open + '/' + q('#settings-home').open", "false/false");
   await js("rightClick()"); await sleep(300);
@@ -510,7 +540,12 @@ async function runPage(call, port, name) {
   await js("rightClick()"); await waitFor("q('#scene').dataset.mode !== 'away'"); await sleep(600);
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);
-  await check("next time 吃飯 is the marked one", "submenuButtons().join(',')", "預設,洗澡,吃飯*,煮飯,如廁,修改牌子文字…");
+  await check("next time 吃飯 is the marked one", "submenuButtons().join(',')", "預設,洗澡,吃飯*,煮飯,如廁,修改告示文字…");
+  await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
+  await check("the page now starts at 吃飯's notice", "document.activeElement.id + '/' + q('#notice-input-eating').value", "notice-input-eating/吃拉麵中");
+  await escape();
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('暫離 ›')"); await sleep(300);
   await js("document.body.click()"); await sleep(200);
   await check("a click outside closes both", "q('#context-menu').hidden + '/' + q('.context-submenu').hidden", "true/true");
 
@@ -594,7 +629,8 @@ async function runPage(call, port, name) {
     await check("tray wake uses the actual preview", "q('#scene').dataset.awayReturning + '/' + q('#scene').dataset.awayProfile", "true/cooking");
     await check("back from away via tray", "q('#scene').dataset.mode", "focus");
     await devMenu();
-    await check("dev menu", "menuButtons().length", 12);
+    await check("dev menu", "menuButtons().length", 13);
+    await check("遊戲變化動作 only while 遊戲中", "[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '遊戲變化動作').disabled", true);
     await js("clickMenu('喝水提醒')"); await sleep(300);
     await check("water reminder preview", "q('#scene').dataset.reminding + '/' + q('#speech').textContent", "true/喝口水吧！");
     await check("計時 still shows the reminder's text", "q('#scene').dataset.info + '/' + shown('#speech')", "timer/true");
@@ -627,6 +663,7 @@ async function runPage(call, port, name) {
   await js(PAGE_HELPERS);
   await check("clearing returns the pet to the standard size", "q('#pet-canvas').getBoundingClientRect().width + '/' + localStorage.getItem('pomo-chibi.pet-size.v1')", "128/null");
   await check("clearing returns to 計時", "q('#scene').dataset.info + '/' + localStorage.getItem('pomo-chibi.info-mode.v1')", "timer/null");
+  await check("clearing removes the notices of your own", "localStorage.getItem('pomo-chibi.away-notices.v1')", null);
   await check("confirm asks to clear, then the page starts over", "sessionStorage.getItem('__cleared') + '/' + q('#scene').dataset.mode + '/' + q('#clear-data').open + '/' + q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1')", "1/rest/false/主人暫離中/null");
   await js("localStorage.clear()");
 

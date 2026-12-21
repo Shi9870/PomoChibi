@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { createDesktopPlayer, createRestPicker, desktopActionIds, loadDesktopFrames, reminderDurationMs, reminderTiming } from "../src/desktopPet.ts";
+import { createDesktopPlayer, createRestPicker, createVariationPicker, desktopActionIds, GAME_VARIATIONS, loadDesktopFrames, reminderDurationMs, reminderTiming } from "../src/desktopPet.ts";
 import { parseManifest } from "../src/pack.ts";
 
 const manifestUrl = new URL("../public/packs/ryder/manifest.json", import.meta.url);
@@ -46,7 +46,9 @@ function seeded(seed) {
 
 test("the desktop actions and their timings", () => {
   assert.deepEqual(desktopActionIds(pack),
-    ["idle", "focus", "rest", "rest-game", "rest-game-start", "rest-game-end", "rest-stretch", "rest-plane", "drink", "walk-start", "walk-loop"]);
+    ["idle", "focus", "rest", "rest-game", "rest-game-start", "rest-game-end",
+      "game-cheer", "game-frustrated", "game-lean", "game-neck", "game-focus",
+      "rest-stretch", "rest-plane", "drink", "walk-start", "walk-loop"]);
   assert.equal(pack.actions["rest-game"].start, "rest-game-start");
   assert.equal(pack.actions["rest-game"].end, "rest-game-end");
   assert.equal(total("drink"), 4800);
@@ -384,4 +386,100 @@ test("skipping the game (developer menu) still plays its exit, once", (t) => {
   assert.equal(seen.filter((frame) => frame === "rest-game-end/00.png").length, 1);
   assert.equal(seen.at(-1), "rest/00.png");
   player.stop();
+});
+
+// 遊戲中: the test pack's game (600 ms entry, 3 x 200 ms exit) with the real variations.
+function gameStatePlayer(t, options = {}) {
+  const clock = fakeClock(t);
+  const props = packWithGameProps();
+  const propFrames = Object.fromEntries(desktopActionIds(props).map((id) => [id, props.actions[id].frames]));
+  const seen = [];
+  const player = createDesktopPlayer(props, propFrames, (frame) => seen.push(frame), { random: () => 0, ...options });
+  player.play("game");
+  return { clock, player, seen, game: props.actions["rest-game"].frames };
+}
+
+test("every game variation starts and ends on the game's first frame", () => {
+  for (const id of GAME_VARIATIONS) {
+    const { frames, loop } = pack.actions[id];
+    assert.equal(loop, false, id);
+    assert.ok(frames.length >= 16 && total(id) <= 3500, id + " is a short aside");
+  }
+});
+
+test("遊戲中 puts the props on, loops, and after 20 s puts in a variation at the end of a round", (t) => {
+  const { clock, seen, game } = gameStatePlayer(t);
+  assert.deepEqual(seen, ["rest-game-start/00.png"]);
+  // random 0: the variation is due at 20 s; rounds end at 600 + 3560 n ms, so the 6th, at 21960 ms.
+  clock.advance(21960 - 1);
+  assert.equal(seen.at(-1), game.at(-1));
+  assert.ok(!seen.some((frame) => frame.startsWith("game-")));
+  clock.advance(1);
+  assert.equal(seen.at(-1), "game-cheer/00.png");
+  clock.advance(total("game-cheer") - 1);
+  assert.equal(seen.at(-1), pack.actions["game-cheer"].frames.at(-1));
+  clock.advance(1);
+  assert.equal(seen.at(-1), game[0], "back to the loop, without the start again");
+  assert.equal(seen.filter((frame) => frame === "rest-game-start/00.png").length, 1);
+  // The next one is another variation, never the same twice in a row.
+  clock.advance(20000 + 3560);
+  assert.ok(seen.includes("game-frustrated/00.png"));
+});
+
+test("a reminder during a variation puts the props away, and 遊戲中 comes back with its start", (t) => {
+  const { clock, player, seen } = gameStatePlayer(t);
+  clock.advance(21960 + 500);
+  assert.ok(seen.at(-1).startsWith("game-cheer/"));
+  const mark = seen.length;
+  player.play("water");
+  clock.advance(600);
+  assert.deepEqual(after(seen, mark), ["rest-game-end/00.png", "rest-game-end/01.png", "rest-game-end/02.png", "drink/00.png"]);
+  const back = seen.length;
+  player.play("game");
+  assert.equal(seen[back], "rest-game-start/00.png");
+});
+
+test("leaving 遊戲中 for rest puts the props away first; for focus it changes at once", (t) => {
+  const { clock, player, seen } = gameStatePlayer(t);
+  clock.advance(2000);
+  let mark = seen.length;
+  player.play("rest");
+  clock.advance(600);
+  assert.deepEqual(after(seen, mark).slice(0, 3), ["rest-game-end/00.png", "rest-game-end/01.png", "rest-game-end/02.png"]);
+  player.play("game");
+  clock.advance(2000);
+  mark = seen.length;
+  player.play("focus");
+  assert.equal(seen[mark], "focus/00.png");
+  player.stop();
+  assert.equal(clock.pending(), 0);
+});
+
+test("遊戲中 with reduced motion holds the game's first frame, without timers", (t) => {
+  const { clock, seen, game } = gameStatePlayer(t, { reducedMotion: () => true });
+  assert.deepEqual(seen, [game[0]]);
+  assert.equal(clock.pending(), 0);
+});
+
+test("the developer menu's variation plays at the end of this round", (t) => {
+  const { clock, player, seen, game } = gameStatePlayer(t);
+  clock.advance(1000);
+  player.nextGameVariation();
+  clock.advance(600 + 3560 - 1000 - 1);
+  assert.equal(seen.at(-1), game.at(-1));
+  clock.advance(1);
+  assert.equal(seen.at(-1), "game-cheer/00.png");
+});
+
+test("variations are picked at random, never the same twice in a row", () => {
+  let n = 0;
+  const pick = createVariationPicker(GAME_VARIATIONS, () => (n++ % 3) / 3);
+  let last = null;
+  for (let i = 0; i < 30; i++) {
+    const id = pick();
+    assert.notEqual(id, last);
+    last = id;
+  }
+  assert.equal(createVariationPicker([], Math.random)(), null);
+  assert.equal(createVariationPicker(["game-neck"])(), "game-neck");
 });

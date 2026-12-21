@@ -37,6 +37,8 @@ export type SheetArt = {
   frameSize: number;
   sheet: CanvasImageSource;
   notices: Map<number, Notice>;
+  /** The user's own notice text, in place of the pack's. */
+  text?: string;
   /**
    * The default sign's own text, in place of the pack's notice text, set in
    * the type and size of the sign's text on the away screen (awayStage.ts).
@@ -117,7 +119,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: SheetArt, frame:
   ctx.clip(notice.clip);
   ctx.fillStyle = NOTICE_COLOR;
   const { sign } = scene;
-  const text = sign ? sign.text : scene.action.notice!.text;
+  const text = sign ? sign.text : scene.text ?? scene.action.notice!.text;
   const chars = Array.from(text);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -126,8 +128,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: SheetArt, frame:
     ctx.font = `${sign.weight} ${size}px ${sign.family}`;
     ctx.fillText(text, x + w / 2, y + h / 2, w);
   } else if (h > w) {
-    // Tall order slip: read down the right column, then the left.
-    const columns = chars.length <= 5 ? 1 : 2;
+    // Tall order slip: read down the right column first. 1–5 characters fit
+    // one column, 6–12 two and up to 20 three (the art's own layout notes).
+    const columns = chars.length <= 5 ? 1 : chars.length <= 12 ? 2 : 3;
     const rows = Math.ceil(chars.length / columns);
     const unit = Math.min(w / columns, h / rows);
     ctx.font = `bold ${unit * 0.93}px "Microsoft JhengHei", sans-serif`;
@@ -139,8 +142,15 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: SheetArt, frame:
         y + h / 2 + (row - (rows - 1) / 2) * unit, unit);
     });
   } else {
-    ctx.font = `bold ${Math.min(10, h * 0.88, w / chars.length)}px "Microsoft JhengHei", sans-serif`;
-    ctx.fillText(text, x + w / 2, y + h / 2, w);
+    // One line; a text of your own over 10 characters takes two (the art's own layout notes).
+    const lines = chars.length > 10 ? 2 : 1;
+    const perLine = Math.ceil(chars.length / lines);
+    const size = Math.min(10, (h * 0.88) / lines, w / perLine);
+    ctx.font = `bold ${size}px "Microsoft JhengHei", sans-serif`;
+    for (let line = 0; line < lines; line++) {
+      ctx.fillText(chars.slice(line * perLine, (line + 1) * perLine).join(""),
+        x + w / 2, y + h / 2 + (line - (lines - 1) / 2) * size, w);
+    }
   }
   ctx.restore();
 }

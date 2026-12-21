@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAwayFlow } from "./awayFlow";
-import { saveAwayProfile, storedAwayMessage, storedAwayProfile } from "./awayProfile";
+import { saveAwayProfile, SCENE_IDS, storedAwayMessage, storedAwayProfile } from "./awayProfile";
 import { createAwayReturn } from "./awayReturn";
 import { createAwayStage } from "./awayStage";
 import { createClickThrough, type Hit, type Point } from "./clickThrough";
@@ -12,7 +12,7 @@ import { createDesktopPlayer, loadDesktopFrames, MIN_REMINDER_MS, reminderTiming
 import { createDevMenu } from "./devMenu";
 import { storedInfoMode, type InfoMode } from "./infoMode";
 import { createIdleMonitor, initializeWakeConsent, hasActivityWakeConsent } from "./idleMonitor";
-import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } from "./modes";
+import { canShowReminder, desktopStateFor, labelFor, modeChange, speechFor } from "./modes";
 import { createFrameLoader, loadPack, type Pack } from "./pack";
 import { createPetHover } from "./petHover";
 import { storedPetSize, type PetSize } from "./petSize";
@@ -36,6 +36,8 @@ const contextMenuElement = document.querySelector<HTMLElement>("#context-menu")!
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 let mode: Mode = "rest";
+// 狀態 › 遊戲中, chosen outside a cycle. Starting a cycle puts it aside.
+let gameChosen = false;
 let desktopPlayer: DesktopPlayer | null = null;
 // Hidden in the tray, the pet stops animating until the tray shows it again.
 let companionHidden = false;
@@ -47,6 +49,8 @@ let pack: Pack | null = null;
 const packReady = loadPack(PACK_URL).then((loaded) => (pack = loaded));
 
 const currentMode = (): Mode => mode;
+/** 遊戲中 applies: chosen, resting, and no cycle. */
+const gaming = (): boolean => gameChosen && mode === "rest" && !cycle.isActive();
 const FOCUS_END_SPEECH = "專注時間到，休息一下。";
 
 // How much shows around the pet (infoMode.ts). Some text shows for a while
@@ -103,7 +107,7 @@ const reminders = createReminders({
   scene,
   speech,
   canShow: () => canShowReminder(mode, away.isTransitioning(), cycle.isActive()),
-  idleSpeech: () => speechFor(mode, null),
+  idleSpeech: () => speechFor(mode, null, gaming()),
   onChange: updateDesktopAnimation,
   // Asked right after the reminder starts playing: any props the pet is
   // still putting away delay its action.
@@ -180,6 +184,10 @@ const settings = createSettings({
   layoutPet,
   panelSide: (height) => appWindow.panelSide(height),
   applyInfoMode,
+  noticeDefaults: () => Object.fromEntries(SCENE_IDS.flatMap((id) => {
+    const text = pack?.actions[`away-hold@${id}`]?.notice?.text;
+    return text ? [[id, text]] : [];
+  })),
 });
 
 const menu = createContextMenu({
@@ -199,6 +207,8 @@ const menu = createContextMenu({
   setMode,
   cycleItem,
   toggleCycle,
+  restActivity,
+  chooseRestActivity,
   awayProfile: storedAwayProfile,
   chooseAway: (profile) => {
     saveAwayProfile(profile, storedAwayMessage());
@@ -220,6 +230,8 @@ const menu = createContextMenu({
       setMode,
       canSkipRest: () => desktopStateNow() === "rest" && desktopPlayer !== null && !reducedMotionQuery.matches,
       skipRest: () => desktopPlayer?.nextRest?.(),
+      canVaryGame: () => desktopStateNow() === "game" && desktopPlayer !== null && !reducedMotionQuery.matches,
+      varyGame: () => desktopPlayer?.nextGameVariation?.(),
     })
     : undefined,
 });
@@ -247,8 +259,8 @@ function renderMode(nextMode: Mode): void {
   }
   mode = nextMode;
   scene.dataset.mode = nextMode;
-  stateName.textContent = modeCopy[nextMode].label;
-  speech.textContent = speechFor(nextMode, reminders.activeText());
+  stateName.textContent = labelFor(nextMode, gaming());
+  speech.textContent = speechFor(nextMode, reminders.activeText(), gaming());
   updateDesktopAnimation();
 }
 
@@ -275,13 +287,29 @@ function cycleItem(): { label: string; detail?: string } {
 }
 
 function toggleCycle(): void {
-  if (cycle.isActive()) cycle.stop();
-  else cycle.start();
+  if (cycle.isActive()) {
+    cycle.stop();
+  } else {
+    gameChosen = false;
+    cycle.start();
+  }
+}
+
+/** 狀態 ›: what the pet does while resting outside a cycle; null during one. */
+function restActivity(): "rest" | "game" | null {
+  if (cycle.isActive() || mode !== "rest") return null;
+  return gameChosen ? "game" : "rest";
+}
+
+function chooseRestActivity(activity: "rest" | "game"): void {
+  if (restActivity() === null) return;
+  gameChosen = activity === "game";
+  renderMode(mode);
 }
 
 // desktop-v5 frames, see desktopPet.ts.
 function desktopStateNow(): DesktopState {
-  return desktopStateFor(mode, reminders.activeIds());
+  return desktopStateFor(mode, reminders.activeIds(), gaming());
 }
 
 function updateDesktopAnimation(): void {

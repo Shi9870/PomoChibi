@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createCycle, DEFAULT_CYCLE_SETTINGS } from "../src/cycle.ts";
 import { reminderDurationMs, reminderTiming } from "../src/desktopPet.ts";
-import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } from "../src/modes.ts";
+import { canShowReminder, desktopStateFor, gameCopy, labelFor, modeChange, modeCopy, speechFor } from "../src/modes.ts";
 import { parseManifest } from "../src/pack.ts";
 import { createReminders } from "../src/reminders.ts";
 
@@ -171,4 +171,17 @@ test("two reminders that meet are shown together for the longer combined time", 
   assert.equal(state.pet, "water movement", "still showing after 8 s");
   t.mock.timers.tick(4800);
   assert.equal(state.pet, "focus", "ends at 12.8 s");
+});
+
+test("遊戲中 is a way of resting: its own name, line and animation, and reminders still win", () => {
+  assert.equal(desktopStateFor("rest", [], true), "game");
+  assert.equal(desktopStateFor("rest", ["water"], true), "water");
+  assert.equal(desktopStateFor("focus", [], true), "focus", "only while resting");
+  assert.equal(desktopStateFor("away", [], true), "hidden");
+  assert.equal(labelFor("rest", true), "遊戲中");
+  assert.equal(labelFor("rest"), "休息中");
+  assert.equal(labelFor("focus", true), "專注中");
+  assert.equal(speechFor("rest", null, true), gameCopy.speech);
+  assert.equal(speechFor("rest", "喝口水吧！", true), "喝口水吧！");
+  assert.equal(speechFor("away", null, true), "");
 });

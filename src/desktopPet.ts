@@ -2,7 +2,7 @@ import type { Pack, PackAction, RestPlayback } from "./pack";
 import type { ReminderId } from "./types";
 
 // What the desktop pet is doing. Reminder states combine when both are due.
-export type DesktopState = "focus" | "rest" | "water" | "movement" | "water movement" | "hidden";
+export type DesktopState = "focus" | "rest" | "game" | "water" | "movement" | "water movement" | "hidden";
 /** Loaded frames of each desktop action the pack has, by action id. */
 export type DesktopFrames<T> = Record<string, T[]>;
 export type DesktopPlayer = {
@@ -11,10 +11,20 @@ export type DesktopPlayer = {
   /** How long until the state last asked for starts: the props still being put away. */
   delayMs(): number;
   nextRest?(): void;
+  /** Developer menu: during 遊戲中, play a variation at the end of this round of the game. */
+  nextGameVariation?(): void;
 };
 
 type Step<T> = { frame: T; ms: number };
 type PlayerOptions = { random?: () => number; reducedMotion?: () => boolean };
+
+// 遊戲中 (the game state, not the game in the rest rotation) loops rest-game
+// with its start and end, and every 20–60 s puts in one of these variations.
+// Each starts and ends on rest-game's first frame, so it goes in between two
+// rounds of the loop. A pack may have any of them, or none.
+export const GAME_ACTION = "rest-game";
+export const GAME_VARIATIONS = ["game-cheer", "game-frustrated", "game-lean", "game-neck", "game-focus"] as const;
+export const GAME_VARIATION_MS = { min: 20_000, max: 60_000 };
 
 // The desktop actions of spec section 3. A pack only has to provide idle: a
 // missing action falls back to idle, except walk-start, which is skipped.
@@ -43,7 +53,7 @@ function restPlaybackOf(pack: Pack): RestPlayback {
 /** Every action the desktop pet may play (with their start and end actions), in the pack's order. */
 export function desktopActionIds(pack: Pack): string[] {
   const { repeat, playOnce } = restPlaybackOf(pack);
-  const wanted = new Set<string>([...DESKTOP_ACTIONS, ...repeat, ...playOnce]);
+  const wanted = new Set<string>([...DESKTOP_ACTIONS, ...repeat, ...playOnce, GAME_ACTION, ...GAME_VARIATIONS]);
   for (const id of [...wanted]) {
     const { start, end } = pack.actions[id] ?? {};
     if (start) wanted.add(start);
@@ -55,6 +65,7 @@ export function desktopActionIds(pack: Pack): string[] {
 export const stateLabels: Record<DesktopState, string> = {
   focus: "專注閱讀中的小精靈",
   rest: "休息中的小精靈",
+  game: "打遊戲中的小精靈",
   water: "喝水中的小精靈",
   movement: "起身走動的小精靈",
   "water movement": "喝水後起身走動的小精靈",
@@ -146,6 +157,19 @@ export function reminderDurationMs(pack: Pack, state: DesktopState): number {
 
 const isReminder = (state: DesktopState | null): boolean =>
   state === "water" || state === "movement" || state === "water movement";
+/** States that may have the game's props out. */
+const hasProps = (state: DesktopState | null): boolean => state === "rest" || state === "game";
+
+/** Picks the next game variation at random, never the one just played. */
+export function createVariationPicker(ids: readonly string[], random: () => number = Math.random): () => string | null {
+  let last: string | null = null;
+  return () => {
+    if (ids.length === 0) return null;
+    const pool = ids.length > 1 ? ids.filter((id) => id !== last) : ids;
+    last = pool[Math.floor(random() * pool.length)];
+    return last;
+  };
+}
 
 export type RestChoice = { id: string; once: boolean; ms: number };
 
@@ -190,9 +214,12 @@ export function createDesktopPlayer<T>(
   // the loop's last frame), and cleared when that happens.
   let finishLoop: (() => void) | null = null;
   // While a rest action with props (a start and an end, like the game) plays:
-  // its start and end, and whether the end is playing. With the step on
-  // screen, a reminder can have the props put away from where they are.
-  let props: { intro: Step<T>[]; outro: Step<T>[]; ending: boolean } | null = null;
+  // its start and end, and whether the end (or, in 遊戲中, a variation) is
+  // playing. With the step on screen, a reminder can have the props put away
+  // from where they are.
+  let props: { intro: Step<T>[]; outro: Step<T>[]; ending: boolean; varying?: boolean } | null = null;
+  const variations = GAME_VARIATIONS.filter((id) => id in pack.actions && id in frames);
+  const pickVariation = createVariationPicker(variations, random);
   let shownIndex = 0;
   // Putting props away before a reminder's action: when that will be done.
   let putAwayUntil = 0;
@@ -208,16 +235,16 @@ export function createDesktopPlayer<T>(
     putAwayUntil = 0;
   }
 
-  // Plays the steps in order. With loopFrom it then repeats from that step;
-  // without it the last frame (or `hold`) stays on screen, then onDone runs.
-  function playSteps(sequence: Step<T>[], loopFrom: number | null, hold?: T, onDone?: () => void): void {
+  // Plays the steps in order, from `from`. With loopFrom it then repeats from
+  // that step; without it the last frame (or `hold`) stays on screen, then onDone runs.
+  function playSteps(sequence: Step<T>[], loopFrom: number | null, hold?: T, onDone?: () => void, from = 0): void {
     window.clearTimeout(frameTimer);
     frameTimer = 0;
     if (reducedMotion()) {
       show(hold ?? sequence[0].frame);
       return;
     }
-    let index = 0;
+    let index = from;
     const tick = (): void => {
       if (index === sequence.length) {
         frameTimer = 0;
@@ -275,6 +302,7 @@ export function createDesktopPlayer<T>(
   function putAwaySteps(): Step<T>[] {
     if (!props) return [];
     if (props.ending) return props.outro.slice(shownIndex + 1);
+    if (props.varying) return props.outro;
     if (shownIndex < props.intro.length) return props.intro.slice(0, shownIndex).reverse();
     return props.outro;
   }
@@ -291,6 +319,46 @@ export function createDesktopPlayer<T>(
     };
   }
 
+  // 遊戲中: the start, then the game on a loop with a variation now and then.
+  function startGame(): void {
+    if (!(GAME_ACTION in pack.actions) || !(GAME_ACTION in frames)) {
+      start("rest");
+      return;
+    }
+    const { start: startId, end } = pack.actions[GAME_ACTION];
+    const intro = startId ? steps(pack, frames, startId) : [];
+    const outro = end ? steps(pack, frames, end) : [];
+    const body = steps(pack, frames, GAME_ACTION);
+    const round = [...intro, ...body];
+    props = { intro, outro, ending: false };
+    playSteps(round, intro.length, body[0].frame);
+    if (reducedMotion()) return;
+
+    const queueVariation = (): void => {
+      if (variations.length === 0) return;
+      const { min, max } = GAME_VARIATION_MS;
+      restTimer = window.setTimeout(varyNext, min + random() * (max - min));
+    };
+    // At the end of this round of the loop, play one variation, then loop again.
+    function varyNext(): void {
+      window.clearTimeout(restTimer);
+      restTimer = 0;
+      finishLoop = () => {
+        const id = pickVariation();
+        if (!id || !props) return;
+        props.varying = true;
+        playSteps(steps(pack, frames, id), null, undefined, () => {
+          if (props) props.varying = false;
+          playSteps(round, intro.length, body[0].frame, undefined, intro.length);
+          queueVariation();
+        });
+      };
+    }
+    gameVariationNow = varyNext;
+    queueVariation();
+  }
+  let gameVariationNow: (() => void) | null = null;
+
   function play(next: DesktopState): void {
     if (next === state) return;
     const previous = state;
@@ -298,9 +366,11 @@ export function createDesktopPlayer<T>(
     // Already putting props away for a reminder: a changed reminder just
     // waits for the same props.
     if (putAwayUntil !== 0 && isReminder(next)) return;
-    // A reminder during the game has the props put away first. Anything else
-    // (a mode change, away, hiding) starts at once.
-    const putAway = previous === "rest" && isReminder(next) && !reducedMotion() ? putAwaySteps() : [];
+    // A reminder during the game has the props put away first, and so does
+    // leaving 遊戲中 for rest. Anything else (a mode change, away, hiding)
+    // starts at once.
+    const tidy = (hasProps(previous) && isReminder(next)) || (previous === "game" && next === "rest");
+    const putAway = tidy && !reducedMotion() ? putAwaySteps() : [];
     stop();
     if (putAway.length > 0) {
       putAwayUntil = performance.now() + putAway.reduce((sum, step) => sum + step.ms, 0);
@@ -319,6 +389,8 @@ export function createDesktopPlayer<T>(
     } else if (next === "rest") {
       pickRest = createRestPicker(pack, random);
       nextRest();
+    } else if (next === "game") {
+      startGame();
     } else if (next === "water") {
       playSteps(steps(pack, frames, "drink"), null);
     } else if (next === "movement" || next === "water movement") {
@@ -342,6 +414,9 @@ export function createDesktopPlayer<T>(
         if (finishLoop || restTimer === 0) return; // already ending
         stop();
         nextRest();
+      },
+      nextGameVariation(): void {
+        if (state === "game" && props && !props.varying && !finishLoop) gameVariationNow?.();
       },
     }),
     stop(): void {

@@ -81,13 +81,36 @@
 
       <dialog id="away-settings" class="settings-dialog" aria-labelledby="away-settings-title">
         <form id="away-settings-form">
-          <h2 id="away-settings-title">牌子文字</h2>
+          <h2 id="away-settings-title">告示文字</h2>
           <div id="away-message-editor">
             <label for="away-message-input">「預設」情境舉的牌子（最多 20 字）</label>
             <input id="away-message-input" type="text" maxlength="40" autocomplete="off" />
             <p id="away-message-count" class="character-count" aria-live="polite">0 / 20</p>
           </div>
-          <p class="privacy-explanation">留空會顯示「主人暫離中」。自動暫離固定顯示中性的牌子，不會用這段文字。情境在右鍵「暫離 ›」選。</p>
+          <fieldset id="notice-editor" class="notice-editor">
+            <legend>其他情境貼出的告示（最多 20 字）</legend>
+            <div class="notice-row">
+              <label for="notice-input-bathing">洗澡</label>
+              <input id="notice-input-bathing" data-notice-scene="bathing" type="text" maxlength="40" autocomplete="off" />
+              <span class="notice-count" aria-live="polite">0 / 20</span>
+            </div>
+            <div class="notice-row">
+              <label for="notice-input-eating">吃飯</label>
+              <input id="notice-input-eating" data-notice-scene="eating" type="text" maxlength="40" autocomplete="off" />
+              <span class="notice-count" aria-live="polite">0 / 20</span>
+            </div>
+            <div class="notice-row">
+              <label for="notice-input-cooking">煮飯</label>
+              <input id="notice-input-cooking" data-notice-scene="cooking" type="text" maxlength="40" autocomplete="off" />
+              <span class="notice-count" aria-live="polite">0 / 20</span>
+            </div>
+            <div class="notice-row">
+              <label for="notice-input-toilet">如廁</label>
+              <input id="notice-input-toilet" data-notice-scene="toilet" type="text" maxlength="40" autocomplete="off" />
+              <span class="notice-count" aria-live="polite">0 / 20</span>
+            </div>
+          </fieldset>
+          <p class="privacy-explanation">留空會用原本的文字（灰色提示）。自動暫離固定顯示中性的牌子，不會用這些文字。情境在右鍵「暫離 ›」選。</p>
           <div class="dialog-actions">
             <button type="button" id="away-settings-cancel">取消</button>
             <button type="submit" class="primary-action">儲存</button>

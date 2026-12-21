@@ -16,6 +16,9 @@ export type DevMenuDeps = {
   setMode(mode: Mode): Promise<void>;
   canSkipRest(): boolean;
   skipRest(): void;
+  /** 遊戲中 is playing, so a variation can be asked for. */
+  canVaryGame(): boolean;
+  varyGame(): void;
 };
 
 export function createDevMenu(deps: DevMenuDeps) {
@@ -57,6 +60,7 @@ export function createDevMenu(deps: DevMenuDeps) {
       item("走動提醒", () => previewReminder("movement"));
       item("同時提醒", () => previewReminder("water", "movement"));
       item("下一個休息動作", deps.skipRest, !deps.canSkipRest());
+      item("遊戲變化動作", deps.varyGame, !deps.canVaryGame());
       for (const profile of AWAY_PROFILES) {
         item(`暫離 · ${AWAY_PROFILE_LABELS[profile]}`, () => void away.begin({ preview: profile }));
       }

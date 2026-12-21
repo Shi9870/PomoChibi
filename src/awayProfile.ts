@@ -1,11 +1,12 @@
 import type { SceneId } from "./awayScenes";
 
-// Which away animation plays, and the sign text of the default one. Both are
-// chosen in the away settings and kept in localStorage.
+// Which away animation plays, the sign text of the default one and the
+// notice text of the built-in scenes, kept in localStorage.
 export type AwayProfileId = "default" | SceneId;
 
 const PROFILE_STORAGE_KEY = "pomo-chibi.away-profile.v1";
 const MESSAGE_STORAGE_KEY = "pomo-chibi.away-message.v1";
+const NOTICE_STORAGE_KEY = "pomo-chibi.away-notices.v1";
 const DEFAULT_AWAY_MESSAGE = "主人暫離中";
 /**
  * The sign for automatic away. Idle time only says there was no input, so it
@@ -23,6 +24,36 @@ export const AWAY_PROFILES: readonly AwayProfileId[] = ["default", "bathing", "e
 export const AWAY_PROFILE_LABELS: Record<AwayProfileId, string> = {
   default: "預設", bathing: "洗澡", eating: "吃飯", cooking: "煮飯", toilet: "如廁",
 };
+
+export const SCENE_IDS: readonly SceneId[] = ["bathing", "eating", "cooking", "toilet"];
+
+/** The user's own notice text for each built-in scene. A scene left out uses its pack's text. */
+export function storedNoticeTexts(): Partial<Record<SceneId, string>> {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(localStorage.getItem(NOTICE_STORAGE_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+  const texts: Partial<Record<SceneId, string>> = {};
+  if (typeof saved !== "object" || saved === null) return texts;
+  for (const id of SCENE_IDS) {
+    const text = (saved as Record<string, unknown>)[id];
+    if (typeof text === "string" && limitAwayMessage(text).trim()) texts[id] = limitAwayMessage(text).trim();
+  }
+  return texts;
+}
+
+/** Saves the scenes' notice texts; an empty one goes back to the pack's text. */
+export function saveNoticeTexts(texts: Partial<Record<SceneId, string>>): void {
+  const kept: Partial<Record<SceneId, string>> = {};
+  for (const id of SCENE_IDS) {
+    const text = limitAwayMessage(texts[id] ?? "").trim();
+    if (text) kept[id] = text;
+  }
+  if (Object.keys(kept).length === 0) localStorage.removeItem(NOTICE_STORAGE_KEY);
+  else localStorage.setItem(NOTICE_STORAGE_KEY, JSON.stringify(kept));
+}
 
 export function normalizeAwayProfile(profile: string | null | undefined): AwayProfileId {
   return profile === "bathing" || profile === "eating" || profile === "cooking" || profile === "toilet" ? profile : "default";

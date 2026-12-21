@@ -1,5 +1,6 @@
 import type { AwayFlow } from "./awayFlow";
-import { AWAY_MESSAGE_MAX_LENGTH, limitAwayMessage, saveAwayMessage, storedAwayMessage, storedAwayProfile } from "./awayProfile";
+import { AWAY_MESSAGE_MAX_LENGTH, limitAwayMessage, saveAwayMessage, saveNoticeTexts, SCENE_IDS, storedAwayMessage, storedAwayProfile, storedNoticeTexts } from "./awayProfile";
+import type { SceneId } from "./awayScenes";
 import type { AwayStage } from "./awayStage";
 import type { Cycle } from "./cycle";
 import { hasActivityWakeConsent, type IdleMonitor } from "./idleMonitor";
@@ -35,6 +36,8 @@ export type SettingsDeps = {
   panelSide(height: number): Promise<PanelSide>;
   /** Shows as much around the pet as an info mode does. */
   applyInfoMode(mode: InfoMode): void;
+  /** The pack's own notice text of each scene, shown when the user has none. */
+  noticeDefaults(): Partial<Record<SceneId, string>>;
 };
 
 const query = <T extends Element>(selector: string): T => document.querySelector<T>(selector)!;
@@ -54,31 +57,45 @@ export function createSettings(deps: SettingsDeps) {
     if (dialog.open) dialog.close();
   }
 
-  // The default sign's text. The scene itself is chosen from 暫離 › in the
-  // right-click menu, whose 修改牌子文字… opens this page on its own.
+  // The default sign's text and the other scenes' notices. The scene itself is
+  // chosen from 暫離 › in the right-click menu, whose 修改告示文字… opens this
+  // page on its own, at the chosen scene's text.
   const awayDialog = query<HTMLDialogElement>("#away-settings");
   const awayForm = query<HTMLFormElement>("#away-settings-form");
   const awayMessageInput = query<HTMLInputElement>("#away-message-input");
   const awayMessageCount = query<HTMLElement>("#away-message-count");
+  const noticeInputs = new Map(SCENE_IDS.map((id) => [id, query<HTMLInputElement>(`#notice-input-${id}`)]));
 
-  function updateAwayMessageCount(): void {
-    awayMessageInput.value = limitAwayMessage(awayMessageInput.value);
-    awayMessageCount.textContent = `${Array.from(awayMessageInput.value).length} / ${AWAY_MESSAGE_MAX_LENGTH}`;
+  function updateCount(input: HTMLInputElement, count: HTMLElement): void {
+    input.value = limitAwayMessage(input.value);
+    count.textContent = `${Array.from(input.value).length} / ${AWAY_MESSAGE_MAX_LENGTH}`;
   }
+  const countOf = (input: HTMLInputElement): HTMLElement =>
+    input === awayMessageInput ? awayMessageCount : input.parentElement!.querySelector<HTMLElement>(".notice-count")!;
 
   function openAwaySign(): void {
     closeContextMenu();
     awayMessageInput.value = storedAwayMessage();
-    updateAwayMessageCount();
-    showDialog(awayDialog, () => awayMessageInput);
+    const texts = storedNoticeTexts();
+    const defaults = deps.noticeDefaults();
+    for (const [id, input] of noticeInputs) {
+      input.value = texts[id] ?? "";
+      input.placeholder = defaults[id] ?? "";
+    }
+    for (const input of [awayMessageInput, ...noticeInputs.values()]) updateCount(input, countOf(input));
+    const profile = storedAwayProfile();
+    showDialog(awayDialog, () => (profile === "default" ? awayMessageInput : noticeInputs.get(profile)!));
   }
 
-  awayMessageInput.addEventListener("input", updateAwayMessageCount);
+  for (const input of [awayMessageInput, ...noticeInputs.values()]) {
+    input.addEventListener("input", () => updateCount(input, countOf(input)));
+  }
   query<HTMLButtonElement>("#away-settings-cancel").addEventListener("click", () => closeDialog(awayDialog));
   awayDialog.addEventListener("close", releaseFocus);
   awayForm.addEventListener("submit", (event) => {
     event.preventDefault();
     saveAwayMessage(awayMessageInput.value);
+    saveNoticeTexts(Object.fromEntries([...noticeInputs].map(([id, input]) => [id, input.value])));
     deps.stage.applyProfile(storedAwayProfile());
     closeDialog(awayDialog);
   });

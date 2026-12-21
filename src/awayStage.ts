@@ -1,5 +1,5 @@
 import { drawScene, loadScene, playScene, sceneNotes, sceneStillFrame, type AwayScene, type SheetArt } from "./awayScenes.ts";
-import { storedAwayMessage, type AwayProfileId } from "./awayProfile.ts";
+import { storedAwayMessage, storedNoticeTexts, type AwayProfileId } from "./awayProfile.ts";
 import { createFrameLoader, type Pack, type PackAction, type Rect } from "./pack.ts";
 
 // Draws the full-screen away animation: the default storyboard (peek in from
@@ -250,8 +250,9 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
 
     /** Makes a loaded scene (or null for the storyboard) the one to show. */
     setScene(loaded: AwayScene | null): void {
-      activeScene = loaded;
-      sheetArt = loaded;
+      // The notice carries the user's own text for the scene, if there is one.
+      activeScene = loaded && { ...loaded, text: storedNoticeTexts()[loaded.id] };
+      sheetArt = activeScene;
     },
 
     showSceneFrame,
@@ -299,6 +300,8 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
         // The sign keeps the text it was held up with.
         const { fontWeight, fontFamily } = getComputedStyle(signMessage);
         art = { ...art, sign: { text: message.textContent ?? "", weight: fontWeight, family: fontFamily } };
+      } else {
+        art = { ...art, text: activeScene?.text };
       }
       sheetArt = art;
       stopScene = playScene(art.action, showSceneFrame, onDone);

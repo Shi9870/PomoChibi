@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { drawScene, playScene, sceneAction, sceneStillFrame } from "../src/awayScenes.ts";
+import { saveNoticeTexts, storedNoticeTexts } from "../src/awayProfile.ts";
 import { parseManifest } from "../src/pack.ts";
 import { thumbnailSource } from "../src/sceneThumbnails.ts";
 
@@ -127,5 +128,45 @@ test("notices stay on the paper, including both columns of the order slip", () =
       assert.ok(calls[0][1] > calls.at(-1)[1]);
       assert.ok(calls[0][2] < calls[1][2]);
     } else assert.equal(calls.length, 1);
+  }
+});
+
+test("your own notice text is saved per scene; empty goes back to the pack's", () => {
+  const map = new Map();
+  globalThis.localStorage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k) };
+  try {
+    saveNoticeTexts({ eating: "  吃拉麵中  ", cooking: "", toilet: "一二三四五六七八九十一二三四五六七八九十多出來" });
+    assert.deepEqual(storedNoticeTexts(), { eating: "吃拉麵中", toilet: "一二三四五六七八九十一二三四五六七八九十" });
+    assert.deepEqual(JSON.parse(map.get("pomo-chibi.away-notices.v1")), { eating: "吃拉麵中", toilet: "一二三四五六七八九十一二三四五六七八九十" });
+    saveNoticeTexts({ eating: " " });
+    assert.equal(map.has("pomo-chibi.away-notices.v1"), false, "nothing of your own left: nothing stored");
+    map.set("pomo-chibi.away-notices.v1", "{not json");
+    assert.deepEqual(storedNoticeTexts(), {});
+    map.set("pomo-chibi.away-notices.v1", JSON.stringify({ eating: 5, bathing: "洗", other: "x" }));
+    assert.deepEqual(storedNoticeTexts(), { bathing: "洗" });
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test("a long text of your own stays on the paper: two lines on the stand, three columns on the slip", () => {
+  const long = "一二三四五六七八九十一二三四五六七八九十";
+  for (const [id, columnsOrLines] of [["eating", 2], ["cooking", 3]]) {
+    const action = sceneAction(pack, id);
+    const frame = sceneStillFrame(id, action);
+    const rect = action.notice.rects.get(frame);
+    const calls = [];
+    const ctx = {
+      canvas: { width: 1024 }, save() {}, restore() {}, drawImage() {}, scale() {}, clip() {},
+      fillText(...args) { calls.push(args); },
+    };
+    drawScene(ctx, { id, action, frameSize: 128, notices: new Map([[frame, { rect, clip: "mask" }]]), text: long }, frame);
+    assert.equal(calls.map(([text]) => text).join(""), long);
+    for (const [, x, y, width] of calls) {
+      assert.ok(x - width / 2 >= rect.x - 0.001 && x + width / 2 <= rect.x + rect.w + 0.001, id + " inside the width");
+      assert.ok(y > rect.y && y < rect.y + rect.h, id + " inside the height");
+    }
+    if (id === "eating") assert.equal(calls.length, columnsOrLines);
+    else assert.equal(new Set(calls.map(([, x]) => x)).size, columnsOrLines);
   }
 });
