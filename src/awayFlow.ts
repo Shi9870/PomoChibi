@@ -11,7 +11,9 @@ import type { WindowPosition, createWindowManager } from "./windowManager";
 // storyboard, or straight into a built-in scene) across the primary screen,
 // then shows the full-screen away screen. While the transition plays it can
 // still be cancelled, by new input (when wake on activity is allowed) or a
-// right click, which puts the pet back where it was.
+// right click, which puts the pet back where it was. Coming back plays the
+// scene's return across the screen first (a right click or Esc skips it),
+// and only then shrinks the window back to the pet.
 type WindowManager = ReturnType<typeof createWindowManager>;
 
 export type AwayFlowDeps = {
@@ -45,6 +47,8 @@ export function createAwayFlow(deps: AwayFlowDeps) {
   let active = false;
   let lastIdleMs: number | null = null;
   let originalPosition: WindowPosition | null = null;
+  /** Ends the playing return early; set only while a return plays. */
+  let skipReturn: (() => void) | null = null;
 
   function clearPlayback(): void {
     deps.onPlaybackCleared?.();
@@ -182,13 +186,29 @@ export function createAwayFlow(deps: AwayFlowDeps) {
 
   async function leave(nextMode: DesktopMode = returnMode): Promise<void> {
     if (deps.getMode() !== "away") return;
-    clearPlayback();
+    // Asked again while the return plays (right click, Esc, the tray): skip the rest.
+    if (skipReturn) {
+      skipReturn();
+      return;
+    }
+    // Only Esc and right click are heard during the return, to skip it.
     setWakeListeners(false);
+    wakeAfter = Number.POSITIVE_INFINITY;
+    const art = deps.returnAnimation.take();
+    if (art) {
+      scene.dataset.awayReturning = "true";
+      scene.dataset.awayStoryStatic = "true";
+      await new Promise<void>((resolve) => {
+        skipReturn = resolve;
+        stage.playReturn(art, resolve);
+      });
+      skipReturn = null;
+      scene.dataset.awayReturning = "false";
+    }
+    clearPlayback();
     setKeyListener(false);
     scene.dataset.awayStoryStatic = "false";
     scene.dataset.awayStorySign = "false";
-    wakeAfter = Number.POSITIVE_INFINITY;
-    deps.returnAnimation.play(nextMode);
     deps.renderMode(nextMode);
     const restoring = appWindow.restoreDesktop(savedPosition);
     cycle.resume();
@@ -231,6 +251,8 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     /** The transition is playing and can be cancelled by input. */
     isTransitionActive: (): boolean => active,
     isTransitioning: (): boolean => active || preparing,
+    /** The return plays on the away screen; the pet is not back on the desktop yet. */
+    isReturning: (): boolean => skipReturn !== null,
     begin,
     cancel,
     leave,

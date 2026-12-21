@@ -3,15 +3,15 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createAwayReturn } from "../src/awayReturn.ts";
 import { AWAY_PROFILES } from "../src/awayProfile.ts";
+import { drawScene, playScene } from "../src/awayScenes.ts";
 import { parseManifest } from "../src/pack.ts";
 
 const manifest = new URL("../public/packs/ryder/manifest.json", import.meta.url);
 const pack = parseManifest(JSON.parse(readFileSync(manifest, "utf8")), "/");
 
 function fixture(t) {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
   globalThis.window = globalThis;
-  const state = { done: 0, reduced: false, images: [], frames: [], decode: async () => {} };
+  const state = { reduced: false, images: [], decode: async () => {} };
   globalThis.Image = class {
     decode() {
       const { columns, rows } = Object.values(pack.actions)
@@ -22,73 +22,109 @@ function fixture(t) {
       return state.decode();
     }
   };
-  t.after(() => { delete globalThis.Image; delete globalThis.window; });
-  const canvas = { width: 128, height: 128, dataset: {} };
-  const ctx = {
-    canvas, clearRect() {},
-    drawImage(image, ...crop) {
-      assert.equal(this.imageSmoothingEnabled, false);
-      state.frames.push([image.src, ...crop]);
-    },
+  // The paper masks read the sheet's pixels; blank ones are enough here.
+  globalThis.document = {
+    createElement: () => ({
+      getContext: () => ({
+        clearRect() {}, drawImage() {},
+        getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      }),
+    }),
   };
-  const player = createAwayReturn(ctx, async () => pack, () => state.reduced, () => state.done++);
-  return { player, canvas, state };
+  globalThis.Path2D = class { rect() {} };
+  t.after(() => { delete globalThis.Image; delete globalThis.window; delete globalThis.document; delete globalThis.Path2D; });
+  const player = createAwayReturn(async () => pack, () => state.reduced);
+  return { player, state };
 }
 
 for (const id of AWAY_PROFILES) {
-  test(id + " returns once at desktop size, then releases the canvas", async (t) => {
-    const { state, canvas, player } = fixture(t);
+  test(id + " return is decoded while away and handed over once at wake", async (t) => {
+    const { state, player } = fixture(t);
     const action = pack.actions["away-return@" + id];
-    const path = "/away/return-" + id + ".png";
     assert.equal(action.loop, false);
     await player.prepare(id);
-    assert.deepEqual(state.images, [path]);
-    assert.equal(state.frames.length, 0);
-    player.play("rest");
-    assert.equal(canvas.dataset.returning, id);
-    for (const [i, ms] of action.frameMs.entries()) {
-      assert.equal(player.playing(), "rest");
-      assert.deepEqual(state.frames[i], [path, i % 8 * 128, Math.floor(i / 8) * 128, 128, 128, 0, 0, 128, 128]);
-      t.mock.timers.tick(ms);
+    assert.deepEqual(state.images, ["/away/return-" + id + ".png"]);
+    const art = player.take();
+    assert.equal(art.action, action);
+    assert.equal(art.frameSize, 128);
+    assert.equal(art.notices.size, action.notice.rects.size, "every notice frame has its mask");
+    assert.equal(player.take(), null, "a return plays once");
+  });
+
+  test(id + " return carries the text on from where the away screen held it", () => {
+    const { notice } = pack.actions["away-return@" + id];
+    if (id === "default") {
+      // The sign's text sits at the hold's signRect (percent of the frame).
+      const { x, y, w, h } = pack.actions["away-hold"].signRect;
+      assert.deepEqual(notice.rects.get(0), { x: x * 1.28, y: y * 1.28, w: w * 1.28, h: h * 1.28 });
+      return;
     }
-    t.mock.timers.tick(5000);
-    assert.equal(state.frames.length, action.frames.length);
-    assert.equal(state.done, 1);
-    assert.equal(player.playing(), null);
-    assert.equal(canvas.dataset.returning, undefined);
+    const hold = pack.actions["away-hold@" + id].notice;
+    assert.equal(notice.text, hold.text);
+    assert.equal(notice.paperColor, hold.paperColor);
+    assert.deepEqual(notice.rects.get(0), [...hold.rects.values()].at(-1));
   });
 }
 
-test("late sheet decode cannot replace a different scene or replay after interruption", async (t) => {
-  const { state, canvas, player } = fixture(t);
+test("a return plays every frame once, then reports done after the last frame's time", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  globalThis.window = globalThis;
+  t.after(() => { delete globalThis.window; });
+  const action = pack.actions["away-return@toilet"];
+  const seen = [];
+  let done = 0;
+  playScene(action, (frame) => seen.push(frame), () => done++);
+  for (const ms of action.frameMs.slice(0, -1)) t.mock.timers.tick(ms);
+  assert.equal(seen.length, action.frames.length);
+  t.mock.timers.tick(action.frameMs.at(-1) - 1);
+  assert.equal(done, 0, "the last frame stays up for its own time");
+  t.mock.timers.tick(1);
+  assert.equal(done, 1);
+
+  const stop = playScene(action, () => {}, () => done++);
+  stop();
+  t.mock.timers.tick(5000);
+  assert.equal(done, 1, "stopped returns do not report done");
+});
+
+test("the default sign keeps its own text, set like the sign on the away screen", () => {
+  const action = pack.actions["away-return@default"];
+  const calls = [];
+  const ctx = {
+    canvas: { width: 1024 }, save() {}, restore() {}, drawImage() {}, scale() {}, clip() {},
+    fillText(...args) { calls.push([this.font, ...args]); },
+  };
+  const notices = new Map([...action.notice.rects].map(([frame, rect]) => [frame, { rect, clip: "paper" }]));
+  const sign = { text: "開會中", weight: "900", family: "\"Segoe UI\"" };
+  for (let i = 0; i < action.frames.length; i++) drawScene(ctx, { action, frameSize: 128, notices, sign }, i);
+  assert.equal(calls.length, 8, "until the sign leaves the frame");
+  // As the away screen fits it: half the height, or 90% of the width shared by the characters.
+  assert.deepEqual(calls[0], ["900 10px \"Segoe UI\"", "開會中", 64, 103, 68]);
+});
+
+test("late sheet decode cannot replace a different scene", async (t) => {
+  const { state, player } = fixture(t);
   let finish;
   state.decode = () => new Promise((resolve) => { finish = resolve; });
   const old = player.prepare("toilet");
   await Promise.resolve();
-  player.play("focus");
-  assert.equal(player.playing(), null);
+  assert.equal(player.take(), null, "nothing ready yet: come back at once");
   state.decode = async () => {};
   await player.prepare("default");
   finish();
   await old;
-  player.play("rest");
-  assert.equal(canvas.dataset.returning, "default");
+  assert.equal(player.take().action, pack.actions["away-return@default"]);
+  await player.prepare("bathing");
   player.stop();
-  t.mock.timers.tick(5000);
-  assert.equal(state.frames.length, 1);
-  assert.equal(state.done, 0);
+  assert.equal(player.take(), null);
 });
 
 test("reduced motion is checked at wake, including changes while away", async (t) => {
   const { state, player } = fixture(t);
   await player.prepare("toilet");
   state.reduced = true;
-  player.play("focus");
-  assert.equal(player.playing(), null);
-  assert.equal(state.frames.length, 0);
+  assert.equal(player.take(), null);
   await player.prepare("bathing");
   state.reduced = false;
-  player.play("rest");
-  assert.equal(player.playing(), "rest");
-  player.stop();
+  assert.equal(player.take().action, pack.actions["away-return@bathing"]);
 });

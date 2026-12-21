@@ -177,6 +177,10 @@ const PAGE_HELPERS = `
   // Distinct pet images seen over a while (an animation shows several).
   window.petVariety = async (ms) => { const seen = new Set(); const end = performance.now() + ms;
     while (performance.now() < end) { seen.add(petHash()); await new Promise((r) => setTimeout(r, 100)); } return seen.size; };
+  // The same for the full-screen away canvas.
+  window.awayHash = () => { const c = q('#away-story-frame'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) | 0; return h; };
+  window.awayVariety = async (ms) => { const seen = new Set(); const end = performance.now() + ms;
+    while (performance.now() < end) { seen.add(awayHash()); await new Promise((r) => setTimeout(r, 100)); } return seen.size; };
   window.lastIgnore = () => (window.__ignore || []).slice(-1)[0];
   window.shown = (s) => getComputedStyle(q(s)).visibility === 'visible';
   window.centre = (s) => { const r = q(s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
@@ -536,18 +540,17 @@ async function runPage(call, port, name) {
   await js("setCursor({ x: 5, y: 5 })");
   await mouse("mouseMoved", { x: 5, y: 5 }); await sleep(300);
   await check("back on the desktop clicks go through", "lastIgnore()", true);
-  await waitFor("!q('#pet-canvas').dataset.returning");
   await js("rightClick()"); await sleep(300);
   await js("clickAway('toilet')");
   await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
   await sleep(4600);
   await check("restroom holds its notice", "q('#scene').dataset.awayProfile + '/' + q('#scene').dataset.awayStoryStatic", "toilet/true");
   await js("rightClick()");
-  await waitFor("q('#pet-canvas').dataset.returning === 'toilet'");
-  await check("restroom returns at pet size while focus resumes",
-    "q('#scene').dataset.mode + '/' + q('#cycle-timer').hidden + '/' + (q('#away-story-sprite').getClientRects().length > 0) + '/' + (q('#pet-canvas').getBoundingClientRect().width <= 160)", "focus/false/false/true");
-  await check("return animates on the pet canvas", "petVariety(700).then((n) => n > 1)", true);
-  await waitFor("!q('#pet-canvas').dataset.returning");
+  await check("restroom plays its whole return full screen first, without the hint",
+    "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayReturning + '/' + (q('#away-story-sprite').getClientRects().length > 0) + '/' + q('#cycle-timer').hidden + '/' + shown('.away-hint')", "away/true/true/true/false");
+  await check("the return moves", "awayVariety(700).then((n) => n > 1)", true);
+  await check("only then the pet is back on the desktop and focus counts again",
+    "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayReturning + '/' + q('#cycle-timer').hidden", "focus/false/false", 5000);
   await check("focus draws again after returning", canvasDrawn("#pet-canvas", 500), true);
 
   if (name === "release") {
@@ -575,7 +578,7 @@ async function runPage(call, port, name) {
     await js("window.__idleMs = 0"); await sleep(1000);
     await key("a", "KeyA", 65); await sleep(800);
     // (Moving the clock also ended the cycle's focus, so it comes back in rest.)
-    await check("automatic wake returns with the neutral profile", "q('#pet-canvas').dataset.returning", "default");
+    await check("automatic wake returns with the neutral profile", "q('#scene').dataset.awayReturning + '/' + q('#scene').dataset.awayProfile", "true/default");
     await check("a key wakes it, and bathing is still the choice", "(q('#scene').dataset.mode !== 'away') + '/' + q('#scene').dataset.awayProfile + '/' + localStorage.getItem('pomo-chibi.away-profile.v1')", "true/bathing/bathing");
     await js("Date.now = window.__realNow");
   } else {
@@ -587,8 +590,8 @@ async function runPage(call, port, name) {
     };
     await devMenu("暫離 · 煮飯"); await sleep(1500);
     await check("cooking scene preview", "q('#scene').dataset.mode", "away");
-    await check("tray show ends away", "emitTauri('companion-shown')", true); await sleep(1200);
-    await check("tray wake uses the actual preview", "q('#pet-canvas').dataset.returning", "cooking");
+    await check("tray show ends away", "emitTauri('companion-shown')", true); await sleep(500);
+    await check("tray wake uses the actual preview", "q('#scene').dataset.awayReturning + '/' + q('#scene').dataset.awayProfile", "true/cooking");
     await check("back from away via tray", "q('#scene').dataset.mode", "focus");
     await devMenu();
     await check("dev menu", "menuButtons().length", 12);
@@ -603,9 +606,11 @@ async function runPage(call, port, name) {
     await devMenu("暫離 · 吃飯"); await sleep(1500);
     await check("eating scene preview", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile", "away/eating");
     await check("eating scene drawn", canvasDrawn("#away-story-frame", 1000), true);
-    await js("rightClick()"); await sleep(1000);
-    await check("eating returns even mid-loop", "q('#pet-canvas').dataset.returning", "eating");
-    await check("preview restores saved profile", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile", "focus/toilet");
+    await js("rightClick()"); await sleep(300);
+    await check("eating returns even mid-loop", "q('#scene').dataset.awayReturning + '/' + q('#scene').dataset.awayProfile", "true/eating");
+    await js("rightClick()");
+    // The return is 1.9 s; a second right click ends it well before that.
+    await check("a second right click skips the rest, and the saved profile is back", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile", "focus/toilet", 700);
   }
 
   // Clear all data.
@@ -637,7 +642,7 @@ async function runPage(call, port, name) {
     await check("reduced motion: away holds the sign at once", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayStorySign + '/' + q('#away-story-message').textContent", "away/true/主人暫離中");
     await check("reduced motion: the sign does not move", stillFor, 1);
     await escape(); await sleep(800);
-    await check("reduced motion: no return animation", "!!q('#pet-canvas').dataset.returning", false);
+    await check("reduced motion: no return animation", "q('#scene').dataset.mode + '/' + (q('#scene').dataset.awayReturning === 'true')", "rest/false", 300);
     await js("rightClick()"); await sleep(300);
     await js("clickAway('bathing')"); await sleep(1500);
     await check("reduced motion: bathing holds one drawn frame", `q('#scene').dataset.mode + '/' + (${canvasDrawn("#away-story-frame", 1000)})`, "away/true");
@@ -646,7 +651,8 @@ async function runPage(call, port, name) {
     await call("Emulation.setEmulatedMedia", { features: [] });
     await check("motion back on: bathing plays again without leaving away", `${stillFor}.then((n) => n > 1)`, true);
     await escape(); await sleep(800);
-    await check("bath returns at the pet position", "q('#pet-canvas').dataset.returning", "bathing");
+    await check("bath plays its return full screen", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayReturning", "away/true");
+    await waitFor("q('#scene').dataset.mode !== 'away'");
     // The same on the desktop.
     await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     await check("reduced motion turned on: the pet stops", "petVariety(2000)", 1);

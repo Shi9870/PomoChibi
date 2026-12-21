@@ -1,4 +1,4 @@
-import { drawScene, loadScene, playScene, sceneNotes, sceneStillFrame, type AwayScene } from "./awayScenes.ts";
+import { drawScene, loadScene, playScene, sceneNotes, sceneStillFrame, type AwayScene, type SheetArt } from "./awayScenes.ts";
 import { storedAwayMessage, type AwayProfileId } from "./awayProfile.ts";
 import { createFrameLoader, type Pack, type PackAction, type Rect } from "./pack.ts";
 
@@ -93,6 +93,8 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
   const { scene, message, art, sprite, canvas, signMessage } = elements;
   const context = canvas.getContext("2d", { alpha: true })!;
   let activeScene: AwayScene | null = null;
+  // What the canvas draws from: the active scene, or a return playing over it.
+  let sheetArt: SheetArt | null = null;
   let stopScene: (() => void) | null = null;
   // Each storyboard frame is cut into its own bitmap once, so drawing and scaling a
   // frame can never sample pixels from the neighbouring cell of the sheet.
@@ -129,8 +131,8 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
     const pixelRatio = window.devicePixelRatio || 1;
     const viewportWidth = Math.round(window.innerWidth * pixelRatio);
     const viewportHeight = Math.round(window.innerHeight * pixelRatio);
-    const frameWidth = activeScene ? activeScene.frameSize : bitmap?.width ?? (frameSize || 1);
-    const frameHeight = activeScene ? activeScene.frameSize : bitmap?.height ?? (frameSize || 1);
+    const frameWidth = sheetArt ? sheetArt.frameSize : bitmap?.width ?? (frameSize || 1);
+    const frameHeight = sheetArt ? sheetArt.frameSize : bitmap?.height ?? (frameSize || 1);
     const integerScale = Math.max(1, Math.floor(Math.min(viewportWidth / frameWidth, viewportHeight / frameHeight)));
     const width = frameWidth * integerScale;
     const height = frameHeight * integerScale;
@@ -139,8 +141,8 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
       canvas.height = height;
     }
     context.clearRect(0, 0, width, height);
-    if (activeScene) {
-      drawScene(context, activeScene, step.frame as number);
+    if (sheetArt) {
+      drawScene(context, sheetArt, step.frame as number);
     } else if (bitmap) {
       context.imageSmoothingEnabled = false;
       context.drawImage(bitmap, 0, 0, width, height);
@@ -249,6 +251,7 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
     /** Makes a loaded scene (or null for the storyboard) the one to show. */
     setScene(loaded: AwayScene | null): void {
       activeScene = loaded;
+      sheetArt = loaded;
     },
 
     showSceneFrame,
@@ -283,12 +286,31 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
       this.playHold(isShowing);
     },
 
+    /**
+     * Plays a return (away-return@<profile>) once in place of the away screen
+     * art, at the same full-screen size, then calls onDone. clear() stops it
+     * without calling onDone.
+     */
+    playReturn(art: SheetArt, onDone: () => void): void {
+      stopScene?.();
+      window.clearTimeout(storyTimer);
+      storyTimer = 0;
+      if (scene.dataset.awayProfile === "default") {
+        // The sign keeps the text it was held up with.
+        const { fontWeight, fontFamily } = getComputedStyle(signMessage);
+        art = { ...art, sign: { text: message.textContent ?? "", weight: fontWeight, family: fontFamily } };
+      }
+      sheetArt = art;
+      stopScene = playScene(art.action, showSceneFrame, onDone);
+    },
+
     clear(): void {
       stopScene?.();
       stopScene = null;
       window.clearTimeout(storyTimer);
       storyTimer = 0;
       activeScene = null;
+      sheetArt = null;
       currentStep = null;
       context.clearRect(0, 0, canvas.width, canvas.height);
     },

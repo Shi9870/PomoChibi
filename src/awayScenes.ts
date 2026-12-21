@@ -31,13 +31,19 @@ export function sceneStillFrame(id: SceneId, action: PackAction): number {
 const NOTICE_COLOR = "#491e0d";
 
 type Notice = { rect: Rect; clip: Path2D };
-export type AwayScene = {
-  id: SceneId;
+/** Art drawn from one sprite-sheet action: a scene, or a return (away-return@<profile>). */
+export type SheetArt = {
   action: PackAction;
   frameSize: number;
   sheet: CanvasImageSource;
   notices: Map<number, Notice>;
+  /**
+   * The default sign's own text, in place of the pack's notice text, set in
+   * the type and size of the sign's text on the away screen (awayStage.ts).
+   */
+  sign?: { text: string; weight: string; family: string };
 };
+export type AwayScene = SheetArt & { id: SceneId };
 
 export function sceneAction(pack: Pack, id: SceneId): PackAction | undefined {
   return pack.actions[`away-hold@${id}`];
@@ -51,7 +57,7 @@ function cellOrigin(scene: Pick<AwayScene, "action" | "frameSize">, frame: numbe
 
 // Read just the original cells once. Clip the text to the paper so the moving
 // hand stays in front of it, including when the paper is partly offscreen.
-function paperMasks(scene: Omit<AwayScene, "notices">): Map<number, Notice> {
+function paperMasks(scene: Omit<SheetArt, "notices">): Map<number, Notice> {
   const masks = new Map<number, Notice>();
   const notice = scene.action.notice;
   if (!notice) return masks;
@@ -84,15 +90,19 @@ function paperMasks(scene: Omit<AwayScene, "notices">): Map<number, Notice> {
   return masks;
 }
 
+export async function loadSheetArt(pack: Pack, action: PackAction): Promise<SheetArt> {
+  const sheet = await loadSheet(pack, action);
+  const art = { action, frameSize: pack.frameSize, sheet };
+  return { ...art, notices: paperMasks(art) };
+}
+
 export async function loadScene(pack: Pack, id: SceneId): Promise<AwayScene> {
   const action = sceneAction(pack, id);
   if (!action?.sheet) throw new PackError([`素材包沒有 away-hold@${id} 的 Sprite Sheet`]);
-  const sheet = await loadSheet(pack, action);
-  const scene = { id, action, frameSize: pack.frameSize, sheet };
-  return { ...scene, notices: paperMasks(scene) };
+  return { id, ...await loadSheetArt(pack, action) };
 }
 
-export function drawScene(ctx: CanvasRenderingContext2D, scene: AwayScene, frame: number): void {
+export function drawScene(ctx: CanvasRenderingContext2D, scene: SheetArt, frame: number): void {
   const { frameSize } = scene;
   const size = ctx.canvas.width;
   const [left, top] = cellOrigin(scene, frame);
@@ -106,11 +116,16 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: AwayScene, frame
   ctx.scale(size / frameSize, size / frameSize);
   ctx.clip(notice.clip);
   ctx.fillStyle = NOTICE_COLOR;
-  const text = scene.action.notice!.text;
+  const { sign } = scene;
+  const text = sign ? sign.text : scene.action.notice!.text;
   const chars = Array.from(text);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  if (h > w) {
+  if (sign) {
+    const size = Math.min(h * 0.5, (w * 0.9) / Math.max(1, chars.length));
+    ctx.font = `${sign.weight} ${size}px ${sign.family}`;
+    ctx.fillText(text, x + w / 2, y + h / 2, w);
+  } else if (h > w) {
     // Tall order slip: read down the right column, then the left.
     const columns = chars.length <= 5 ? 1 : 2;
     const rows = Math.ceil(chars.length / columns);
@@ -131,9 +146,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: AwayScene, frame
 }
 
 // Loops, or plays once and stays on the last frame (spec section 3). A held
-// frame has no outstanding timer. Resizes redraw the current frame without
-// touching this clock.
-export function playScene(action: PackAction, show: (frame: number) => void): () => void {
+// frame has no outstanding timer, unless onDone waits for the last frame's
+// time to pass. Resizes redraw the current frame without touching this clock.
+export function playScene(action: PackAction, show: (frame: number) => void, onDone?: () => void): () => void {
   const { frameMs, loop } = action;
   let timer = 0;
   let frame = 0;
@@ -141,7 +156,10 @@ export function playScene(action: PackAction, show: (frame: number) => void): ()
     show(frame);
     const delay = frameMs[frame++];
     if (frame === frameMs.length) {
-      if (!loop) return;
+      if (!loop) {
+        if (onDone) timer = window.setTimeout(onDone, delay);
+        return;
+      }
       frame = 0;
     }
     timer = window.setTimeout(tick, delay);

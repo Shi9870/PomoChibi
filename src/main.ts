@@ -122,9 +122,7 @@ const stage = createAwayStage({
   signMessage: document.querySelector<HTMLElement>("#away-story-message")!,
 }, () => packReady, () => reducedMotionQuery.matches);
 
-const returnAnimation = createAwayReturn(
-  petContext, () => packReady, () => reducedMotionQuery.matches, updateDesktopAnimation,
-);
+const returnAnimation = createAwayReturn(() => packReady, () => reducedMotionQuery.matches);
 
 const away = createAwayFlow({
   returnAnimation,
@@ -220,7 +218,7 @@ const menu = createContextMenu({
       away,
       getMode: currentMode,
       setMode,
-      canSkipRest: () => !returnAnimation.playing() && desktopStateNow() === "rest" && desktopPlayer !== null && !reducedMotionQuery.matches,
+      canSkipRest: () => desktopStateNow() === "rest" && desktopPlayer !== null && !reducedMotionQuery.matches,
       skipRest: () => desktopPlayer?.nextRest?.(),
     })
     : undefined,
@@ -289,13 +287,6 @@ function desktopStateNow(): DesktopState {
 function updateDesktopAnimation(): void {
   const state = desktopStateNow();
   if (state !== "hidden") petCanvas.setAttribute("aria-label", stateLabels[state]);
-  // A return temporarily owns the desktop canvas. Reminders, hiding and
-  // a new phase take precedence, even before the last frame.
-  const returning = returnAnimation.playing();
-  if (returning) {
-    if (!companionHidden && !reducedMotionQuery.matches && state === returning) return;
-    returnAnimation.stop();
-  }
   if (companionHidden) desktopPlayer?.stop();
   else desktopPlayer?.play(state);
 }
@@ -304,7 +295,9 @@ function updateDesktopAnimation(): void {
 // over, so it stops or moves again at once instead of at the next state change.
 reducedMotionQuery.addEventListener("change", () => {
   if (mode === "away") {
-    if (!away.isTransitioning()) stage.replayHold(() => mode === "away");
+    // A return under way ends at once, as reduced motion would have had it.
+    if (away.isReturning()) void away.leave();
+    else if (!away.isTransitioning()) stage.replayHold(() => mode === "away");
     return;
   }
   desktopPlayer?.stop();
@@ -331,7 +324,7 @@ void packReady
   .then(async (loaded) => {
     // The app opens in rest, so its pose is the one to show first.
     const frames = await loadDesktopFrames(loaded, createFrameLoader(loaded), (frame) => {
-      if (desktopStateNow() === "rest" && !away.isTransitioning() && !returnAnimation.playing()) {
+      if (desktopStateNow() === "rest" && !away.isTransitioning()) {
         drawPetFrame(frame);
       }
     }, "rest");

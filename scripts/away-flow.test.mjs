@@ -16,7 +16,7 @@ function storage(values = {}) {
   };
 }
 
-function flowFixture({ consent = true, profile = "default", loadFails = false, hold = true } = {}) {
+function flowFixture({ consent = true, profile = "default", loadFails = false, hold = true, returns = false } = {}) {
   const listeners = new Map();
   globalThis.window = {
     addEventListener: (type, handler) => listeners.set(type, handler),
@@ -42,13 +42,19 @@ function flowFixture({ consent = true, profile = "default", loadFails = false, h
     playStoryboard: (isPlaying, onDone) => { state.story = { isPlaying, onDone }; },
     stopStoryboard: () => log("stopStoryboard"),
     playHold: () => log("playHold"),
+    playReturn: (art, onDone) => { state.returning = { id: art.id, onDone }; log("playReturn", art.id); },
     clear: () => { state.sceneActive = false; log("clear"); },
   };
   const away = createAwayFlow({
     scene, hint, speech, stage,
+    // With `returns` the prepared return plays and waits for the test to end it.
     returnAnimation: {
       prepare(id) { state.prepared = id; },
-      play(mode) { state.returned = [state.prepared, mode]; },
+      take() {
+        state.taken = state.prepared;
+        state.prepared = undefined;
+        return returns && state.taken ? { id: state.taken } : null;
+      },
       stop() { state.prepared = undefined; },
     },
     appWindow: {
@@ -71,15 +77,67 @@ function flowFixture({ consent = true, profile = "default", loadFails = false, h
   return { away, state, scene, hint, speech, listeners };
 }
 
-test("a one-off restroom preview returns immediately without overwriting the selected scene", async () => {
-  const { away, state, scene } = flowFixture({ profile: "eating" });
+test("a one-off restroom preview plays its whole return full screen, then the pet comes back", async () => {
+  const { away, state, scene, listeners } = flowFixture({ profile: "eating", returns: true });
   await away.begin({ preview: "toilet" });
+  state.calls.length = 0;
+  let restored = false;
+  const restoring = away.leave().then(() => { restored = true; });
+  await flush();
+  assert.equal(state.returning.id, "toilet");
+  assert.equal(away.isReturning(), true);
+  assert.equal(scene.dataset.awayReturning, "true");
+  assert.equal(scene.dataset.awayStoryStatic, "true", "the return shows on the away screen");
+  assert.equal(state.mode, "away", "still away while it plays");
+  assert.deepEqual(state.calls, [["playReturn", "toilet"]], "no shrinking, countdown or reminders yet");
+  assert.deepEqual([...listeners.keys()], ["keydown"], "only Esc is heard, to skip");
+  assert.equal(restored, false);
+
+  state.returning.onDone();
+  await restoring;
+  assert.equal(away.isReturning(), false);
+  assert.equal(scene.dataset.awayReturning, "false");
+  assert.equal(state.mode, "focus");
+  assert.deepEqual(state.calls.slice(1).map((call) => Array.isArray(call) ? call[0] : call),
+    ["clear", "restore", "cycle.resume", "reminders.show"]);
+  assert.equal(scene.dataset.awayProfile, "eating", "the preview does not replace the saved scene");
+  assert.equal(listeners.size, 0);
+});
+
+test("Esc, a right click or the tray during the return skips the rest of it", async () => {
+  const { away, state, listeners } = flowFixture({ profile: "cooking", returns: true });
+  await away.begin();
   const restoring = away.leave();
+  await flush();
+  const key = (name) => {
+    const event = { key: name, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} };
+    listeners.get("keydown")(event);
+    return event;
+  };
+  assert.equal(key("a").prevented, false, "other keys do not cut it short");
+  await flush();
+  assert.equal(state.mode, "away");
+  assert.equal(key("Escape").prevented, true);
+  await restoring;
   assert.equal(state.mode, "focus");
   assert.ok(state.calls.includes("cycle.resume"));
-  assert.deepEqual(state.returned, ["toilet", "focus"]);
-  assert.equal(scene.dataset.awayProfile, "eating");
-  await restoring;
+
+  // A right click or the tray calls leave() again: the same skip.
+  await away.begin();
+  const again = away.leave();
+  await flush();
+  await away.leave();
+  await again;
+  assert.equal(state.mode, "focus");
+});
+
+test("without a ready return (none, or reduced motion) the pet comes back at once", async () => {
+  const { away, state } = flowFixture({ profile: "bathing" });
+  await away.begin();
+  await away.leave();
+  assert.equal(state.taken, "bathing");
+  assert.equal(state.returning, undefined);
+  assert.equal(state.mode, "focus");
 });
 
 test("the default storyboard plays, then the away screen shows and waking restores the pet", async () => {
@@ -115,7 +173,7 @@ test("automatic away shows the neutral sign, not the chosen scene, and keeps the
   assert.equal(state.mode, "away");
   assert.equal(scene.dataset.awayStorySign, "true");
   await away.leave();
-  assert.deepEqual(state.returned, ["default", "focus"], "automatic return reveals no saved scene");
+  assert.equal(state.taken, "default", "automatic return reveals no saved scene");
   assert.equal(scene.dataset.awayProfile, "bathing", "manual away still uses bathing");
   assert.equal(state.sign, undefined);
   await away.begin();
