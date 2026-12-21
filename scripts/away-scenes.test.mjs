@@ -7,9 +7,9 @@ import { thumbnailSource } from "../src/sceneThumbnails.ts";
 
 const packUrl = new URL("../public/packs/ryder/", import.meta.url);
 const pack = parseManifest(JSON.parse(readFileSync(new URL("manifest.json", packUrl), "utf8")), "/packs/ryder/");
-const durations = { bathing: 7170, eating: 9150, cooking: 9040 };
+const durations = { bathing: 7170, eating: 9150, cooking: 9040, toilet: 4290 };
 
-for (const id of ["bathing", "eating", "cooking"]) {
+for (const id of Object.keys(durations)) {
   const action = sceneAction(pack, id);
 
   test(id + " sheet and frame coordinates", () => {
@@ -42,14 +42,14 @@ for (const id of ["bathing", "eating", "cooking"]) {
     const show = frame => seen.push(frame);
     const stop = playScene(action, show);
     const frames = action.frameMs.map((_, i) => i);
-    const expected = id === "bathing" ? frames : [...frames, ...frames, 0];
+    const expected = id === "bathing" || id === "toilet" ? frames : [...frames, ...frames, 0];
     for (let i = 1; i < expected.length; i++) {
       const advance = pending;
       pending = undefined;
       advance();
     }
     assert.deepEqual(seen, expected);
-    if (id === "bathing") assert.equal(pending, undefined, "bathing stays on its last frame");
+    if (!action.loop) assert.equal(pending, undefined, id + " stays on its last frame");
     stop();
     assert.equal(pending, undefined);
     const cancel = playScene(action, show);
@@ -59,7 +59,7 @@ for (const id of ["bathing", "eating", "cooking"]) {
   });
 }
 
-test("only the bath notice is drawn and follows the paper", () => {
+test("the bath notice is drawn and follows the paper", () => {
   const action = sceneAction(pack, "bathing");
   const { notice } = action;
   assert.equal(action.loop, false);
@@ -86,8 +86,9 @@ test("each away scene card shows one frame cut from its own sheet", () => {
   };
   assert.deepEqual(cut("default"), ["away/story.png", 6 * 128, 9 * 128, 128], "the sign held up (cell 78)");
   assert.deepEqual(cut("bathing"), ["away/bathing.png", 1 * 128, 3 * 128, 128]);
-  assert.deepEqual(cut("eating"), ["away/eating.png", 7 * 128, 2 * 128, 128]);
-  assert.deepEqual(cut("cooking"), ["away/cooking.png", 7 * 128, 2 * 128, 128]);
+  assert.deepEqual(cut("eating"), ["away/eating-notice.png", 7 * 128, 2 * 128, 128]);
+  assert.deepEqual(cut("cooking"), ["away/cooking-notice.png", 7 * 128, 2 * 128, 128]);
+  assert.deepEqual(cut("toilet"), ["away/toilet.png", 7 * 128, 6 * 128, 128]);
   const withoutEating = { ...pack, actions: { ...pack.actions } };
   delete withoutEating.actions["away-hold@eating"];
   assert.equal(thumbnailSource(withoutEating, "eating"), null, "a pack without the scene leaves the card blank");
@@ -97,6 +98,34 @@ test("with reduced motion each scene holds a frame that still tells the story", 
   const still = (id) => sceneStillFrame(id, sceneAction(pack, id));
   assert.equal(still("bathing"), sceneAction(pack, "bathing").frames.length - 1, "bathing ends with the notice up");
   assert.ok(sceneAction(pack, "bathing").notice.rects.has(still("bathing")), "and that frame carries the notice");
+  assert.equal(still("toilet"), 55);
   assert.equal(still("eating"), 23);
   assert.equal(still("cooking"), 23);
+  for (const id of Object.keys(durations)) assert.ok(sceneAction(pack, id).notice.rects.has(still(id)));
+});
+
+test("notices stay on the paper, including both columns of the order slip", () => {
+  for (const id of ["eating", "cooking", "toilet"]) {
+    const action = sceneAction(pack, id);
+    const { notice } = action;
+    const frame = sceneStillFrame(id, action);
+    const rect = notice.rects.get(frame);
+    const calls = [];
+    const ctx = {
+      canvas: { width: 1024 }, save() {}, restore() {}, drawImage() {}, scale() {},
+      clip(path) { assert.equal(path, "mask"); },
+      fillText(...args) { calls.push(args); },
+    };
+    const notices = new Map([[frame, { rect, clip: "mask" }]]);
+    drawScene(ctx, { id, action, frameSize: 128, notices }, frame);
+    assert.equal(calls.map(([ch]) => ch).join("").replace("、", "，"), notice.text);
+    for (const [, x, y, width] of calls) {
+      assert.ok(x - width / 2 >= rect.x && x + width / 2 <= rect.x + rect.w);
+      assert.ok(y > rect.y && y < rect.y + rect.h);
+    }
+    if (id === "cooking") {
+      assert.ok(calls[0][1] > calls.at(-1)[1]);
+      assert.ok(calls[0][2] < calls[1][2]);
+    } else assert.equal(calls.length, 1);
+  }
 });

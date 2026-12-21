@@ -1,4 +1,5 @@
 import { AUTOMATIC_AWAY_MESSAGE, normalizeAwayProfile, type AwayProfileId } from "./awayProfile.ts";
+import type { createAwayReturn } from "./awayReturn";
 import type { AwayScene } from "./awayScenes";
 import type { AwayStage } from "./awayStage";
 import type { Cycle } from "./cycle";
@@ -19,6 +20,7 @@ export type AwayFlowDeps = {
   speech: Pick<HTMLElement, "textContent">;
   appWindow: Pick<WindowManager, "primaryMonitor" | "outerPosition" | "showAway" | "placeDesktopWindow" | "restoreDesktop">;
   stage: AwayStage;
+  returnAnimation: ReturnType<typeof createAwayReturn>;
   cycle: Pick<Cycle, "pause" | "resume">;
   reminders: Pick<Reminders, "pauseVisible" | "showPending">;
   getMode(): Mode;
@@ -74,6 +76,8 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     if (deps.getMode() === "away" || active || preparing || selected !== stage.profile()) return;
     if (preview) stage.applyProfile(preview, options.automatic ? AUTOMATIC_AWAY_MESSAGE : undefined);
     stage.setScene(loaded);
+    // Use the effective scene, including neutral automatic away and one-off previews.
+    void deps.returnAnimation.prepare(profile);
     deps.closeContextMenu();
     scene.dataset.awayStoryStatic = "false";
     scene.dataset.awayStorySign = "false";
@@ -142,6 +146,7 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     active = false;
     preparing = false;
     clearPlayback();
+    deps.returnAnimation.stop();
     stage.stopStoryboard();
     lastIdleMs = null;
     scene.dataset.transitioning = "false";
@@ -176,16 +181,19 @@ export function createAwayFlow(deps: AwayFlowDeps) {
   }
 
   async function leave(nextMode: DesktopMode = returnMode): Promise<void> {
+    if (deps.getMode() !== "away") return;
     clearPlayback();
     setWakeListeners(false);
     setKeyListener(false);
     scene.dataset.awayStoryStatic = "false";
     scene.dataset.awayStorySign = "false";
+    wakeAfter = Number.POSITIVE_INFINITY;
+    deps.returnAnimation.play(nextMode);
     deps.renderMode(nextMode);
-    await appWindow.restoreDesktop(savedPosition);
+    const restoring = appWindow.restoreDesktop(savedPosition);
     cycle.resume();
     reminders.showPending();
-    wakeAfter = Number.POSITIVE_INFINITY;
+    await restoring;
   }
 
   function handlePointerMove(): void {

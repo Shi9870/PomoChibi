@@ -3,11 +3,12 @@ import { loadSheet, PackError, type Pack, type PackAction, type Rect } from "./p
 // The built-in away situations. Each one replaces the default away animation
 // with the pack's `away-hold@<id>` action (spec Q8), drawn straight from its
 // sprite sheet.
-export type SceneId = "bathing" | "eating" | "cooking";
+export type SceneId = "bathing" | "eating" | "cooking" | "toilet";
 export const sceneNotes: Record<SceneId, string> = {
   bathing: "淋浴後拉上浴簾，貼上「在洗澡非禮勿視」並停留。",
-  eating: "循環播放吃飯、換碗的動作，不顯示牌子。",
-  cooking: "循環播放煎蛋、裝盤的動作，不顯示牌子。",
+  eating: "吃飯、換碗，桌前顯示「吃飯中，等我一下」。",
+  cooking: "煎蛋、裝盤，右上方顯示「煮飯中，馬上回來」。",
+  toilet: "跑進廁所，關門後貼上「如廁中，馬上回來」。",
 };
 
 /** A frame that shows what each scene is about: the card picture in the settings. */
@@ -15,6 +16,7 @@ export const SCENE_KEY_FRAMES: Record<SceneId, number> = {
   bathing: 25, // in the shower
   eating: 23, // eating from the bowl
   cooking: 23, // the egg in the pan
+  toilet: 55, // closed door with the notice
 };
 
 /**
@@ -104,10 +106,27 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: AwayScene, frame
   ctx.scale(size / frameSize, size / frameSize);
   ctx.clip(notice.clip);
   ctx.fillStyle = NOTICE_COLOR;
-  ctx.font = 'bold 10px "Microsoft JhengHei", sans-serif';
+  const text = scene.action.notice!.text;
+  const chars = Array.from(text);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(scene.action.notice!.text, x + w / 2, y + h / 2, w);
+  if (h > w) {
+    // Tall order slip: read down the right column, then the left.
+    const columns = chars.length <= 5 ? 1 : 2;
+    const rows = Math.ceil(chars.length / columns);
+    const unit = Math.min(w / columns, h / rows);
+    ctx.font = `bold ${unit * 0.93}px "Microsoft JhengHei", sans-serif`;
+    chars.forEach((char, index) => {
+      const col = columns - 1 - Math.floor(index / rows);
+      const row = index % rows;
+      ctx.fillText(char === "，" ? "、" : char,
+        x + w / 2 + (col - (columns - 1) / 2) * unit,
+        y + h / 2 + (row - (rows - 1) / 2) * unit, unit);
+    });
+  } else {
+    ctx.font = `bold ${Math.min(10, h * 0.88, w / chars.length)}px "Microsoft JhengHei", sans-serif`;
+    ctx.fillText(text, x + w / 2, y + h / 2, w);
+  }
   ctx.restore();
 }
 

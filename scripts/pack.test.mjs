@@ -36,7 +36,11 @@ test("every frame of the built-in pack exists at the pack's frame size", () => {
   for (const [path, { columns, rows }] of sheets) {
     assert.deepEqual(pngSize(new URL(path, packUrl)), [columns * 128, rows * 128], path);
   }
-  assert.deepEqual([...sheets.keys()].sort(), ["away/bathing.png", "away/cooking.png", "away/eating.png", "away/story.png"]);
+  assert.deepEqual([...sheets.keys()].sort(), [
+    "away/bathing.png", "away/cooking-notice.png", "away/eating-notice.png",
+    "away/return-bathing.png", "away/return-cooking.png", "away/return-default.png",
+    "away/return-eating.png", "away/return-toilet.png", "away/story.png", "away/toilet.png",
+  ]);
 });
 
 test("the built-in away story peeks twice, raises the sign and holds the last pose", () => {

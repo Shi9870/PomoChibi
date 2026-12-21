@@ -46,6 +46,11 @@ function flowFixture({ consent = true, profile = "default", loadFails = false, h
   };
   const away = createAwayFlow({
     scene, hint, speech, stage,
+    returnAnimation: {
+      prepare(id) { state.prepared = id; },
+      play(mode) { state.returned = [state.prepared, mode]; },
+      stop() { state.prepared = undefined; },
+    },
     appWindow: {
       primaryMonitor: async () => ({ name: "primary" }),
       outerPosition: async () => ({ x: 10, y: 20 }),
@@ -65,6 +70,17 @@ function flowFixture({ consent = true, profile = "default", loadFails = false, h
   });
   return { away, state, scene, hint, speech, listeners };
 }
+
+test("a one-off restroom preview returns immediately without overwriting the selected scene", async () => {
+  const { away, state, scene } = flowFixture({ profile: "eating" });
+  await away.begin({ preview: "toilet" });
+  const restoring = away.leave();
+  assert.equal(state.mode, "focus");
+  assert.ok(state.calls.includes("cycle.resume"));
+  assert.deepEqual(state.returned, ["toilet", "focus"]);
+  assert.equal(scene.dataset.awayProfile, "eating");
+  await restoring;
+});
 
 test("the default storyboard plays, then the away screen shows and waking restores the pet", async () => {
   const { away, state, scene, listeners } = flowFixture();
@@ -99,6 +115,7 @@ test("automatic away shows the neutral sign, not the chosen scene, and keeps the
   assert.equal(state.mode, "away");
   assert.equal(scene.dataset.awayStorySign, "true");
   await away.leave();
+  assert.deepEqual(state.returned, ["default", "focus"], "automatic return reveals no saved scene");
   assert.equal(scene.dataset.awayProfile, "bathing", "manual away still uses bathing");
   assert.equal(state.sign, undefined);
   await away.begin();

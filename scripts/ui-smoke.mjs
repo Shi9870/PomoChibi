@@ -489,9 +489,9 @@ async function runPage(call, port, name) {
   // 暫離 › in the menu: the scenes open beside it and go away at once.
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(600);
-  await check("暫離 › lists the scenes, the saved one marked", "submenuButtons()", ["預設*", "洗澡", "吃飯", "煮飯", "修改牌子文字…"]);
+  await check("暫離 › lists the scenes, the saved one marked", "submenuButtons()", ["預設*", "洗澡", "吃飯", "煮飯", "如廁", "修改牌子文字…"]);
   await check("the list sits beside the menu, inside the window", "(() => { const m = q('#context-menu').getBoundingClientRect(), s = q('.context-submenu').getBoundingClientRect(); return ((s.left >= m.right) || (s.right <= m.left)) + '/' + (s.left >= 0 && s.right <= innerWidth && s.bottom <= innerHeight); })()", "true/true");
-  await check("each scene has its small picture", "[...document.querySelectorAll('.context-submenu canvas')].map((c) => alphaCount(c) > 500).join(',')", "true,true,true,true");
+  await check("each scene has its small picture", "[...document.querySelectorAll('.context-submenu canvas')].map((c) => alphaCount(c) > 500).join(',')", "true,true,true,true,true");
   await js("[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '設定').dispatchEvent(new PointerEvent('pointerenter'))"); await sleep(200);
   await check("pointing at another item puts the list away", "q('.context-submenu').hidden + '/' + q('#context-menu').hidden", "true/false");
   await js("clickMenu('暫離 ›')"); await sleep(300);
@@ -506,7 +506,7 @@ async function runPage(call, port, name) {
   await js("rightClick()"); await waitFor("q('#scene').dataset.mode !== 'away'"); await sleep(600);
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);
-  await check("next time 吃飯 is the marked one", "submenuButtons().join(',')", "預設,洗澡,吃飯*,煮飯,修改牌子文字…");
+  await check("next time 吃飯 is the marked one", "submenuButtons().join(',')", "預設,洗澡,吃飯*,煮飯,如廁,修改牌子文字…");
   await js("document.body.click()"); await sleep(200);
   await check("a click outside closes both", "q('#context-menu').hidden + '/' + q('.context-submenu').hidden", "true/true");
 
@@ -536,6 +536,19 @@ async function runPage(call, port, name) {
   await js("setCursor({ x: 5, y: 5 })");
   await mouse("mouseMoved", { x: 5, y: 5 }); await sleep(300);
   await check("back on the desktop clicks go through", "lastIgnore()", true);
+  await waitFor("!q('#pet-canvas').dataset.returning");
+  await js("rightClick()"); await sleep(300);
+  await js("clickAway('toilet')");
+  await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
+  await sleep(4600);
+  await check("restroom holds its notice", "q('#scene').dataset.awayProfile + '/' + q('#scene').dataset.awayStoryStatic", "toilet/true");
+  await js("rightClick()");
+  await waitFor("q('#pet-canvas').dataset.returning === 'toilet'");
+  await check("restroom returns at pet size while focus resumes",
+    "q('#scene').dataset.mode + '/' + q('#cycle-timer').hidden + '/' + (q('#away-story-sprite').getClientRects().length > 0) + '/' + (q('#pet-canvas').getBoundingClientRect().width <= 160)", "focus/false/false/true");
+  await check("return animates on the pet canvas", "petVariety(700).then((n) => n > 1)", true);
+  await waitFor("!q('#pet-canvas').dataset.returning");
+  await check("focus draws again after returning", canvasDrawn("#pet-canvas", 500), true);
 
   if (name === "release") {
     // Hiding to the tray stops the animation; showing resumes it.
@@ -562,6 +575,7 @@ async function runPage(call, port, name) {
     await js("window.__idleMs = 0"); await sleep(1000);
     await key("a", "KeyA", 65); await sleep(800);
     // (Moving the clock also ended the cycle's focus, so it comes back in rest.)
+    await check("automatic wake returns with the neutral profile", "q('#pet-canvas').dataset.returning", "default");
     await check("a key wakes it, and bathing is still the choice", "(q('#scene').dataset.mode !== 'away') + '/' + q('#scene').dataset.awayProfile + '/' + localStorage.getItem('pomo-chibi.away-profile.v1')", "true/bathing/bathing");
     await js("Date.now = window.__realNow");
   } else {
@@ -574,9 +588,10 @@ async function runPage(call, port, name) {
     await devMenu("暫離 · 煮飯"); await sleep(1500);
     await check("cooking scene preview", "q('#scene').dataset.mode", "away");
     await check("tray show ends away", "emitTauri('companion-shown')", true); await sleep(1200);
+    await check("tray wake uses the actual preview", "q('#pet-canvas').dataset.returning", "cooking");
     await check("back from away via tray", "q('#scene').dataset.mode", "focus");
     await devMenu();
-    await check("dev menu", "menuButtons().length", 11);
+    await check("dev menu", "menuButtons().length", 12);
     await js("clickMenu('喝水提醒')"); await sleep(300);
     await check("water reminder preview", "q('#scene').dataset.reminding + '/' + q('#speech').textContent", "true/喝口水吧！");
     await check("計時 still shows the reminder's text", "q('#scene').dataset.info + '/' + shown('#speech')", "timer/true");
@@ -589,7 +604,8 @@ async function runPage(call, port, name) {
     await check("eating scene preview", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile", "away/eating");
     await check("eating scene drawn", canvasDrawn("#away-story-frame", 1000), true);
     await js("rightClick()"); await sleep(1000);
-    await check("preview restores saved profile", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile", "focus/default");
+    await check("eating returns even mid-loop", "q('#pet-canvas').dataset.returning", "eating");
+    await check("preview restores saved profile", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile", "focus/toilet");
   }
 
   // Clear all data.
@@ -621,6 +637,7 @@ async function runPage(call, port, name) {
     await check("reduced motion: away holds the sign at once", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayStorySign + '/' + q('#away-story-message').textContent", "away/true/主人暫離中");
     await check("reduced motion: the sign does not move", stillFor, 1);
     await escape(); await sleep(800);
+    await check("reduced motion: no return animation", "!!q('#pet-canvas').dataset.returning", false);
     await js("rightClick()"); await sleep(300);
     await js("clickAway('bathing')"); await sleep(1500);
     await check("reduced motion: bathing holds one drawn frame", `q('#scene').dataset.mode + '/' + (${canvasDrawn("#away-story-frame", 1000)})`, "away/true");
@@ -629,6 +646,7 @@ async function runPage(call, port, name) {
     await call("Emulation.setEmulatedMedia", { features: [] });
     await check("motion back on: bathing plays again without leaving away", `${stillFor}.then((n) => n > 1)`, true);
     await escape(); await sleep(800);
+    await check("bath returns at the pet position", "q('#pet-canvas').dataset.returning", "bathing");
     // The same on the desktop.
     await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     await check("reduced motion turned on: the pet stops", "petVariety(2000)", 1);

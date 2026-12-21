@@ -1,3 +1,4 @@
+import { AWAY_PROFILE_LABELS, AWAY_PROFILES } from "./awayProfile";
 import type { AwayFlow } from "./awayFlow";
 import type { ContextMenu, MenuArea } from "./contextMenu";
 import type { Cycle } from "./cycle";
@@ -56,10 +57,9 @@ export function createDevMenu(deps: DevMenuDeps) {
       item("走動提醒", () => previewReminder("movement"));
       item("同時提醒", () => previewReminder("water", "movement"));
       item("下一個休息動作", deps.skipRest, !deps.canSkipRest());
-      item("暫離 · 預設", () => void away.begin({ preview: "default" }));
-      item("暫離 · 洗澡", () => void away.begin({ preview: "bathing" }));
-      item("暫離 · 吃飯", () => void away.begin({ preview: "eating" }));
-      item("暫離 · 煮飯", () => void away.begin({ preview: "cooking" }));
+      for (const profile of AWAY_PROFILES) {
+        item(`暫離 · ${AWAY_PROFILE_LABELS[profile]}`, () => void away.begin({ preview: profile }));
+      }
       item("強制專注", () => switchMode("focus"));
       item("強制休息", () => switchMode("rest"));
       menu.place(event, 296, area);

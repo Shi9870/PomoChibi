@@ -9,6 +9,7 @@ const THUMBNAIL_FRAMES: Record<AwayProfileId, { action: string; frame: number }>
   bathing: { action: "away-hold@bathing", frame: SCENE_KEY_FRAMES.bathing },
   eating: { action: "away-hold@eating", frame: SCENE_KEY_FRAMES.eating },
   cooking: { action: "away-hold@cooking", frame: SCENE_KEY_FRAMES.cooking },
+  toilet: { action: "away-hold@toilet", frame: SCENE_KEY_FRAMES.toilet },
 };
 
 export type ThumbnailSource = { action: PackAction; x: number; y: number; size: number };
