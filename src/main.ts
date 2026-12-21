@@ -161,6 +161,7 @@ async function layoutPet(size: PetSize, panel?: { height: number; side: PanelSid
 }
 
 const settings = createSettings({
+  foregroundWindow: () => invoke<[number, boolean]>("foreground_window"),
   appWindow,
   closeContextMenu: () => menu.close(),
   getMode: currentMode,

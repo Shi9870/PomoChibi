@@ -46,7 +46,9 @@ window.__TAURI_INTERNALS__ = {
     const replies = { "plugin:window|primary_monitor": mon, "plugin:window|available_monitors": [mon],
       "plugin:window|outer_position": window.__pos || { x: 100, y: 100 }, "plugin:window|inner_size": { width: 320, height: 280 },
       "plugin:window|outer_size": { width: 320, height: 280 }, "plugin:window|scale_factor": 1,
-      "plugin:window|is_visible": true, get_idle_duration_ms: window.__idleMs || 0 };
+      "plugin:window|is_visible": true, get_idle_duration_ms: window.__idleMs || 0,
+      // The foreground window: ours unless the test says another one took over.
+      foreground_window: window.__foreground || [1, true] };
     (window.__cmds = window.__cmds || []).push(cmd);
     if (cmd === "clear_all_data") sessionStorage.setItem("__cleared", "1");
     if (cmd === "plugin:window|set_position" && window.__trackPos) window.__pos = args.value.Physical;
@@ -297,8 +299,15 @@ async function runPage(call, port, name) {
   // Clicking another window, or outside the panel, closes the settings unsaved.
   await openSettings();
   await check("opening the settings takes the window's focus", "(window.__cmds || []).includes('plugin:window|set_focus')", true);
-  await js("window.dispatchEvent(new Event('blur'))"); await sleep(300);
+  await check("the settings stay open while our window is in front", "q('#settings-home').open", true, 0);
+  await sleep(600);
+  await check("…and keep asking which window is in front", "(window.__cmds || []).filter((c) => c === 'foreground_window').length > 1", true);
+  await js("window.__foreground = [2, false]"); await sleep(600);
   await check("another window taking the focus closes the settings", "document.querySelectorAll('dialog[open]').length + '/' + lastIgnore()", "0/true");
+  await js("window.__foreground = undefined");
+  await openSettings();
+  await js("window.dispatchEvent(new Event('blur'))"); await sleep(300);
+  await check("the page losing focus closes them too", "document.querySelectorAll('dialog[open]').length", 0);
   await openSettings("cycle");
   await js("q('#focus-duration').value = '7'"); 
   await js("(() => { const d = q('#cycle-settings'), b = d.getBoundingClientRect(); d.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: b.left + b.width / 2, clientY: b.top + 3 })); })()"); await sleep(300);

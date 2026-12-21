@@ -20,6 +20,8 @@ type WindowManager = ReturnType<typeof createWindowManager>;
 
 export type SettingsDeps = {
   appWindow: Pick<WindowManager, "setFocusable" | "focus">;
+  /** The window in front now: an opaque id, and whether it is ours. */
+  foregroundWindow(): Promise<[number, boolean]>;
   closeContextMenu(): void;
   getMode(): Mode;
   cycle: Cycle;
@@ -47,7 +49,8 @@ export function createSettings(deps: SettingsDeps) {
     return appWindow.setFocusable(true).then(() => {
       dialog.showModal();
       focus()?.focus();
-      // Take the focus, so clicking another window blurs this one (see below).
+      watchForeground();
+      // Take the focus, so clicking another window counts as leaving (see below).
       return appWindow.focus().catch(() => undefined);
     });
   }
@@ -369,9 +372,31 @@ export function createSettings(deps: SettingsDeps) {
     returningFrom = null;
     for (const dialog of allDialogs) closeDialog(dialog);
   }
+  const anyOpen = (): boolean => allDialogs.some((dialog) => dialog.open);
   window.addEventListener("blur", () => {
-    if (allDialogs.some((dialog) => dialog.open)) closeAll();
+    if (anyOpen()) closeAll();
   });
+  // WebView2 does not reliably tell the page when another window is clicked,
+  // so while the settings are open, ask which window is in front. They close
+  // once a window that is not ours comes in front of the one seen before (if
+  // the window could not take the focus, that was the window in front then).
+  const FOREGROUND_POLL_MS = 250;
+  let foregroundTimer = 0;
+  function watchForeground(): void {
+    if (foregroundTimer) return;
+    let previous: number | null = null;
+    foregroundTimer = window.setInterval(() => {
+      if (!anyOpen()) {
+        window.clearInterval(foregroundTimer);
+        foregroundTimer = 0;
+        return;
+      }
+      deps.foregroundWindow().then(([id, ours]) => {
+        if (!ours && previous !== null && id !== previous && anyOpen()) closeAll();
+        previous = id;
+      }, () => undefined);
+    }, FOREGROUND_POLL_MS);
+  }
   for (const dialog of allDialogs) {
     dialog.addEventListener("click", (event) => {
       if (event.target !== dialog) return;

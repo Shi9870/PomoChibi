@@ -58,6 +58,28 @@ unsafe extern "system" {
     fn get_window_rect(hwnd: isize, rect: *mut Rect) -> i32;
     #[link_name = "IsWindowVisible"]
     fn is_window_visible(hwnd: isize) -> i32;
+    #[link_name = "GetForegroundWindow"]
+    fn get_foreground_window() -> isize;
+}
+
+/// The window that has the keyboard focus now, as `(id, ours)`: an opaque id,
+/// only compared with earlier answers, and whether it is this app's window.
+/// While the settings are open the page asks often and closes them when
+/// another window takes over, since WebView2 does not reliably tell the page
+/// that the window lost the focus. No title or other detail is read.
+#[tauri::command]
+fn foreground_window(window: tauri::WebviewWindow) -> Result<(i64, bool), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let ours = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+        let id = unsafe { get_foreground_window() };
+        Ok((id as i64, id == ours))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window;
+        Ok((0, true))
+    }
 }
 
 /// Whether the desktop window lets clicks through. While it does, the page gets
@@ -287,7 +309,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_idle_duration_ms,
             set_click_through,
-            clear_all_data
+            clear_all_data,
+            foreground_window
         ])
         .setup(move |app| {
             // The window is created here rather than from tauri.conf.json, so
