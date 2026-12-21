@@ -15,6 +15,7 @@ import { canShowReminder, desktopStateFor, modeChange, modeCopy, speechFor } fro
 import { createFrameLoader, loadPack, type Pack } from "./pack";
 import { createPetHover } from "./petHover";
 import { storedPetSize, type PetSize } from "./petSize";
+import { createPopupFocus } from "./popupFocus";
 import { createReminders } from "./reminders";
 import { drawSceneThumbnail } from "./sceneThumbnails";
 import { createSettings } from "./settings";
@@ -160,9 +161,10 @@ async function layoutPet(size: PetSize, panel?: { height: number; side: PanelSid
   clickThrough.refresh();
 }
 
+const popupFocus = createPopupFocus(appWindow, () => invoke<[number, boolean]>("foreground_window"));
+
 const settings = createSettings({
-  foregroundWindow: () => invoke<[number, boolean]>("foreground_window"),
-  appWindow,
+  popupFocus,
   closeContextMenu: () => menu.close(),
   getMode: currentMode,
   cycle,
@@ -178,6 +180,7 @@ const settings = createSettings({
 
 const menu = createContextMenu({
   element: contextMenuElement,
+  popupFocus,
   scene,
   appWindow: {
     ...appWindow,

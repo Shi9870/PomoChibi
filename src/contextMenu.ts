@@ -1,5 +1,6 @@
 import type { AwayFlow } from "./awayFlow";
 import { AWAY_PROFILE_LABELS, AWAY_PROFILES, type AwayProfileId } from "./awayProfile.ts";
+import type { PopupFocus } from "./popupFocus";
 import type { Mode } from "./types";
 import type { createWindowManager } from "./windowManager";
 
@@ -12,6 +13,7 @@ export type MenuArea = Awaited<ReturnType<WindowManager["visibleDesktop"]>>;
 
 export type ContextMenuDeps = {
   element: HTMLElement;
+  popupFocus: PopupFocus;
   scene: HTMLElement;
   appWindow: Pick<WindowManager, "visibleDesktop" | "hide" | "close">;
   away: Pick<AwayFlow, "isTransitioning" | "isTransitionActive" | "cancel" | "leave">;
@@ -51,6 +53,7 @@ export function createContextMenu(deps: ContextMenuDeps) {
   }
 
   function close(): void {
+    deps.popupFocus.close(close);
     closeSubmenu();
     element.hidden = true;
     element.replaceChildren();
@@ -123,6 +126,7 @@ export function createContextMenu(deps: ContextMenuDeps) {
     element.style.left = x + "px";
     element.style.top = "8px";
     element.hidden = false;
+    deps.popupFocus.open(close);
     const menuHeight = element.getBoundingClientRect().height;
     const y = Math.max(area.top + 8, Math.min(event.clientY, area.top + area.height - menuHeight - 8));
     element.style.top = y + "px";
@@ -152,6 +156,7 @@ export function createContextMenu(deps: ContextMenuDeps) {
   async function open(event: MouseEvent): Promise<void> {
     event.preventDefault();
     event.stopPropagation();
+    if (document.querySelector("dialog[open]")) return;
     if (away.isTransitioning()) {
       if (away.isTransitionActive() && deps.hasWakeConsent()) void away.cancel();
       return;
@@ -201,6 +206,9 @@ export function createContextMenu(deps: ContextMenuDeps) {
   };
 
   window.addEventListener("contextmenu", open);
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !element.hidden) close();
+  });
   // The window can change size under an open dialog (設定 › 外觀, DPI).
   window.addEventListener("resize", () => {
     if (deps.getMode() !== "away" && !away.isTransitioning() && document.querySelector("dialog[open]")) {

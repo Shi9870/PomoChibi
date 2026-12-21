@@ -5,9 +5,10 @@ import type { Cycle } from "./cycle";
 import { hasActivityWakeConsent, type IdleMonitor } from "./idleMonitor";
 import { infoModeNotes, parseInfoMode, saveInfoMode, storedInfoMode, type InfoMode } from "./infoMode";
 import { parsePetSize, savePetSize, storedPetSize, type PetSize } from "./petSize";
+import type { PopupFocus } from "./popupFocus";
 import type { Reminders } from "./reminders";
 import type { Mode, ReminderId } from "./types";
-import type { createWindowManager, PanelSide } from "./windowManager";
+import type { PanelSide } from "./windowManager";
 
 // The settings dialogs: a home page that opens one of the pages (cycle,
 // reminders, appearance, privacy, clear all data). Leaving a page without saving (‹ 返回,
@@ -16,12 +17,9 @@ import type { createWindowManager, PanelSide } from "./windowManager";
 // While a dialog is open the window takes keyboard focus; it gives focus back
 // when the settings close. Clicking another window, or outside the panel,
 // closes the settings without saving.
-type WindowManager = ReturnType<typeof createWindowManager>;
 
 export type SettingsDeps = {
-  appWindow: Pick<WindowManager, "setFocusable" | "focus">;
-  /** The window in front now: an opaque id, and whether it is ours. */
-  foregroundWindow(): Promise<[number, boolean]>;
+  popupFocus: PopupFocus;
   closeContextMenu(): void;
   getMode(): Mode;
   cycle: Cycle;
@@ -42,17 +40,13 @@ export type SettingsDeps = {
 const query = <T extends Element>(selector: string): T => document.querySelector<T>(selector)!;
 
 export function createSettings(deps: SettingsDeps) {
-  const { appWindow, closeContextMenu, cycle, reminders, idle } = deps;
-  const releaseFocus = (): void => void appWindow.setFocusable(false);
+  const { popupFocus, closeContextMenu, cycle, reminders, idle } = deps;
+  const releaseFocus = (): void => popupFocus.close(closeAll);
 
-  function showDialog(dialog: HTMLDialogElement, focus: () => HTMLElement | null): Promise<void> {
-    return appWindow.setFocusable(true).then(() => {
-      dialog.showModal();
-      focus()?.focus();
-      watchForeground();
-      // Take the focus, so clicking another window counts as leaving (see below).
-      return appWindow.focus().catch(() => undefined);
-    });
+  function showDialog(dialog: HTMLDialogElement, focus: () => HTMLElement | null): void {
+    dialog.showModal();
+    focus()?.focus();
+    popupFocus.open(closeAll);
   }
 
   // Closes the settings; the page's close event gives the focus back.
@@ -235,17 +229,18 @@ export function createSettings(deps: SettingsDeps) {
     const info = storedInfoMode();
     for (const input of infoInputs) input.checked = input.value === info;
     updateInfoNote();
-    void showDialog(appearanceDialog, () => sizeInputs.find((input) => input.checked) ?? null).then(async () => {
-      if (!appearanceDialog.open) return;
-      // The panel's full height: while the window is still small, part of it
-      // may be off screen and the dialog squeezed to a scrolling box.
-      const borders = appearanceDialog.offsetHeight - appearanceDialog.clientHeight;
-      const height = appearanceDialog.scrollHeight + borders + 2 * PANEL_GAP;
-      const side = await deps.panelSide(height);
-      if (!appearanceDialog.open) return;
-      panel = { height, side };
-      await deps.layoutPet(selectedSize(), panel);
-    });
+    showDialog(appearanceDialog, () => sizeInputs.find((input) => input.checked) ?? null);
+    void fitAppearance();
+  }
+
+  async function fitAppearance(): Promise<void> {
+    // The panel may initially be squeezed to a scrolling box.
+    const borders = appearanceDialog.offsetHeight - appearanceDialog.clientHeight;
+    const height = appearanceDialog.scrollHeight + borders + 2 * PANEL_GAP;
+    const side = await deps.panelSide(height);
+    if (!appearanceDialog.open) return;
+    panel = { height, side };
+    await deps.layoutPet(selectedSize(), panel);
   }
 
   for (const input of sizeInputs) {
@@ -371,31 +366,6 @@ export function createSettings(deps: SettingsDeps) {
     pendingPage = null;
     returningFrom = null;
     for (const dialog of allDialogs) closeDialog(dialog);
-  }
-  const anyOpen = (): boolean => allDialogs.some((dialog) => dialog.open);
-  window.addEventListener("blur", () => {
-    if (anyOpen()) closeAll();
-  });
-  // WebView2 does not reliably tell the page when another window is clicked,
-  // so while the settings are open, ask which window is in front. They close
-  // once a window that is not ours comes in front of the one seen before (if
-  // the window could not take the focus, that was the window in front then).
-  const FOREGROUND_POLL_MS = 250;
-  let foregroundTimer = 0;
-  function watchForeground(): void {
-    if (foregroundTimer) return;
-    let previous: number | null = null;
-    foregroundTimer = window.setInterval(() => {
-      if (!anyOpen()) {
-        window.clearInterval(foregroundTimer);
-        foregroundTimer = 0;
-        return;
-      }
-      deps.foregroundWindow().then(([id, ours]) => {
-        if (!ours && previous !== null && id !== previous && anyOpen()) closeAll();
-        previous = id;
-      }, () => undefined);
-    }, FOREGROUND_POLL_MS);
   }
   for (const dialog of allDialogs) {
     dialog.addEventListener("click", (event) => {

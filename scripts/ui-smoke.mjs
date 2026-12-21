@@ -269,6 +269,27 @@ async function runPage(call, port, name) {
   await js("document.body.click()"); await sleep(300);
   await check("closing the menu lets clicks through again", "q('#context-menu').hidden + '/' + lastIgnore()", "true/true");
 
+  // A right click first opens the menu. It must handle outside clicks even
+  // when the user has not selected 設定 yet.
+  await js("rightClick()"); await waitFor("!q('#context-menu').hidden");
+  await js("clickMenu('暫離 ›')"); await waitFor("!q('.context-submenu').hidden");
+  await js("window.dispatchEvent(new Event('blur'))");
+  await check("blur dismisses both menu levels and restores click-through", "q('#context-menu').hidden + '/' + q('.context-submenu').hidden + '/' + lastIgnore()", "true/true/true");
+  await js("document.body.click();rightClick()"); await waitFor("!q('#context-menu').hidden");
+  await sleep(350);
+  await js("window.__foreground = [9, false]");
+  await check("a foreground switch without blur closes the menu", "q('#context-menu').hidden", true);
+  await js("document.body.click();window.__foreground = undefined");
+  await sleep(300);
+  await openSettings();
+  await js("window.__foreground = [2, false]");
+  await check("a switch before the first 250 ms tick closes settings", "q('#settings-home').open", false);
+  await js("window.dispatchEvent(new Event('blur'));window.__foreground = undefined");
+  await sleep(400);
+  const pollCount = await js("window.__cmds.filter(c => c === 'foreground_window').length");
+  await sleep(550);
+  await check("no foreground queries with menus and dialogs closed", "window.__cmds.filter(c => c === 'foreground_window').length", pollCount);
+
   // Menu: no button bar, the cycle starts and stops from here.
   await check("no button bar under the pet", "document.querySelectorAll('.state-controls, [data-state]').length", 0);
   await js("rightClick()"); await sleep(300);
