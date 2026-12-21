@@ -325,6 +325,7 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
     outerPosition: () => appWindow.outerPosition(),
     isVisible: () => appWindow.isVisible(),
     setFocusable: (value: boolean) => appWindow.setFocusable(value),
+    focus: () => appWindow.setFocus(),
     startDragging: () => appWindow.startDragging(),
     close: () => appWindow.close(),
   };

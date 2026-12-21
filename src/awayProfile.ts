@@ -36,6 +36,11 @@ export function storedAwayMessage(): string {
   return limitAwayMessage(localStorage.getItem(MESSAGE_STORAGE_KEY) ?? DEFAULT_AWAY_MESSAGE);
 }
 
+/** Saves the default sign's text without changing the chosen scene. */
+export function saveAwayMessage(message: string): void {
+  localStorage.setItem(MESSAGE_STORAGE_KEY, limitAwayMessage(message).trim() || DEFAULT_AWAY_MESSAGE);
+}
+
 /** Saves the profile; the sign text only matters for (and is only saved with) the default one. */
 export function saveAwayProfile(profile: AwayProfileId, message: string): void {
   localStorage.setItem(PROFILE_STORAGE_KEY, profile);

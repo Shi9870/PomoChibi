@@ -294,6 +294,18 @@ async function runPage(call, port, name) {
   await escape();
   await check("Esc on home closes the settings", "q('#settings-home').open + '/' + lastIgnore()", "false/true");
 
+  // Clicking another window, or outside the panel, closes the settings unsaved.
+  await openSettings();
+  await check("opening the settings takes the window's focus", "(window.__cmds || []).includes('plugin:window|set_focus')", true);
+  await js("window.dispatchEvent(new Event('blur'))"); await sleep(300);
+  await check("another window taking the focus closes the settings", "document.querySelectorAll('dialog[open]').length + '/' + lastIgnore()", "0/true");
+  await openSettings("cycle");
+  await js("q('#focus-duration').value = '7'"); 
+  await js("(() => { const d = q('#cycle-settings'), b = d.getBoundingClientRect(); d.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: b.left + b.width / 2, clientY: b.top + 3 })); })()"); await sleep(300);
+  await check("a click on the panel's own edge keeps it open", "q('#cycle-settings').open", true);
+  await js("(() => { const d = q('#cycle-settings'), b = d.getBoundingClientRect(); d.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: b.left + b.width / 2, clientY: b.bottom + 4 })); })()"); await sleep(300);
+  await check("a click outside the panel closes it, unsaved, without the home page", "document.querySelectorAll('dialog[open]').length + '/' + JSON.parse(localStorage.getItem('pomo-chibi.cycle-settings.v1') || '{}').focusMinutes", "0/undefined");
+
   // Cycle.
   await openSettings("cycle");
   await check("cycle fields filled", "q('#focus-duration').value + '/' + q('#rest-duration').value + '/' + q('#cycle-toggle').textContent", "50/10/開始循環");
@@ -433,19 +445,16 @@ async function runPage(call, port, name) {
   await js("q('input[name=info-mode][value=timer]').click(); q('#appearance-settings-form').requestSubmit()"); await sleep(400); await followWindow();
   await check("back to 計時", "q('#scene').dataset.info + '/' + shown('#speech')", "timer/false");
 
-  // Away scene cards and the sign text.
-  await openSettings("away");
-  await check("away page", "q('#away-settings').open + '/' + q('#away-message-input').value + '/' + q('#away-message-count').textContent", "true/主人暫離中/5 / 20");
-  await sleep(1000);
-  await check("scene cards, the saved one chosen", "[...document.querySelectorAll('.scene-card')].map((c) => c.textContent + (c.querySelector('input').checked ? '*' : '')).join(',')", "預設*,洗澡,吃飯,煮飯");
-  await check("every card has its picture", "[...document.querySelectorAll('[data-scene-thumbnail]')].map((c) => alphaCount(c) > 2000).join(',')", "true,true,true,true");
-  await check("cards fit in one row", "(() => { const r = [...document.querySelectorAll('.scene-card')].map((c) => c.getBoundingClientRect()); return new Set(r.map((b) => Math.round(b.top))).size + '/' + (r[3].right <= q('#away-settings').getBoundingClientRect().right); })()", "1/true");
-  await js("document.querySelectorAll('.scene-card')[1].click()"); await sleep(200);
-  await check("choosing bathing shows its note, not the text box", "q('#away-message-editor').hidden + '/' + q('#away-profile-note').textContent.slice(0, 2)", "true/淋浴");
-  await js("document.querySelectorAll('.scene-card')[0].click()"); await sleep(200);
-  await check("back to the default shows the text box", "q('#away-message-editor').hidden + '/' + q('#away-profile-note').hidden", "false/true");
+  // The default sign's text: its own page, from 暫離 › 修改牌子文字…; the scenes are no longer in 設定.
+  await openSettings();
+  await check("設定 has no away page any more", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,外觀,隱私,清除所有資料");
+  await escape();
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('暫離 ›')"); await sleep(300);
+  await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
+  await check("sign page", "q('#away-settings').open + '/' + q('#away-message-input').value + '/' + q('#away-message-count').textContent + '/' + q('#settings-home').open", "true/主人暫離中/5 / 20/false");
   await js("q('#away-message-input').value = '去倒水馬上回來'; q('#away-message-input').dispatchEvent(new Event('input')); q('#away-settings-form').requestSubmit()"); await sleep(300);
-  await check("away message saved", "q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1')", "去倒水馬上回來/去倒水馬上回來");
+  await check("away message saved, the scene kept", "q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1') + '/' + q('#away-settings').open + '/' + q('#settings-home').open + '/' + lastIgnore()", "去倒水馬上回來/去倒水馬上回來/false/false/true");
 
   // 暫離 › in the menu: the scenes open beside it and go away at once.
   await js("rightClick()"); await sleep(300);
@@ -457,8 +466,9 @@ async function runPage(call, port, name) {
   await check("pointing at another item puts the list away", "q('.context-submenu').hidden + '/' + q('#context-menu').hidden", "true/false");
   await js("clickMenu('暫離 ›')"); await sleep(300);
   await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
-  await check("修改牌子文字… opens the away page", "q('#context-menu').hidden + '/' + q('#away-settings').open", "true/true");
-  await escape(); await escape();
+  await check("修改牌子文字… opens the sign page", "q('#context-menu').hidden + '/' + q('#away-settings').open", "true/true");
+  await escape();
+  await check("Esc closes it, not back to a home page", "q('#away-settings').open + '/' + q('#settings-home').open", "false/false");
   await js("rightClick()"); await sleep(300);
   await js("clickAway('eating')");
   await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
@@ -509,8 +519,10 @@ async function runPage(call, port, name) {
     await check("tray show resumes the animation", "petVariety(3000).then((n) => n > 1)", true);
 
     // Automatic away: with bathing chosen, it still shows the neutral sign.
-    await openSettings("away");
-    await js("document.querySelectorAll('.scene-card')[1].click(); q('#away-settings-form').requestSubmit()"); await sleep(300);
+    await js("rightClick()"); await sleep(300);
+    await js("clickAway('bathing')");
+    await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
+    await escape(); await waitFor("q('#scene').dataset.mode !== 'away'"); await sleep(600);
     await openSettings("privacy");
     await js("q('#activity-wake-consent').click(); q('#activity-idle-threshold').value = '1'; q('#privacy-settings-form').requestSubmit()"); await sleep(300);
     // Two idle minutes, and two minutes since the monitor started.
@@ -579,10 +591,8 @@ async function runPage(call, port, name) {
     await check("reduced motion: away holds the sign at once", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayStorySign + '/' + q('#away-story-message').textContent", "away/true/主人暫離中");
     await check("reduced motion: the sign does not move", stillFor, 1);
     await escape(); await sleep(800);
-    await openSettings("away");
-    await js("document.querySelectorAll('.scene-card')[1].click(); q('#away-settings-form').requestSubmit()"); await sleep(300);
     await js("rightClick()"); await sleep(300);
-    await js("clickAway()"); await sleep(1500);
+    await js("clickAway('bathing')"); await sleep(1500);
     await check("reduced motion: bathing holds one drawn frame", `q('#scene').dataset.mode + '/' + (${canvasDrawn("#away-story-frame", 1000)})`, "away/true");
     await check("reduced motion: bathing does not move", stillFor, 1);
     // Turning the setting off while away starts the scene at once.

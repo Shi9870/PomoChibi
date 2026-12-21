@@ -81,21 +81,13 @@
 
       <dialog id="away-settings" class="settings-dialog" aria-labelledby="away-settings-title">
         <form id="away-settings-form">
-          <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
-          <h2 id="away-settings-title">暫離情境</h2>
-          <fieldset class="scene-cards">
-            <legend>選擇情境</legend>
-            <label class="scene-card"><input type="radio" name="away-profile" value="default" /><canvas class="scene-thumbnail" data-scene-thumbnail="default" width="128" height="128" aria-hidden="true"></canvas><span>預設</span></label>
-            <label class="scene-card"><input type="radio" name="away-profile" value="bathing" /><canvas class="scene-thumbnail" data-scene-thumbnail="bathing" width="128" height="128" aria-hidden="true"></canvas><span>洗澡</span></label>
-            <label class="scene-card"><input type="radio" name="away-profile" value="eating" /><canvas class="scene-thumbnail" data-scene-thumbnail="eating" width="128" height="128" aria-hidden="true"></canvas><span>吃飯</span></label>
-            <label class="scene-card"><input type="radio" name="away-profile" value="cooking" /><canvas class="scene-thumbnail" data-scene-thumbnail="cooking" width="128" height="128" aria-hidden="true"></canvas><span>煮飯</span></label>
-          </fieldset>
+          <h2 id="away-settings-title">牌子文字</h2>
           <div id="away-message-editor">
-            <label for="away-message-input">牌子上的文字（最多 20 字）</label>
+            <label for="away-message-input">「預設」情境舉的牌子（最多 20 字）</label>
             <input id="away-message-input" type="text" maxlength="40" autocomplete="off" />
             <p id="away-message-count" class="character-count" aria-live="polite">0 / 20</p>
           </div>
-          <p id="away-profile-note" class="privacy-explanation" aria-live="polite" hidden></p>
+          <p class="privacy-explanation">留空會顯示「主人暫離中」。自動暫離固定顯示中性的牌子，不會用這段文字。情境在右鍵「暫離 ›」選。</p>
           <div class="dialog-actions">
             <button type="button" id="away-settings-cancel">取消</button>
             <button type="submit" class="primary-action">儲存</button>
@@ -205,7 +197,6 @@
         <h2 id="settings-home-title">設定</h2>
         <p class="privacy-explanation">選擇要調整的項目。</p>
         <div class="settings-home-options">
-          <button type="button" data-settings-page="away">暫離情境</button>
           <button type="button" data-settings-page="cycle">專注／休息循環</button>
           <button type="button" data-settings-page="reminders">提醒</button>
           <button type="button" data-settings-page="appearance">外觀</button>

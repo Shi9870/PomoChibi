@@ -169,7 +169,6 @@ const settings = createSettings({
   stage,
   away,
   idle,
-  getPack: () => packReady,
   clearAllData,
   layoutPet,
   panelSide: (height) => appWindow.panelSide(height),
@@ -198,7 +197,7 @@ const menu = createContextMenu({
     stage.applyProfile(profile);
     void setMode("away");
   },
-  editAwaySign: () => settings.openPage("away"),
+  editAwaySign: () => settings.openAwaySign(),
   drawAwayThumbnail: (profile, canvas) => {
     if (pack) drawSceneThumbnail(pack, profile, canvas).catch((error: unknown) => console.error("Scene picture failed to load", error));
   },

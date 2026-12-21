@@ -1,33 +1,30 @@
-import { sceneNotes } from "./awayScenes";
 import type { AwayFlow } from "./awayFlow";
-import { AWAY_MESSAGE_MAX_LENGTH, limitAwayMessage, normalizeAwayProfile, saveAwayProfile, storedAwayMessage, storedAwayProfile } from "./awayProfile";
+import { AWAY_MESSAGE_MAX_LENGTH, limitAwayMessage, saveAwayMessage, storedAwayMessage, storedAwayProfile } from "./awayProfile";
 import type { AwayStage } from "./awayStage";
 import type { Cycle } from "./cycle";
 import { hasActivityWakeConsent, type IdleMonitor } from "./idleMonitor";
 import { infoModeNotes, parseInfoMode, saveInfoMode, storedInfoMode, type InfoMode } from "./infoMode";
-import type { Pack } from "./pack";
 import { parsePetSize, savePetSize, storedPetSize, type PetSize } from "./petSize";
 import type { Reminders } from "./reminders";
-import { drawSceneThumbnail } from "./sceneThumbnails";
 import type { Mode, ReminderId } from "./types";
 import type { createWindowManager, PanelSide } from "./windowManager";
 
-// The settings dialogs: a home page that opens one of the pages (away, cycle,
+// The settings dialogs: a home page that opens one of the pages (cycle,
 // reminders, appearance, privacy, clear all data). Leaving a page without saving (‹ 返回,
-// 取消 or Esc) goes back to the home page; saving closes the settings. While a
-// dialog is open the window takes keyboard focus; it gives focus back when the
-// settings close.
+// 取消 or Esc) goes back to the home page; saving closes the settings. The
+// default sign's text has a page of its own, opened from the right-click menu.
+// While a dialog is open the window takes keyboard focus; it gives focus back
+// when the settings close. Clicking another window, or outside the panel,
+// closes the settings without saving.
 type WindowManager = ReturnType<typeof createWindowManager>;
 
 export type SettingsDeps = {
-  appWindow: Pick<WindowManager, "setFocusable">;
+  appWindow: Pick<WindowManager, "setFocusable" | "focus">;
   closeContextMenu(): void;
   getMode(): Mode;
   cycle: Cycle;
   reminders: Reminders;
   stage: Pick<AwayStage, "applyProfile">;
-  /** The character pack, for the pictures on the away scene cards. */
-  getPack(): Promise<Pack>;
   away: Pick<AwayFlow, "setWakeListeners">;
   idle: IdleMonitor;
   /** Deletes every saved setting and restarts the app. */
@@ -50,6 +47,8 @@ export function createSettings(deps: SettingsDeps) {
     return appWindow.setFocusable(true).then(() => {
       dialog.showModal();
       focus()?.focus();
+      // Take the focus, so clicking another window blurs this one (see below).
+      return appWindow.focus().catch(() => undefined);
     });
   }
 
@@ -58,63 +57,32 @@ export function createSettings(deps: SettingsDeps) {
     if (dialog.open) dialog.close();
   }
 
-  // Away profile and sign text.
+  // The default sign's text. The scene itself is chosen from 暫離 › in the
+  // right-click menu, whose 修改牌子文字… opens this page on its own.
   const awayDialog = query<HTMLDialogElement>("#away-settings");
   const awayForm = query<HTMLFormElement>("#away-settings-form");
-  const awayProfileInputs = [...awayForm.querySelectorAll<HTMLInputElement>("input[name=away-profile]")];
-  const selectedAwayProfile = () => normalizeAwayProfile(awayProfileInputs.find((input) => input.checked)?.value);
-  let thumbnailsDrawn = false;
   const awayMessageInput = query<HTMLInputElement>("#away-message-input");
   const awayMessageCount = query<HTMLElement>("#away-message-count");
-  const awayMessageEditor = query<HTMLElement>("#away-message-editor");
-  const awayProfileNote = query<HTMLElement>("#away-profile-note");
 
   function updateAwayMessageCount(): void {
     awayMessageInput.value = limitAwayMessage(awayMessageInput.value);
     awayMessageCount.textContent = `${Array.from(awayMessageInput.value).length} / ${AWAY_MESSAGE_MAX_LENGTH}`;
   }
 
-  function updateAwayProfileEditor(): void {
-    const profile = selectedAwayProfile();
-    const isDefault = profile === "default";
-    awayMessageEditor.hidden = !isDefault;
-    awayMessageInput.disabled = !isDefault;
-    awayProfileNote.hidden = isDefault;
-    awayProfileNote.textContent = isDefault ? "" : sceneNotes[profile];
-    if (isDefault) {
-      awayMessageInput.value = storedAwayMessage();
-      updateAwayMessageCount();
-    }
-  }
-
-  // Drawn the first time the page opens; the sheets are not needed before.
-  function drawThumbnails(): void {
-    if (thumbnailsDrawn) return;
-    thumbnailsDrawn = true;
-    void deps.getPack().then((pack) => {
-      for (const canvas of awayForm.querySelectorAll<HTMLCanvasElement>("[data-scene-thumbnail]")) {
-        const profile = normalizeAwayProfile(canvas.dataset.sceneThumbnail);
-        drawSceneThumbnail(pack, profile, canvas).catch((error: unknown) => console.error("Scene picture failed to load", error));
-      }
-    }, () => undefined);
-  }
-
-  function openAway(): void {
+  function openAwaySign(): void {
     closeContextMenu();
-    const stored = storedAwayProfile();
-    for (const input of awayProfileInputs) input.checked = input.value === stored;
-    updateAwayProfileEditor();
-    drawThumbnails();
-    showDialog(awayDialog, () => (awayMessageInput.disabled ? awayProfileInputs.find((input) => input.checked) ?? null : awayMessageInput));
+    awayMessageInput.value = storedAwayMessage();
+    updateAwayMessageCount();
+    showDialog(awayDialog, () => awayMessageInput);
   }
 
   awayMessageInput.addEventListener("input", updateAwayMessageCount);
-  for (const input of awayProfileInputs) input.addEventListener("change", updateAwayProfileEditor);
+  query<HTMLButtonElement>("#away-settings-cancel").addEventListener("click", () => closeDialog(awayDialog));
+  awayDialog.addEventListener("close", releaseFocus);
   awayForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    const profile = selectedAwayProfile();
-    saveAwayProfile(profile, awayMessageInput.value);
-    deps.stage.applyProfile(profile);
+    saveAwayMessage(awayMessageInput.value);
+    deps.stage.applyProfile(storedAwayProfile());
     closeDialog(awayDialog);
   });
 
@@ -319,7 +287,6 @@ export function createSettings(deps: SettingsDeps) {
   // close event, so the two modal dialogs never overlap.
   const homeDialog = query<HTMLDialogElement>("#settings-home");
   const pages: Record<string, () => void> = {
-    away: openAway,
     cycle: openCycle,
     reminders: openReminders,
     appearance: openAppearance,
@@ -330,13 +297,12 @@ export function createSettings(deps: SettingsDeps) {
 
   function showHome(focusPage?: string): void {
     showDialog(homeDialog, () =>
-      document.querySelector<HTMLButtonElement>(`[data-settings-page="${focusPage ?? "away"}"]`));
+      document.querySelector<HTMLButtonElement>(`[data-settings-page="${focusPage ?? "cycle"}"]`));
   }
 
   // Back to the home page from a page, with nothing saved. The home page
   // opens from the page's close event, after the page has really closed.
   const pageDialogs: Record<string, { dialog: HTMLDialogElement; cancel: string }> = {
-    away: { dialog: awayDialog, cancel: "#away-settings-cancel" },
     cycle: { dialog: cycleDialog, cancel: "#cycle-settings-cancel" },
     reminders: { dialog: reminderDialog, cancel: "#reminder-settings-cancel" },
     appearance: { dialog: appearanceDialog, cancel: "#appearance-settings-cancel" },
@@ -394,15 +360,33 @@ export function createSettings(deps: SettingsDeps) {
     button.addEventListener("click", () => openPage(button.dataset.settingsPage ?? ""));
   }
 
+  // Closing without saving, as 取消 would but without going back to the home
+  // page: when another window takes the focus, or on a click outside the panel
+  // (the modal's backdrop, which covers the transparent rest of the window).
+  const allDialogs = [...document.querySelectorAll<HTMLDialogElement>("dialog.settings-dialog")];
+  function closeAll(): void {
+    pendingPage = null;
+    returningFrom = null;
+    for (const dialog of allDialogs) closeDialog(dialog);
+  }
+  window.addEventListener("blur", () => {
+    if (allDialogs.some((dialog) => dialog.open)) closeAll();
+  });
+  for (const dialog of allDialogs) {
+    dialog.addEventListener("click", (event) => {
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+      if (!inside) closeAll();
+    });
+  }
+
   return {
     openHome(): void {
       closeContextMenu();
       showHome();
     },
-    /** Opens one page straight from the menu; ‹ 返回 then leads to the home page. */
-    openPage(page: string): void {
-      closeContextMenu();
-      openPage(page);
-    },
+    /** 設定 › 暫離 › 修改牌子文字…: the default sign's text, on its own page. */
+    openAwaySign,
   };
 }
