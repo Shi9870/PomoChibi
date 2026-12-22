@@ -1,10 +1,15 @@
 import { defineConfig } from "vite";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
 const host = process.env.TAURI_DEV_HOST;
+// Shown in 設定 so a bug report says which version it is about.
+const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
+  define: { "import.meta.env.APP_VERSION": JSON.stringify(version) },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

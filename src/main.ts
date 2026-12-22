@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+/// <reference path="./env.d.ts" />
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAwayFlow } from "./awayFlow";
@@ -170,6 +171,10 @@ async function layoutPet(size: PetSize, panel?: { height: number; side: PanelSid
 }
 
 const popupFocus = createPopupFocus(appWindow, () => invoke<[number, boolean]>("foreground_window"));
+
+// 設定's home page names the version (and a developer build), for bug reports.
+document.querySelector<HTMLElement>("#app-version")!.textContent =
+  `PomoChibi ${import.meta.env.APP_VERSION}${import.meta.env.DEV ? "（開發版）" : ""}`;
 
 const settings = createSettings({
   popupFocus,

@@ -651,6 +651,7 @@ async function runPage(call, port, name) {
 
   // Clear all data.
   await openSettings();
+  await check("home names the version", "q('#app-version').textContent", name === "dev" ? "PomoChibi 0.1.0（開發版）" : "PomoChibi 0.1.0");
   await check("home lists clear data last", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).slice(-1)[0]", "清除所有資料");
   await js("q('[data-settings-page=clear-data]').click()"); await sleep(400);
   await check("clear dialog opens on cancel", "q('#clear-data').open + '/' + (document.activeElement && document.activeElement.id)", "true/clear-data-cancel");

@@ -100,6 +100,8 @@ button { font: inherit; color: inherit; }
 .settings-home-options button:hover { background: #e9e2ef; }
 .settings-home-options .danger-option { margin-top: 6px; border-color: #e3c4c4; color: #9b2f2f; }
 .settings-home-options .danger-option:hover { background: #f7e6e6; }
+/* Selectable, so it can be copied into a bug report. */
+.app-version { margin: 12px 0 0; color: #7a7080; font-size: 12px; text-align: center; user-select: text; }
 .dialog-actions .danger-action { border-color: #9b2f2f; background: #9b2f2f; color: white; }
 .dialog-actions .danger-action:disabled { opacity: .6; cursor: progress; }
 .clear-data-list { margin: 0 0 12px; padding-left: 20px; color: #52475a; line-height: 1.6; }
