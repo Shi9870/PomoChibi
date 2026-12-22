@@ -224,6 +224,9 @@ const settings = createSettings({
   updates,
   intro,
   clearAllData,
+  // A release build quits here; the uninstaller takes over.
+  uninstall: () => invoke("uninstall"),
+  development: import.meta.env.DEV,
   layoutPet,
   panelSide: (height) => appWindow.panelSide(height),
   applyInfoMode,

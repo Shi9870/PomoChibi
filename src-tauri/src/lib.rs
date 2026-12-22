@@ -258,6 +258,28 @@ fn clear_all_data(app: tauri::AppHandle) -> Result<(), String> {
     app.restart();
 }
 
+/// The uninstaller the installer put next to the app (installer.nsi), if
+/// there is one: not for a development build.
+fn uninstaller_path(exe: &Path) -> Option<PathBuf> {
+    let path = exe.parent()?.join("uninstall.exe");
+    path.is_file().then_some(path)
+}
+
+/// 設定 › 解除安裝. Opens the uninstaller and quits, so the uninstaller finds
+/// the app closed. The user still chooses there whether to keep the settings,
+/// or cancels and opens the app again from the Start menu.
+#[tauri::command]
+fn uninstall(app: tauri::AppHandle) -> Result<(), String> {
+    const MISSING: &str = "找不到解除安裝程式，請從 Windows 設定的「已安裝的應用程式」移除小精靈。";
+    let exe = std::env::current_exe().map_err(|_| MISSING.to_owned())?;
+    let uninstaller = uninstaller_path(&exe).ok_or_else(|| MISSING.to_owned())?;
+    std::process::Command::new(uninstaller)
+        .spawn()
+        .map_err(|error| format!("無法開啟解除安裝程式：{error}"))?;
+    app.exit(0);
+    Ok(())
+}
+
 /// Finishes a clear_all_data request, if there is one. Returns false if the
 /// files could not be deleted yet; the marker then stays for the next start.
 fn finish_clearing_data(marker: &Path, profile: &Path) -> bool {
@@ -399,6 +421,7 @@ pub fn run() {
             display_required,
             set_click_through,
             clear_all_data,
+            uninstall,
             foreground_window
         ])
         .setup(move |app| {
@@ -470,6 +493,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_uninstaller_is_the_one_next_to_the_app() {
+        let dir = scratch("uninstaller");
+        let exe = dir.join("pomo-chibi.exe");
+        assert_eq!(uninstaller_path(&exe), None);
+        std::fs::write(dir.join("uninstall.exe"), b"").unwrap();
+        assert_eq!(uninstaller_path(&exe), Some(dir.join("uninstall.exe")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_tray_icon_is_the_drawn_size_nearest_the_display() {

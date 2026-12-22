@@ -260,11 +260,24 @@
           <button type="button" data-settings-page="privacy">隱私</button>
           <button type="button" data-settings-page="update">更新</button>
           <button type="button" data-settings-page="clear-data" class="danger-option">清除所有資料</button>
+          <button type="button" data-settings-page="uninstall" class="danger-option">解除安裝</button>
         </div>
         <div class="dialog-actions">
           <button type="button" id="settings-home-close">關閉</button>
         </div>
         <p id="app-version" class="app-version"></p>
+      </dialog>
+
+      <dialog id="uninstall" class="settings-dialog" aria-labelledby="uninstall-title">
+        <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
+        <h2 id="uninstall-title">解除安裝</h2>
+        <p class="privacy-explanation">小精靈會先關閉，接著開啟解除安裝程式。</p>
+        <p class="privacy-explanation">在那裡可以選擇要不要同時刪除設定，按「解除安裝」才會移除。改變主意就按「取消」，再從開始功能表開啟小精靈。</p>
+        <p id="uninstall-error" class="privacy-explanation uninstall-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" id="uninstall-cancel">取消</button>
+          <button type="button" id="uninstall-confirm" class="danger-action">關閉並解除安裝</button>
+        </div>
       </dialog>
 
       <dialog id="clear-data" class="settings-dialog" aria-labelledby="clear-data-title">

@@ -110,6 +110,8 @@ button { font: inherit; color: inherit; }
 .settings-home-options button:hover { background: #e9e2ef; }
 .settings-home-options .danger-option { margin-top: 6px; border-color: #e3c4c4; color: #9b2f2f; }
 .settings-home-options .danger-option:hover { background: #f7e6e6; }
+.settings-home-options .danger-option + .danger-option { margin-top: 0; }
+.uninstall-error { color: #9b2f2f; }
 /* Selectable, so it can be copied into a bug report. */
 .update-row { display: flex; justify-content: flex-end; margin: 0 0 8px; }
 .update-row button { padding: 6px 10px; border: 1px solid #d5cbd8; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }

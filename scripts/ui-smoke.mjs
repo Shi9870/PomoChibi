@@ -61,6 +61,7 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === "clear_all_data") sessionStorage.setItem("__cleared", "1");
     if (cmd === "plugin:window|set_position" && window.__trackPos) window.__pos = args.value.Physical;
     if (cmd === "plugin:window|set_size" || cmd === "plugin:window|set_position") (window.__geometry = window.__geometry || []).push(cmd.split("|")[1] + " " + JSON.stringify(args.value));
+    if (cmd === "uninstall" && window.__uninstallError) return Promise.reject(window.__uninstallError);
     if (cmd === "set_click_through") { (window.__ignore = window.__ignore || []).push(args.enabled); return Promise.resolve(null); }
     if (cmd === "plugin:event|listen") { (window.__listeners = window.__listeners || {})[args.event] = args.handler; return Promise.resolve(1); }
     return Promise.resolve(cmd in replies ? replies[cmd] : null);
@@ -536,7 +537,7 @@ async function runPage(call, port, name) {
 
   // The notice texts: their own page, from 暫離 › 修改告示文字…; the scenes are no longer in 設定.
   await openSettings();
-  await check("設定 has no away page any more", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,外觀,隱私,更新,清除所有資料");
+  await check("設定 has no away page any more", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,外觀,隱私,更新,清除所有資料,解除安裝");
   await escape();
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);
@@ -718,7 +719,21 @@ async function runPage(call, port, name) {
   // Clear all data.
   await openSettings();
   await check("home names the version", "q('#app-version').textContent", name === "dev" ? `PomoChibi ${VERSION}（開發版）` : `PomoChibi ${VERSION}`);
-  await check("home lists clear data last", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).slice(-1)[0]", "清除所有資料");
+  await check("home lists clear data, then uninstall, last", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).slice(-2).join(',')", "清除所有資料,解除安裝");
+
+  // 解除安裝: a confirmation, then the app opens the uninstaller and quits.
+  await js("q('[data-settings-page=uninstall]').click()"); await sleep(400);
+  await check("uninstall page opens on cancel and takes all input", "q('#uninstall').open + '/' + document.activeElement.id + '/' + lastIgnore()", "true/uninstall-cancel/false");
+  if (name === "dev") {
+    await check("a developer build cannot uninstall", "q('#uninstall-confirm').disabled + '/' + q('#uninstall-confirm').textContent", "true/開發版不能解除安裝");
+  } else {
+    await js("window.__uninstallError = '找不到解除安裝程式'; q('#uninstall-confirm').click()"); await sleep(300);
+    await check("if it cannot open the uninstaller, it says why and stays", "q('#uninstall').open + '/' + q('#uninstall-error').hidden + '/' + q('#uninstall-error').textContent + '/' + q('#uninstall-confirm').disabled", "true/false/找不到解除安裝程式/false");
+    await js("window.__uninstallError = undefined; q('#uninstall-confirm').click()"); await sleep(300);
+    await check("關閉並解除安裝 asks the app to open the uninstaller", "window.__cmds.filter((c) => c === 'uninstall').length + '/' + q('#uninstall-confirm').disabled", "2/true");
+  }
+  await js("q('#uninstall-cancel').click()"); await sleep(400);
+  await check("cancel goes back to home", "q('#uninstall').open + '/' + q('#settings-home').open", "false/true");
 
   // 更新: a check now, what it found, and the startup check's setting.
   await js("q('[data-settings-page=update]').click()"); await sleep(400);

@@ -14,8 +14,8 @@ import { autoCheckEnabled, saveAutoCheck, statusText, type Updates, type UpdateS
 import type { PanelSide } from "./windowManager";
 
 // The settings dialogs: a home page that opens one of the pages (cycle,
-// reminders, appearance, privacy, update, clear all data). Leaving a page without saving (‹ 返回,
-// 取消 or Esc) goes back to the home page; saving closes the settings. The
+// reminders, appearance, privacy, update, clear all data, uninstall).
+// Leaving a page without saving (‹ 返回, 取消 or Esc) goes back to the home page; saving closes the settings. The
 // default sign's text has a page of its own, opened from the right-click menu.
 // While a dialog is open the window takes keyboard focus; it gives focus back
 // when the settings close. Clicking another window, or outside the panel,
@@ -35,6 +35,10 @@ export type SettingsDeps = {
   intro: { play(): Promise<void> };
   /** Deletes every saved setting and restarts the app. */
   clearAllData(): Promise<void>;
+  /** Opens the uninstaller and quits; rejects with the reason if it cannot. */
+  uninstall(): Promise<void>;
+  /** A development build has no uninstaller. */
+  development: boolean;
   /** Shows the pet at a size, with room in the window above or below it for the 外觀 panel. */
   layoutPet(size: PetSize, panel?: { height: number; side: PanelSide }): Promise<void>;
   /** Where a panel this tall fits on screen: above the pet, or below it. */
@@ -346,6 +350,31 @@ export function createSettings(deps: SettingsDeps) {
     void deps.clearAllData();
   });
 
+  // Uninstall: a confirmation, then the app opens its uninstaller and quits.
+  // The uninstaller asks whether to keep the settings.
+  const uninstallDialog = query<HTMLDialogElement>("#uninstall");
+  const uninstallConfirm = query<HTMLButtonElement>("#uninstall-confirm");
+  const uninstallError = query<HTMLElement>("#uninstall-error");
+
+  function openUninstall(): void {
+    closeContextMenu();
+    uninstallError.hidden = true;
+    uninstallConfirm.disabled = deps.development;
+    uninstallConfirm.textContent = deps.development ? "開發版不能解除安裝" : "關閉並解除安裝";
+    showDialog(uninstallDialog, () => query<HTMLButtonElement>("#uninstall-cancel"));
+  }
+
+  uninstallConfirm.addEventListener("click", () => {
+    uninstallConfirm.disabled = true;
+    deps.uninstall().catch((error: unknown) => {
+      uninstallError.textContent = typeof error === "string"
+        ? error
+        : "無法開啟解除安裝程式，請從 Windows 設定的「已安裝的應用程式」移除小精靈。";
+      uninstallError.hidden = false;
+      uninstallConfirm.disabled = false;
+    });
+  });
+
   // The home page. Choosing a page closes it first; the page opens from its
   // close event, so the two modal dialogs never overlap.
   const homeDialog = query<HTMLDialogElement>("#settings-home");
@@ -356,6 +385,7 @@ export function createSettings(deps: SettingsDeps) {
     privacy: openPrivacy,
     update: openUpdate,
     "clear-data": openClearData,
+    uninstall: openUninstall,
   };
   let pendingPage: string | null = null;
 
@@ -373,6 +403,7 @@ export function createSettings(deps: SettingsDeps) {
     privacy: { dialog: privacyDialog, cancel: "#privacy-settings-cancel" },
     update: { dialog: updateDialog, cancel: "#update-settings-cancel" },
     "clear-data": { dialog: clearDialog, cancel: "#clear-data-cancel" },
+    uninstall: { dialog: uninstallDialog, cancel: "#uninstall-cancel" },
   };
   let returningFrom: string | null = null;
 
