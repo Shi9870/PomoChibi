@@ -216,6 +216,32 @@
         </form>
       </dialog>
 
+      <dialog id="update-settings" class="settings-dialog" aria-labelledby="update-settings-title">
+        <form id="update-settings-form">
+          <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
+          <h2 id="update-settings-title">更新</h2>
+          <p id="update-current" class="privacy-explanation"></p>
+          <label class="consent-option" for="update-auto-check">
+            <input id="update-auto-check" type="checkbox" />
+            <span>啟動時自動檢查更新</span>
+          </label>
+          <p class="privacy-explanation">檢查更新時，小精靈會從 GitHub 下載一個版本資訊小檔案，不會上傳設定或使用紀錄；GitHub 會看到你的 IP 位址與目前版本。這是小精靈唯一會連網的功能。</p>
+          <div class="update-row">
+            <button type="button" id="update-check">立即檢查</button>
+          </div>
+          <p id="update-status" class="update-status" aria-live="polite"></p>
+          <div id="update-found" class="update-found" hidden>
+            <p id="update-notes" class="update-notes"></p>
+            <button type="button" id="update-install">下載並安裝</button>
+          </div>
+          <p class="privacy-explanation">新版安裝程式會先驗證簽章才執行，並顯示一般的安裝畫面。</p>
+          <div class="dialog-actions">
+            <button type="button" id="update-settings-cancel">取消</button>
+            <button type="submit" class="primary-action">儲存</button>
+          </div>
+        </form>
+      </dialog>
+
       <dialog id="settings-home" class="settings-dialog settings-home-dialog" aria-labelledby="settings-home-title">
         <h2 id="settings-home-title">設定</h2>
         <p class="privacy-explanation">選擇要調整的項目。</p>
@@ -224,6 +250,7 @@
           <button type="button" data-settings-page="reminders">提醒</button>
           <button type="button" data-settings-page="appearance">外觀</button>
           <button type="button" data-settings-page="privacy">隱私</button>
+          <button type="button" data-settings-page="update">更新</button>
           <button type="button" data-settings-page="clear-data" class="danger-option">清除所有資料</button>
         </div>
         <div class="dialog-actions">

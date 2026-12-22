@@ -8,7 +8,7 @@ PomoChibi 是 Windows 11 的像素桌面夥伴。讀書時，Ryder 會坐在桌�
 
 ## 第一次使用
 
-目前是 **0.1.0 測試版本**，尚未正式發佈。已有安裝檔的使用者可直接執行 `PomoChibi_版本_x64-setup.exe`，之後從開始功能表開啟。需要 Windows 11 x64 和 WebView2 Runtime。
+目前是 **0.1.0-beta.1 測試版**，以 GitHub 預先發行版提供，尚未正式發佈。執行 `PomoChibi_版本_x64-setup.exe` 安裝，之後從開始功能表開啟；之後的新版可在「設定 → 更新」安裝。需要 Windows 11 x64 和 WebView2 Runtime。
 
 1. **擺好角色**　拖曳到喜歡的位置。所有操作都在角色身上的右鍵選單。
 2. **開始專注**　右鍵選「開始循環」，先專注 50 分鐘，再休息 10 分鐘，自動交替。再按右鍵選「停止循環」回到休息。時長在「設定 → 專注／休息循環」調整。
@@ -55,7 +55,11 @@ npm run test:ui  # 介面：點擊穿透、選單、設定導覽、外觀、暫�
 
 啟用專案環境後，在 PowerShell 7 執行以下指令。NSIS 工具與安裝檔分別放在 `.tools/cargo-target/.tauri/` 和 `.tools/cargo-target/release/bundle/nsis/`。
 
+打包會同時為安裝檔產生更新用的簽章（`.sig`），所以要先指定更新簽章私鑰。私鑰放在 `%USERPROFILE%\.tauri\pomochibi-updater.key`，**不可放進專案或傳給別人**；遺失後，已安裝的版本就無法再透過程式內更新。
+
 ```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\pomochibi-updater.key"
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
 # 選用。獨立的測試安裝版，使用 com.pomochibi.installtest 和 PomoChibi-Test 捷徑
 npx tauri build --config '{"identifier":"com.pomochibi.installtest","productName":"PomoChibi-Test"}'
 
@@ -65,6 +69,16 @@ npx tauri build
 ```
 
 測試腳本用隨機名稱建立暫時的安裝目錄、開始功能表捷徑、登錄項目與測試資料。無介面移除 `/S` 會保留一般設定，只有明確加上 `/DELETEAPPDATA` 才刪除。更新用的 `/UPDATE` 保留整份資料。
+
+## 發佈新版
+
+1. 在 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 改成同一個版本號（測試版用 `0.1.0-beta.2` 這種格式），並更新 `CHANGELOG.md`。`npm test` 會檢查三處一致。
+2. 依上方步驟打包。
+3. 在 GitHub 建立標籤為 `v版本號` 的 Release（測試版勾選 **Set as a pre-release**），上傳 `PomoChibi_版本_x64-setup.exe`，檔名不要改。
+4. 把要顯示在「設定 → 更新」的說明寫進文字檔，執行 `node scripts/make-latest-json.mjs 說明檔.txt`，產生 `latest.json`。
+5. 把 `latest.json` 提交到 `updates` 分支。已安裝的小精靈從 `https://raw.githubusercontent.com/Shi9870/PomoChibi/updates/latest.json` 讀取，GitHub 快取可能延遲幾分鐘。
+
+`latest.json` 只在 Release 的安裝檔上傳完成後才更新，否則使用者會下載失敗。
 
 ## 角色素材
 

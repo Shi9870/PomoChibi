@@ -45,13 +45,23 @@ Function .onInit
 FunctionEnd
 
 ; A running executable cannot be opened for writing. Do not stop processes.
+; The in-app update starts this installer just before the app quits, so wait
+; up to 5 seconds for it to close before asking.
 !macro RequireClosed
   IfFileExists "$INSTDIR\${EXE}" 0 closed
+  StrCpy $9 0
+  retry:
   ClearErrors
   FileOpen $0 "$INSTDIR\${EXE}" a
-  IfErrors 0 +3
+  IfErrors 0 opened
+    IntOp $9 $9 + 1
+    IntCmp $9 10 running 0 running
+    Sleep 500
+    Goto retry
+  running:
     MessageBox MB_ICONEXCLAMATION "請先從系統匣結束 ${NAME}，再試一次。" /SD IDOK
     Abort
+  opened:
   FileClose $0
   closed:
 !macroend

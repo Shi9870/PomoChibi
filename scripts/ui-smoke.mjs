@@ -16,6 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const VERSION = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 const work = mkdtempSync(join(tmpdir(), "pomochibi-ui-"));
 const failures = [];
 
@@ -49,6 +50,8 @@ window.__TAURI_INTERNALS__ = {
       "plugin:window|is_visible": true, get_idle_duration_ms: window.__idleMs || 0,
       // Whether a program keeps the display on (a video playing on screen).
       display_required: !!window.__displayRequired,
+      // What the update server announces: nothing unless the test sets one.
+      "plugin:updater|check": window.__update || null,
       // The foreground window: ours unless the test says another one took over.
       foreground_window: window.__foreground || [1, true] };
     (window.__cmds = window.__cmds || []).push(cmd);
@@ -504,7 +507,7 @@ async function runPage(call, port, name) {
 
   // The notice texts: their own page, from 暫離 › 修改告示文字…; the scenes are no longer in 設定.
   await openSettings();
-  await check("設定 has no away page any more", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,外觀,隱私,清除所有資料");
+  await check("設定 has no away page any more", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,外觀,隱私,更新,清除所有資料");
   await escape();
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);
@@ -657,8 +660,27 @@ async function runPage(call, port, name) {
 
   // Clear all data.
   await openSettings();
-  await check("home names the version", "q('#app-version').textContent", name === "dev" ? "PomoChibi 0.1.0（開發版）" : "PomoChibi 0.1.0");
+  await check("home names the version", "q('#app-version').textContent", name === "dev" ? `PomoChibi ${VERSION}（開發版）` : `PomoChibi ${VERSION}`);
   await check("home lists clear data last", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).slice(-1)[0]", "清除所有資料");
+
+  // 更新: a check now, what it found, and the startup check's setting.
+  await js("q('[data-settings-page=update]').click()"); await sleep(400);
+  await check("update page names the version, and checks at startup by default", "q('#update-settings').open + '/' + q('#update-current').textContent + '/' + q('#update-auto-check').checked", `true/目前版本：${VERSION}/true`);
+  await check("update page takes all input", "lastIgnore()", false);
+  await js("q('#update-check').click()"); await sleep(300);
+  await check("no update: the latest version", "q('#update-status').textContent + '/' + q('#update-found').hidden + '/' + window.__cmds.includes('plugin:updater|check')", "目前已是最新版本。/true/true");
+  await js("window.__update = { rid: 7, currentVersion: '" + VERSION + "', version: '9.0.0', body: '修正與新動作' }; q('#update-check').click()"); await sleep(300);
+  await check("a new version shows its notes", "q('#update-found').hidden + '/' + q('#update-notes').textContent + '/' + q('#update-status').textContent.startsWith('有新版本 9.0.0')", "false/修正與新動作/true");
+  if (name === "dev") {
+    await check("a developer build cannot install", "q('#update-install').disabled + '/' + q('#update-install').textContent", "true/開發版不能安裝更新");
+  } else {
+    await js("q('#update-install').click()"); await sleep(300);
+    await check("installing downloads through the plugin, with the buttons off", "window.__cmds.includes('plugin:updater|download_and_install') + '/' + q('#update-status').textContent + '/' + q('#update-install').disabled + '/' + q('#update-check').disabled", "true/正在下載新版本…/true/true");
+    await check("installing says so in the bubble", "q('#scene').dataset.notice + '/' + q('#speech').textContent", "true/正在下載 9.0.0，完成後會開啟安裝程式。");
+  }
+  await js("window.__update = null; q('#update-auto-check').click(); q('#update-settings-form').requestSubmit()"); await sleep(300);
+  await check("saving turns the startup check off and closes the settings", "q('#update-settings').open + '/' + q('#settings-home').open + '/' + localStorage.getItem('pomo-chibi.update-check.v1')", "false/false/off");
+  await openSettings();
   await js("q('[data-settings-page=clear-data]').click()"); await sleep(400);
   await check("clear dialog opens on cancel", "q('#clear-data').open + '/' + (document.activeElement && document.activeElement.id)", "true/clear-data-cancel");
   await check("clear dialog takes all input", "lastIgnore()", false);

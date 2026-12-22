@@ -28,7 +28,7 @@ Write-Host "Testing $name ($bundle)"
 function New-TestInstaller([string]$version) {
     $source = $template.Replace('!define NAME "PomoChibi"', "!define NAME `"$name`"").Replace('com.pomochibi.desktop', $bundle)
     $source = $source.Replace('nsis-output.exe', "setup-$version.exe")
-    $source = $source -replace '(?m)^(VIProductVersion|VIAddVersionKey "FileVersion"|  WriteRegStr HKCU .* "DisplayVersion") "\d+\.\d+\.\d+', ('${1} "' + $version)
+    $source = $source -replace '(?m)^(VIProductVersion|VIAddVersionKey "FileVersion"|  WriteRegStr HKCU .* "DisplayVersion") "\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?', ('${1} "' + $version)
     if (!$source.Contains("!define NAME `"$name`"") -or !$source.Contains("!define BUNDLEID `"$bundle`"") -or
         $source.Contains('com.pomochibi.desktop') -or $source.Contains('!define NAME "PomoChibi"')) {
         throw 'Test cannot use production identifiers.'

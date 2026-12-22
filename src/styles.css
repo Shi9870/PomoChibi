@@ -101,6 +101,14 @@ button { font: inherit; color: inherit; }
 .settings-home-options .danger-option { margin-top: 6px; border-color: #e3c4c4; color: #9b2f2f; }
 .settings-home-options .danger-option:hover { background: #f7e6e6; }
 /* Selectable, so it can be copied into a bug report. */
+.update-row { display: flex; justify-content: flex-end; margin: 0 0 8px; }
+.update-row button { padding: 6px 10px; border: 1px solid #d5cbd8; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.update-row button:disabled, .update-found button:disabled { opacity: .6; cursor: progress; }
+.update-status { min-height: 1.4em; margin: 0 0 8px; color: #52475a; font-size: 13px; }
+.update-found { margin: 0 0 12px; padding: 10px; border: 1px solid #e1d8e3; border-radius: 10px; background: rgba(255,255,255,.55); }
+.update-found[hidden] { display: none; }
+.update-notes { max-height: 120px; margin: 0 0 10px; overflow: auto; color: #52475a; font-size: 13px; line-height: 1.5; white-space: pre-wrap; user-select: text; }
+.update-found button { width: 100%; padding: 8px 10px; border: 1px solid #51405b; border-radius: 8px; background: #51405b; color: white; cursor: pointer; }
 .app-version { margin: 12px 0 0; color: #7a7080; font-size: 12px; text-align: center; user-select: text; }
 .dialog-actions .danger-action { border-color: #9b2f2f; background: #9b2f2f; color: white; }
 .dialog-actions .danger-action:disabled { opacity: .6; cursor: progress; }

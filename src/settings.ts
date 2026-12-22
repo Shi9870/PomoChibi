@@ -9,10 +9,11 @@ import { parsePetSize, savePetSize, storedPetSize, type PetSize } from "./petSiz
 import type { PopupFocus } from "./popupFocus";
 import type { Reminders } from "./reminders";
 import type { Mode, ReminderId } from "./types";
+import { autoCheckEnabled, saveAutoCheck, statusText, type Updates, type UpdateState } from "./updates";
 import type { PanelSide } from "./windowManager";
 
 // The settings dialogs: a home page that opens one of the pages (cycle,
-// reminders, appearance, privacy, clear all data). Leaving a page without saving (‹ 返回,
+// reminders, appearance, privacy, update, clear all data). Leaving a page without saving (‹ 返回,
 // 取消 or Esc) goes back to the home page; saving closes the settings. The
 // default sign's text has a page of its own, opened from the right-click menu.
 // While a dialog is open the window takes keyboard focus; it gives focus back
@@ -28,6 +29,7 @@ export type SettingsDeps = {
   stage: Pick<AwayStage, "applyProfile">;
   away: Pick<AwayFlow, "setWakeListeners">;
   idle: IdleMonitor;
+  updates: Updates;
   /** Deletes every saved setting and restarts the app. */
   clearAllData(): Promise<void>;
   /** Shows the pet at a size, with room in the window above or below it for the 外觀 panel. */
@@ -126,6 +128,44 @@ export function createSettings(deps: SettingsDeps) {
     idle.saveSettings(consentInput.checked, Number(thresholdInput.value));
     if (deps.getMode() === "away") deps.away.setWakeListeners(consentInput.checked);
     closeDialog(privacyDialog);
+  });
+
+  // Update: the automatic check at startup, a check now, and installing what
+  // it found. The page follows the check while open (updates.ts).
+  const updateDialog = query<HTMLDialogElement>("#update-settings");
+  const updateForm = query<HTMLFormElement>("#update-settings-form");
+  const autoCheckInput = query<HTMLInputElement>("#update-auto-check");
+  const checkButton = query<HTMLButtonElement>("#update-check");
+  const updateStatus = query<HTMLElement>("#update-status");
+  const updateFound = query<HTMLElement>("#update-found");
+  const updateNotes = query<HTMLElement>("#update-notes");
+  const installButton = query<HTMLButtonElement>("#update-install");
+  query<HTMLElement>("#update-current").textContent = `目前版本：${deps.updates.currentVersion}`;
+
+  function renderUpdate(state: UpdateState): void {
+    updateStatus.textContent = statusText(state);
+    checkButton.disabled = state.kind === "checking" || state.kind === "installing";
+    const update = "update" in state ? state.update : null;
+    updateFound.hidden = update === null;
+    updateNotes.textContent = update?.notes ?? "";
+    installButton.disabled = state.kind === "installing" || deps.updates.development;
+    installButton.textContent = deps.updates.development ? "開發版不能安裝更新" : "下載並安裝";
+  }
+  deps.updates.onChange(renderUpdate);
+
+  function openUpdate(): void {
+    closeContextMenu();
+    autoCheckInput.checked = autoCheckEnabled();
+    renderUpdate(deps.updates.state);
+    showDialog(updateDialog, () => (installButton.disabled || updateFound.hidden ? checkButton : installButton));
+  }
+
+  checkButton.addEventListener("click", () => void deps.updates.checkNow());
+  installButton.addEventListener("click", () => void deps.updates.install());
+  updateForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveAutoCheck(autoCheckInput.checked);
+    closeDialog(updateDialog);
   });
 
   // Focus/rest cycle.
@@ -306,6 +346,7 @@ export function createSettings(deps: SettingsDeps) {
     reminders: openReminders,
     appearance: openAppearance,
     privacy: openPrivacy,
+    update: openUpdate,
     "clear-data": openClearData,
   };
   let pendingPage: string | null = null;
@@ -322,6 +363,7 @@ export function createSettings(deps: SettingsDeps) {
     reminders: { dialog: reminderDialog, cancel: "#reminder-settings-cancel" },
     appearance: { dialog: appearanceDialog, cancel: "#appearance-settings-cancel" },
     privacy: { dialog: privacyDialog, cancel: "#privacy-settings-cancel" },
+    update: { dialog: updateDialog, cancel: "#update-settings-cancel" },
     "clear-data": { dialog: clearDialog, cancel: "#clear-data-cancel" },
   };
   let returningFrom: string | null = null;

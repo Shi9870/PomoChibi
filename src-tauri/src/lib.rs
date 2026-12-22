@@ -350,6 +350,9 @@ fn show_companion(app: &tauri::AppHandle) {
 pub fn run() {
     let click_through = Arc::new(AtomicBool::new(false));
     tauri::Builder::default()
+        // 設定 › 更新: checks the signed latest.json (see tauri.conf.json) and
+        // runs the new installer with its usual pages.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ClickThrough(click_through.clone()))
         .invoke_handler(tauri::generate_handler![
             get_idle_duration_ms,

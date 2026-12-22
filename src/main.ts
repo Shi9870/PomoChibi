@@ -2,6 +2,7 @@
 /// <reference path="./env.d.ts" />
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { check as checkForUpdate } from "@tauri-apps/plugin-updater";
 import { createAwayFlow } from "./awayFlow";
 import { saveAwayProfile, SCENE_IDS, storedAwayMessage, storedAwayProfile } from "./awayProfile";
 import { createAwayReturn } from "./awayReturn";
@@ -22,6 +23,7 @@ import { createReminders } from "./reminders";
 import { drawSceneThumbnail } from "./sceneThumbnails";
 import { createSettings } from "./settings";
 import type { DesktopMode, Mode } from "./types";
+import { createUpdates, STARTUP_CHECK_DELAY_MS } from "./updates";
 import { createWindowManager, type PanelSide } from "./windowManager";
 
 // Entry point: owns the current mode and the desktop pet, and wires the
@@ -178,6 +180,31 @@ const popupFocus = createPopupFocus(appWindow, () => invoke<[number, boolean]>("
 document.querySelector<HTMLElement>("#app-version")!.textContent =
   `PomoChibi ${import.meta.env.APP_VERSION}${import.meta.env.DEV ? "（開發版）" : ""}`;
 
+// 設定 › 更新 (updates.ts). The plugin fetches the signed latest.json named
+// in tauri.conf.json, and checks the installer's signature before running it.
+const updates = createUpdates({
+  currentVersion: import.meta.env.APP_VERSION,
+  development: import.meta.env.DEV,
+  async check() {
+    const update = await checkForUpdate({ timeout: 15_000 });
+    if (!update) return null;
+    return {
+      version: update.version,
+      notes: update.body ?? "",
+      async install(onProgress) {
+        let total = 0;
+        let received = 0;
+        await update.downloadAndInstall((event) => {
+          if (event.event === "Started") total = event.data.contentLength ?? 0;
+          else if (event.event === "Progress") received += event.data.chunkLength;
+          onProgress(total > 0 ? Math.min(1, received / total) : null);
+        });
+      },
+    };
+  },
+  notify: (text) => showNotice(text),
+});
+
 const settings = createSettings({
   popupFocus,
   closeContextMenu: () => menu.close(),
@@ -187,6 +214,7 @@ const settings = createSettings({
   stage,
   away,
   idle,
+  updates,
   clearAllData,
   layoutPet,
   panelSide: (height) => appWindow.panelSide(height),
@@ -456,6 +484,7 @@ async function start(): Promise<void> {
   await appWindow.initialize();
   clickThrough.refresh();
   if (hasActivityWakeConsent()) idle.start();
+  window.setTimeout(() => void updates.checkAtStartup(), STARTUP_CHECK_DELAY_MS);
   await appWindow.watchMonitors();
 }
 
