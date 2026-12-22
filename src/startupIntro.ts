@@ -92,10 +92,9 @@ type Deps = {
 };
 
 export function createStartupIntro({ scene, image, petRect }: Deps) {
-  let source: Promise<{ blob: Blob; durationMs: number }> | null = null;
+  let source: Promise<number> | null = null;
   let run = 0;
   let endTimer = 0;
-  let objectUrl = "";
 
   function load() {
     source ??= fetch(INTRO_URL)
@@ -106,7 +105,7 @@ export function createStartupIntro({ scene, image, petRect }: Deps) {
       .then((buffer) => {
         const durationMs = apngDurationMs(new Uint8Array(buffer));
         if (durationMs === null) throw new Error(`${INTRO_URL} is not an animated PNG`);
-        return { blob: new Blob([buffer], { type: "image/apng" }), durationMs };
+        return durationMs;
       });
     // A failed load is not kept: a later 預覽 tries again.
     source.catch(() => { source = null; });
@@ -125,8 +124,6 @@ export function createStartupIntro({ scene, image, petRect }: Deps) {
     window.clearTimeout(endTimer);
     image.hidden = true;
     image.removeAttribute("src");
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
-    objectUrl = "";
     delete scene.dataset.intro;
   }
 
@@ -149,12 +146,12 @@ export function createStartupIntro({ scene, image, petRect }: Deps) {
     try {
       const timeout = new Promise<never>((_, reject) =>
         window.setTimeout(() => reject(new Error("the opening animation took too long to load")), LOAD_LIMIT_MS));
-      const { blob, durationMs } = await Promise.race([load(), timeout]);
+      const durationMs = await Promise.race([load(), timeout]);
       if (id !== run) return;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      // A new address each time, so the animation starts from its first frame.
-      objectUrl = URL.createObjectURL(blob);
-      image.src = objectUrl;
+      // A new address each time, so the animation starts from its first
+      // frame. Not a blob: URL: the app's content security policy
+      // (tauri.conf.json, img-src) only lets images come from the app itself.
+      image.src = `${INTRO_URL}?play=${id}`;
       await Promise.race([image.decode(), timeout]);
       if (id !== run) return;
       place();

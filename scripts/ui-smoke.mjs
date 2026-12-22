@@ -8,6 +8,7 @@
 // Uses its own temporary folders and Edge profile; nothing is saved to the
 // real app data. Set EDGE_PATH if Edge is not in its default place.
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -67,7 +68,17 @@ window.__TAURI_INTERNALS__ = {
 };
 window.addEventListener("error", (e) => fetch("/err?" + encodeURIComponent(e.message)));
 window.addEventListener("unhandledrejection", (e) => fetch("/err?" + encodeURIComponent(String(e.reason))));
+// Anything the content security policy blocks would be blocked in the app too.
+document.addEventListener("securitypolicyviolation", (e) => fetch("/err?" + encodeURIComponent("CSP blocked " + e.blockedURI + " (" + e.effectiveDirective + ")")));
 </script>`;
+
+// The app's own content security policy (tauri.conf.json), so the page here
+// can load no more than it can in the app. Only the stand-in above is added.
+const STUB_HASH = createHash("sha256").update(TAURI_STUB.slice("<script>".length, -"</script>".length)).digest("base64");
+const CSP = Object.entries({
+  ...JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8")).app.security.csp,
+  "script-src": `'self' 'sha256-${STUB_HASH}'`,
+}).map(([name, value]) => `${name} ${value}`).join("; ");
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".apng": "image/apng", ".svg": "image/svg+xml" };
 
@@ -88,8 +99,12 @@ function serve(dir) {
       return;
     }
     let body = readFileSync(file);
-    if (file.endsWith("index.html")) body = body.toString("utf8").replace("<head>", "<head>" + TAURI_STUB);
-    res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" }).end(body);
+    const headers = { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" };
+    if (file.endsWith("index.html")) {
+      body = body.toString("utf8").replace("<head>", "<head>" + TAURI_STUB);
+      headers["Content-Security-Policy"] = CSP;
+    }
+    res.writeHead(200, headers).end(body);
   });
   return new Promise((ready) => server.listen(0, "127.0.0.1", () => ready({ server, log, port: server.address().port })));
 }
