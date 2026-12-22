@@ -17,6 +17,7 @@
         <canvas class="pet-art" id="pet-canvas" width="128" height="128" role="img" aria-label="休息中的小精靈"></canvas>
         <p class="speech" id="speech">喝口水，伸展一下。</p>
       </section>
+      <img id="startup-intro" class="startup-intro" alt="PomoChibi 啟動動畫" hidden />
 
       <section class="away-stage" aria-label="暫離畫面">
         <div class="away-story-sprite" id="away-story-sprite" role="img">
@@ -209,6 +210,13 @@
           </fieldset>
           <p id="info-mode-note" class="privacy-explanation" aria-live="polite"></p>
           <p class="privacy-explanation">提醒與專注結束一律會跳出文字。</p>
+          <div class="intro-row">
+            <label class="consent-option" for="startup-intro-enabled">
+              <input id="startup-intro-enabled" type="checkbox" checked />
+              <span>播放啟動動畫</span>
+            </label>
+            <button type="button" id="startup-intro-preview">預覽</button>
+          </div>
           <div class="dialog-actions">
             <button type="button" id="appearance-settings-cancel">取消</button>
             <button type="submit" class="primary-action">儲存</button>

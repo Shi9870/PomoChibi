@@ -22,6 +22,7 @@ import { createPopupFocus } from "./popupFocus";
 import { createReminders } from "./reminders";
 import { drawSceneThumbnail } from "./sceneThumbnails";
 import { createSettings } from "./settings";
+import { createStartupIntro, introEnabled, playsAtStart } from "./startupIntro";
 import type { DesktopMode, Mode } from "./types";
 import { createUpdates, STARTUP_CHECK_DELAY_MS } from "./updates";
 import { createWindowManager, type PanelSide } from "./windowManager";
@@ -37,6 +38,12 @@ const petCanvas = document.querySelector<HTMLCanvasElement>("#pet-canvas")!;
 const petContext = petCanvas.getContext("2d", { alpha: true, willReadFrequently: true })!;
 const contextMenuElement = document.querySelector<HTMLElement>("#context-menu")!;
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+// The opening animation, where the pet stands (startupIntro.ts).
+const intro = createStartupIntro({
+  scene,
+  image: document.querySelector<HTMLImageElement>("#startup-intro")!,
+  petRect: () => petCanvas.getBoundingClientRect(),
+});
 
 let mode: Mode = "rest";
 // 狀態 › 遊戲中, chosen outside a cycle. Starting a cycle puts it aside.
@@ -215,6 +222,7 @@ const settings = createSettings({
   away,
   idle,
   updates,
+  intro,
   clearAllData,
   layoutPet,
   panelSide: (height) => appWindow.panelSide(height),
@@ -401,7 +409,8 @@ void packReady
 
 // Visible parts of the desktop window that take the mouse; everything else
 // lets clicks through to the programs underneath (see clickThrough.ts).
-const SOLID_ELEMENTS = ".status-label, .speech, .context-menu, dialog";
+// The opening animation takes a click anywhere on it: the click skips it.
+const SOLID_ELEMENTS = ".status-label, .speech, .context-menu, dialog, .startup-intro";
 // Count pixels this close to the pet as the pet, so gaps in its outline
 // (between hair spikes, say) do not let a click slip through.
 const PET_MARGIN_PX = 2;
@@ -453,11 +462,15 @@ window.addEventListener("pointerout", (event) => {
   if (!event.relatedTarget && !dragging) clickThrough.pointer(null);
 });
 // Opening or closing the menu, a dialog or the away screen changes what takes input.
-new MutationObserver(() => clickThrough.refresh()).observe(scene, {
+// Going away ends the opening animation: the away screen needs the window.
+new MutationObserver(() => {
+  if (intro.isActive() && (mode === "away" || away.isTransitioning())) intro.skip();
+  clickThrough.refresh();
+}).observe(scene, {
   attributes: true,
   subtree: true,
   attributeFilter: ["data-mode", "data-transitioning", "hidden", "open",
-    "data-info", "data-notice", "data-peek", "data-reminding", "data-hover"],
+    "data-info", "data-notice", "data-peek", "data-reminding", "data-hover", "data-intro"],
 });
 // Hidden text lets clicks through once it has faded out.
 scene.addEventListener("transitionend", () => clickThrough.refresh());
@@ -472,6 +485,16 @@ petCanvas.addEventListener("pointerdown", (event) => {
 });
 
 async function start(): Promise<void> {
+  // Started by hand, at sign-in or after clearing all data: open with the
+  // animation, unless it is turned off or the system asks for less motion.
+  // It loads meanwhile, and the pet stays hidden until it plays (or it fails
+  // and the pet shows).
+  const launch = (window as Window & { pomoLaunch?: unknown }).pomoLaunch;
+  const opening = playsAtStart(launch, introEnabled(), reducedMotionQuery.matches);
+  if (opening) {
+    scene.dataset.intro = "loading";
+    intro.preload();
+  }
   initializeWakeConsent((window as Window & { pomoConsentGeneration?: number | null }).pomoConsentGeneration ?? null);
   idle.loadThreshold();
   renderMode("rest");
@@ -482,6 +505,8 @@ async function start(): Promise<void> {
   applyInfoMode(storedInfoMode());
   await layoutPet(storedPetSize());
   await appWindow.initialize();
+  // Shown now: the rest of the app starts while it plays.
+  if (opening) void intro.play();
   clickThrough.refresh();
   if (hasActivityWakeConsent()) idle.start();
   window.setTimeout(() => void updates.checkAtStartup(), STARTUP_CHECK_DELAY_MS);

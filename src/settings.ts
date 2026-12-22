@@ -6,6 +6,7 @@ import type { Cycle } from "./cycle";
 import { hasActivityWakeConsent, type IdleMonitor } from "./idleMonitor";
 import { infoModeNotes, parseInfoMode, saveInfoMode, storedInfoMode, type InfoMode } from "./infoMode";
 import { parsePetSize, savePetSize, storedPetSize, type PetSize } from "./petSize";
+import { introEnabled, saveIntroEnabled } from "./startupIntro";
 import type { PopupFocus } from "./popupFocus";
 import type { Reminders } from "./reminders";
 import type { Mode, ReminderId } from "./types";
@@ -30,6 +31,8 @@ export type SettingsDeps = {
   away: Pick<AwayFlow, "setWakeListeners">;
   idle: IdleMonitor;
   updates: Updates;
+  /** The opening animation: 預覽 plays it where the pet is. */
+  intro: { play(): Promise<void> };
   /** Deletes every saved setting and restarts the app. */
   clearAllData(): Promise<void>;
   /** Shows the pet at a size, with room in the window above or below it for the 外觀 panel. */
@@ -272,6 +275,9 @@ export function createSettings(deps: SettingsDeps) {
   const infoInputs = [...appearanceForm.querySelectorAll<HTMLInputElement>("input[name=info-mode]")];
   const selectedInfo = () => parseInfoMode(infoInputs.find((input) => input.checked)?.value);
   const infoNote = query<HTMLElement>("#info-mode-note");
+  const introInput = query<HTMLInputElement>("#startup-intro-enabled");
+  // 預覽 plays it whatever the checkbox says, and changes nothing.
+  query<HTMLButtonElement>("#startup-intro-preview").addEventListener("click", () => void deps.intro.play());
 
   function updateInfoNote(): void {
     infoNote.textContent = infoModeNotes[selectedInfo()];
@@ -285,6 +291,7 @@ export function createSettings(deps: SettingsDeps) {
     for (const input of sizeInputs) input.checked = Number(input.value) === stored;
     const info = storedInfoMode();
     for (const input of infoInputs) input.checked = input.value === info;
+    introInput.checked = introEnabled();
     updateInfoNote();
     showDialog(appearanceDialog, () => sizeInputs.find((input) => input.checked) ?? null);
     void fitAppearance();
@@ -319,6 +326,7 @@ export function createSettings(deps: SettingsDeps) {
     event.preventDefault();
     savePetSize(selectedSize());
     saveInfoMode(selectedInfo());
+    saveIntroEnabled(introInput.checked);
     closeDialog(appearanceDialog);
   });
 

@@ -37,6 +37,8 @@ function build(outDir, development) {
 // in window.__listeners so the test can fire Tauri events. The Windows idle
 // time is whatever the test puts in window.__idleMs.
 const TAURI_STUB = `<script>
+// How the app was started (lib.rs): the test sets it for the next load.
+window.pomoLaunch = sessionStorage.getItem("__launch") || undefined;
 window.__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
   transformCallback(cb) { const id = Math.random(); window["_" + id] = cb; return id; },
@@ -67,7 +69,7 @@ window.addEventListener("error", (e) => fetch("/err?" + encodeURIComponent(e.mes
 window.addEventListener("unhandledrejection", (e) => fetch("/err?" + encodeURIComponent(String(e.reason))));
 </script>`;
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".apng": "image/apng", ".svg": "image/svg+xml" };
 
 function serve(dir) {
   const log = { requests: [], problems: [] };
@@ -505,6 +507,18 @@ async function runPage(call, port, name) {
   await js("q('input[name=info-mode][value=timer]').click(); q('#appearance-settings-form').requestSubmit()"); await sleep(400); await followWindow();
   await check("back to 計時", "q('#scene').dataset.info + '/' + shown('#speech')", "timer/false");
 
+  // 啟動動畫: on by default; 預覽 plays it where the pet is and saves nothing.
+  const introState = "(q('#scene').dataset.intro ?? 'none') + '/' + q('#startup-intro').hidden + '/' + getComputedStyle(q('.desktop-stage')).opacity";
+  await openSettings("appearance"); await sleep(300); await followWindow();
+  await check("啟動動畫 is on by default", "q('#startup-intro-enabled').checked", true);
+  await js("q('#startup-intro-preview').click()");
+  await check("預覽 plays it in place of the pet", introState, "playing/false/0");
+  await check("the preview ends by itself and the pet comes back", introState, "none/true/1", 8000);
+  await check("預覽 saved nothing", "localStorage.getItem('pomo-chibi.startup-intro.v1')", null);
+  await js("q('#startup-intro-enabled').click(); q('#appearance-settings-form').requestSubmit()"); await sleep(400); await followWindow();
+  await check("turned off and saved", "q('#appearance-settings').open + '/' + localStorage.getItem('pomo-chibi.startup-intro.v1')", "false/off");
+
+
   // The notice texts: their own page, from 暫離 › 修改告示文字…; the scenes are no longer in 設定.
   await openSettings();
   await check("設定 has no away page any more", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,外觀,隱私,更新,清除所有資料");
@@ -658,6 +672,34 @@ async function runPage(call, port, name) {
     await check("a second right click skips the rest, and the saved profile is back", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile", "focus/toilet", 700);
   }
 
+  // Started by hand or at sign-in (lib.rs sets pomoLaunch). Each start
+  // reloads the page, so this comes after the checks that need a cycle.
+  await js("localStorage.setItem('pomo-chibi.startup-intro.v1', 'off')");
+  const relaunch = async (kind) => {
+    await js(kind ? `sessionStorage.setItem('__launch', '${kind}')` : "sessionStorage.removeItem('__launch')");
+    await call("Page.reload"); await sleep(1500);
+    await js(PAGE_HELPERS);
+  };
+  await relaunch("launch");
+  await check("turned off: started by hand, the pet shows at once", `${introState} + '/' + (petPixels() > 500)`, "none/true/1/true");
+  await js("localStorage.removeItem('pomo-chibi.startup-intro.v1')");
+  await relaunch("launch");
+  await check("started by hand: the animation plays where the pet stands", `${introState} + '/' + q('#startup-intro').getBoundingClientRect().width`, "playing/false/0/320");
+  await check("its logo stands on the pet's feet", "Math.round(q('#startup-intro').getBoundingClientRect().top + 141) === Math.round(q('#pet-canvas').getBoundingClientRect().bottom)", true);
+  await js("setCursor(centre('#startup-intro'))"); await sleep(400);
+  await check("the animation takes the click", "lastIgnore()", false);
+  await mouse("mousePressed", JSON.parse(await js("JSON.stringify(centre('#startup-intro'))")));
+  await mouse("mouseReleased", JSON.parse(await js("JSON.stringify(centre('#startup-intro'))")));
+  await check("one click skips it, without a drag or the menu", `${introState} + '/' + window.__cmds.includes('plugin:window|start_dragging') + '/' + q('#context-menu').hidden`, "none/true/1/false/true", 1500);
+  await js("setCursor({ x: 5, y: 5 })"); await sleep(300);
+  await relaunch("launch");
+  await check("left alone, it ends by itself and the pet comes back", `${introState} + '/' + (petPixels() > 500)`, "none/true/1/true", 8000);
+  await relaunch("cleared");
+  await check("restarted after clearing data: it plays, as on a first start", introState, "playing/false/0");
+  await relaunch("update");
+  await check("reopened after an update: no animation", introState, "none/true/1");
+  await relaunch(null);
+
   // Clear all data.
   await openSettings();
   await check("home names the version", "q('#app-version').textContent", name === "dev" ? `PomoChibi ${VERSION}（開發版）` : `PomoChibi ${VERSION}`);
@@ -699,8 +741,11 @@ async function runPage(call, port, name) {
   if (name === "release") {
     // Reduced motion: away skips the storyboard and holds one frame.
     await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await js("sessionStorage.setItem('__launch', 'launch')");
     await call("Page.reload"); await sleep(2000);
     await js(PAGE_HELPERS);
+    await check("reduced motion: started by hand, the pet shows at once", "(q('#scene').dataset.intro ?? 'none') + '/' + q('#startup-intro').hidden", "none/true");
+    await js("sessionStorage.removeItem('__launch')");
     const awayFrameHash = "(() => { const c = q('#away-story-frame'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) | 0; return h; })()";
     const stillFor = `(async () => { const seen = new Set(); for (let i = 0; i < 15; i++) { seen.add(${awayFrameHash}); await new Promise((r) => setTimeout(r, 100)); } return seen.size; })()`;
     await js("rightClick()"); await sleep(300);

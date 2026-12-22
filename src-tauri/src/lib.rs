@@ -279,6 +279,22 @@ fn finish_clearing_data(marker: &Path, profile: &Path) -> bool {
     std::fs::remove_file(marker).is_ok() || !marker.exists()
 }
 
+/// Passed by the installer's 執行 after it updated or repaired the app (installer.nsi).
+const AFTER_UPDATE_ARG: &str = "--after-update";
+
+/// How this run began, for the page's opening animation (startupIntro.ts):
+/// "launch" (by the user or at sign-in) and "cleared" (restarted by 清除所有資料,
+/// as from factory settings) play it; "update" (reopened by the installer) does not.
+fn launch_kind(args: impl IntoIterator<Item = std::ffi::OsString>, clearing: bool) -> &'static str {
+    if clearing {
+        "cleared"
+    } else if args.into_iter().any(|arg| arg == AFTER_UPDATE_ARG) {
+        "update"
+    } else {
+        "launch"
+    }
+}
+
 #[tauri::command]
 fn get_idle_duration_ms() -> Result<u64, String> {
     #[cfg(target_os = "windows")]
@@ -332,6 +348,30 @@ fn display_required() -> Result<bool, String> {
     }
 }
 
+/// The tray icon's size in px: Windows shows it at 16 px times the display's
+/// scale, so take the drawn size nearest to that (the larger on a tie).
+fn tray_icon_size(scale: f64) -> u32 {
+    let wanted = 16.0 * scale;
+    let mut best = 16;
+    for size in [24, 32] {
+        if (f64::from(size) - wanted).abs() <= (f64::from(best) - wanted).abs() {
+            best = size;
+        }
+    }
+    best
+}
+
+/// The tray's icon, drawn at that size (icons/tray-*.png) rather than the
+/// application icon scaled down.
+fn tray_icon(scale: f64) -> tauri::Result<tauri::image::Image<'static>> {
+    let bytes: &[u8] = match tray_icon_size(scale) {
+        16 => include_bytes!("../icons/tray-16.png"),
+        24 => include_bytes!("../icons/tray-24.png"),
+        _ => include_bytes!("../icons/tray-32.png"),
+    };
+    tauri::image::Image::from_bytes(bytes)
+}
+
 /// The tray's 顯示小精靈. The page resumes the pet's animation, and if the
 /// away screen is up it ends away (another way out besides right-click).
 fn show_companion(app: &tauri::AppHandle) {
@@ -365,6 +405,7 @@ pub fn run() {
             // The window is created here rather than from tauri.conf.json, so
             // that a pending clear can delete the webview's files first.
             let data = webview_data_dir(&app.path().app_local_data_dir()?);
+            let launch = launch_kind(std::env::args_os(), data.join(CLEAR_MARKER).exists());
             let cleared = finish_clearing_data(&data.join(CLEAR_MARKER), &data.join("EBWebView"));
             let generation = consent_generation(&data)
                 .filter(|_| cleared)
@@ -378,7 +419,9 @@ pub fn run() {
                 .cloned()
                 .expect("tauri.conf.json defines the main window");
             tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
-                .initialization_script(format!("window.pomoConsentGeneration = {generation};"))
+                .initialization_script(format!(
+                    "window.pomoConsentGeneration = {generation}; window.pomoLaunch = \"{launch}\";"
+                ))
                 .build()?;
 
             #[cfg(target_os = "windows")]
@@ -389,10 +432,12 @@ pub fn run() {
             let show_item = MenuItem::with_id(app, "show", "顯示小精靈", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "結束程式", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
-            let icon = app
-                .default_window_icon()
-                .cloned()
-                .expect("the application icon is configured");
+            let scale = app
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map_or(1.0, |monitor| monitor.scale_factor());
+            let icon = tray_icon(scale)?;
 
             TrayIconBuilder::new()
                 .icon(icon)
@@ -425,6 +470,39 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tray_icon_is_the_drawn_size_nearest_the_display() {
+        assert_eq!(tray_icon_size(1.0), 16);
+        assert_eq!(tray_icon_size(1.25), 24);
+        assert_eq!(tray_icon_size(1.5), 24);
+        assert_eq!(tray_icon_size(1.75), 32);
+        assert_eq!(tray_icon_size(2.0), 32);
+        assert_eq!(tray_icon_size(3.0), 32);
+        for scale in [1.0, 1.5, 2.0] {
+            let icon = tray_icon(scale).expect("the tray icons decode");
+            assert_eq!(icon.width(), tray_icon_size(scale));
+        }
+    }
+
+    #[test]
+    fn the_opening_animation_is_for_starts_by_the_user() {
+        let args = |list: &[&str]| {
+            list.iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(launch_kind(args(&["pomo-chibi.exe"]), false), "launch");
+        assert_eq!(
+            launch_kind(args(&["pomo-chibi.exe", "--after-update"]), false),
+            "update"
+        );
+        assert_eq!(launch_kind(args(&["pomo-chibi.exe"]), true), "cleared");
+        assert_eq!(
+            launch_kind(args(&["pomo-chibi.exe", "--after-updates"]), false),
+            "launch"
+        );
+    }
 
     #[test]
     fn the_cursor_is_checked_often_only_near_the_window() {

@@ -83,3 +83,8 @@ npx tauri build
 ## 角色素材
 
 內建的 Ryder OC 使用 128 px 像素畫。角色動作、播放順序與影格位置收在 [角色素材清單](public/packs/ryder/manifest.json)，啟動時會載入並檢查。
+
+程式圖示和啟動動畫是 Codex 繪製的像素畫（開發日記的 `角色素材草稿/app-icon-v3`）：
+
+- `src-tauri/icons/` 由該資料夾的 `make-icons.ps1` 產生。16–64 px 用原圖，128 px 以上用 64 px 圖整數倍放大，像素保持清楚。系統匣使用 `tray-16/24/32.png`，依螢幕縮放挑選。
+- [啟動動畫](public/intro/startup.apng)是 640 × 384、5 秒、只播一次的 APNG。開啟時依角色大小縮放（標準大小時原圖縮成一半，每格 4 px），播在角色的位置，播完淡出換成角色；程式從安裝程式帶 `--after-update` 開啟（更新後）時不播放，清除資料後自行重啟會播放。

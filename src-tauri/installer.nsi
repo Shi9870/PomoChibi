@@ -36,7 +36,8 @@ VIAddVersionKey "LegalCopyright" "{{copyright}}"
 !define MUI_DIRECTORYPAGE_TEXT_TOP "選擇安裝資料夾，之後更新會裝在同一個位置。請選目前帳號可以寫入的資料夾；Program Files 需要系統管理員權限，不能使用。"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_FUNCTION RunApp
 !define MUI_FINISHPAGE_SHOWREADME ""
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "開啟安裝資料夾"
@@ -89,6 +90,15 @@ Function CheckDirectory
   ${If} $R0 != 1
     MessageBox MB_ICONEXCLAMATION "無法安裝到這個位置。請選擇目前帳號可以寫入的資料夾（不要直接選磁碟根目錄或 Program Files）。"
     Abort
+  ${EndIf}
+FunctionEnd
+
+; After an update or repair the app opens without its opening animation.
+Function RunApp
+  ${If} $Installed == 1
+    Exec '"$INSTDIR\${EXE}" --after-update'
+  ${Else}
+    Exec '"$INSTDIR\${EXE}"'
   ${EndIf}
 FunctionEnd
 
