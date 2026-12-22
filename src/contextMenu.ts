@@ -34,6 +34,8 @@ export type ContextMenuDeps = {
   editAwaySign(): void;
   drawAwayThumbnail(profile: AwayProfileId, canvas: HTMLCanvasElement): void;
   hasWakeConsent(): boolean;
+  /** Why the cycle and away items are off (following the pomodoro app), or null. */
+  blockedReason?(): string | null;
   openSettings(): void;
   /** Developer builds add a submenu of test actions. */
   devMenu?: { label: string; open(menu: ContextMenu, event: MouseEvent, area: MenuArea): void };
@@ -210,17 +212,21 @@ export function createContextMenu(deps: ContextMenuDeps) {
     close();
     area = visible;
     fitDialogs(visible);
+    const blocked = deps.blockedReason?.() ?? null;
+    const detail = (button: HTMLButtonElement, text: string): void => {
+      button.append(Object.assign(document.createElement("span"), { className: "menu-detail", textContent: text }));
+    };
     const cycle = deps.cycleItem();
     const cycleButton = addButton(cycle.label, () => {
       close();
       deps.toggleCycle();
-    });
-    if (cycle.detail) {
-      cycleButton.append(Object.assign(document.createElement("span"), { className: "menu-detail", textContent: cycle.detail }));
-    }
+    }, blocked !== null);
+    const note = blocked ?? cycle.detail;
+    if (note) detail(cycleButton, note);
     // Pointing at these already opens their list, so a click keeps it open.
     if (deps.restActivity() !== null) addSubmenuItem("狀態 ›", "狀態", fillRestActivities);
-    addSubmenuItem("暫離 ›", "暫離情境", fillAwayScenes);
+    if (blocked) detail(addButton("暫離 ›", () => undefined, true), blocked);
+    else addSubmenuItem("暫離 ›", "暫離情境", fillAwayScenes);
     addButton("設定", deps.openSettings);
     const devMenu = deps.devMenu;
     if (devMenu) addButton(devMenu.label, () => devMenu.open(menu, event, visible));

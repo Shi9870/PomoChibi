@@ -48,7 +48,9 @@ test("the desktop actions and their timings", () => {
   assert.deepEqual(desktopActionIds(pack),
     ["idle", "focus", "rest", "rest-game", "rest-game-start", "rest-game-end",
       "game-cheer", "game-frustrated", "game-lean", "game-neck", "game-focus",
-      "rest-stretch", "rest-plane", "drink", "walk-start", "walk-loop"]);
+      "rest-stretch", "rest-plane", "drink", "walk-start", "walk-loop",
+      // Following the pomodoro app: the pause with its start and end, away on the desktop.
+      "paused", "paused-start", "paused-end", "away-desktop"]);
   assert.equal(pack.actions["rest-game"].start, "rest-game-start");
   assert.equal(pack.actions["rest-game"].end, "rest-game-end");
   assert.equal(total("drink"), 4800);

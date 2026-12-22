@@ -1,5 +1,7 @@
 import { DEFAULT_AWAY_MESSAGE, type AwayProfileId } from "./awayProfile.ts";
+import type { DesktopState } from "./desktopPet";
 import type { RestPlayback } from "./pack";
+import type { ReminderId } from "./types";
 
 // Following the pomodoro app (Study Assistant). The pomodoro app decides what
 // the user is doing; the pet decides how to show it; the user always decides
@@ -154,6 +156,24 @@ export function present(state: PomodoroState): Presentation {
     default:
       return rest("free", "休息中", "喝口水，伸展一下。", false);
   }
+}
+
+/**
+ * What the desktop pet plays: a reminder's action while one shows (only
+ * breaks allow them), otherwise the presentation's look.
+ */
+export function followDesktopState(p: Presentation, activeReminders: readonly ReminderId[]): DesktopState {
+  if (p.pet === "away") return "away-desk";
+  if (p.reminders) {
+    const water = activeReminders.includes("water");
+    const movement = activeReminders.includes("movement");
+    if (water && movement) return "water movement";
+    if (water) return "water";
+    if (movement) return "movement";
+  }
+  if (p.pet === "focus") return "focus";
+  if (p.pet === "paused") return "paused";
+  return p.rest === "short" ? "rest-short" : p.rest === "long" ? "rest-long" : "rest";
 }
 
 /** Cooking is for the pet on its own; a reason that says nothing gets the neutral sign. */

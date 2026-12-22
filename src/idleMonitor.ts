@@ -36,6 +36,11 @@ export type IdleMonitorDeps = {
   readDisplayRequired(): Promise<boolean>;
   getMode(): Mode;
   away: Pick<AwayFlow, "isPreparing" | "isTransitionActive" | "isTransitioning" | "begin" | "cancel" | "noteTransitionIdle" | "resetIdleBaseline">;
+  /**
+   * While following the pomodoro app it decides away: no checks at all (the
+   * consent and threshold stay as saved). Watching starts over afterwards.
+   */
+  suspended?(): boolean;
 };
 
 export type IdleMonitor = ReturnType<typeof createIdleMonitor>;
@@ -62,6 +67,11 @@ export function createIdleMonitor(deps: IdleMonitorDeps) {
 
   async function poll(): Promise<void> {
     if (checkInFlight || !hasActivityWakeConsent() || thresholdMinutes === null) return;
+    if (deps.suspended?.()) {
+      // Count from when following ends, not from before it.
+      startedAt = Date.now();
+      return;
+    }
     checkInFlight = true;
     try {
       const visible = await deps.isWindowVisible();

@@ -245,7 +245,7 @@ test("art that fails to load leaves the pet on the desktop", async () => {
   assert.match(speech.textContent, /載入失敗/);
 });
 
-function idleFixture(t, { visible = () => true } = {}) {
+function idleFixture(t, { visible = () => true, suspended } = {}) {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 0 });
   globalThis.window = globalThis;
   globalThis.localStorage = storage({ [CONSENT_KEY]: "true", [THRESHOLD_KEY]: "1" });
@@ -268,10 +268,24 @@ function idleFixture(t, { visible = () => true } = {}) {
       noteTransitionIdle: async () => {},
       resetIdleBaseline: () => { state.resets += 1; },
     },
+    suspended,
   });
   idle.loadThreshold();
   return { idle, state };
 }
+
+test("while following the pomodoro app automatic away waits, and counts afresh afterwards", async (t) => {
+  let following = true;
+  const { idle, state } = idleFixture(t, { suspended: () => following });
+  idle.start();
+  await idleFor(t, state, 600);
+  assert.deepEqual(state.begun, [], "ten minutes with no input, but the pomodoro app decides away");
+  following = false;
+  await idleFor(t, state, 59);
+  assert.deepEqual(state.begun, [], "the time while following does not count");
+  await idleFor(t, state, 1);
+  assert.equal(state.begun.length, 1);
+});
 
 async function idleFor(t, state, seconds) {
   for (let i = 0; i < seconds; i += 1) {

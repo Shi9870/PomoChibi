@@ -1,8 +1,22 @@
+import { restPlaybackFor } from "./follow.ts";
 import type { Pack, PackAction, RestPlayback } from "./pack";
 import type { ReminderId } from "./types";
 
 // What the desktop pet is doing. Reminder states combine when both are due.
-export type DesktopState = "focus" | "rest" | "game" | "water" | "movement" | "water movement" | "hidden";
+// While following the pomodoro app (follow.ts) there are also its pause, its
+// short and long breaks (resting without the game) and away on the desktop.
+export type DesktopState =
+  | "focus"
+  | "rest"
+  | "game"
+  | "water"
+  | "movement"
+  | "water movement"
+  | "paused"
+  | "rest-short"
+  | "rest-long"
+  | "away-desk"
+  | "hidden";
 /** Loaded frames of each desktop action the pack has, by action id. */
 export type DesktopFrames<T> = Record<string, T[]>;
 export type DesktopPlayer = {
@@ -29,6 +43,9 @@ export const GAME_VARIATION_MS = { min: 20_000, max: 60_000 };
 // The desktop actions of spec section 3. A pack only has to provide idle: a
 // missing action falls back to idle, except walk-start, which is skipped.
 const DESKTOP_ACTIONS = ["idle", "focus", "rest", "drink", "walk-start", "walk-loop"] as const;
+// Only while following, and optional: without paused the pet holds its first
+// focus frame; without away-desktop it stands (idle).
+const FOLLOW_ACTIONS = ["paused", "away-desktop"] as const;
 const NO_ACTION: PackAction = { frames: [], frameMs: [], loop: false, signFrom: 0 };
 const DEFAULT_REST: Omit<RestPlayback, "repeat" | "afterOnce"> = { minMs: 8000, maxMs: 18000, playOnce: [] };
 
@@ -53,7 +70,7 @@ function restPlaybackOf(pack: Pack): RestPlayback {
 /** Every action the desktop pet may play (with their start and end actions), in the pack's order. */
 export function desktopActionIds(pack: Pack): string[] {
   const { repeat, playOnce } = restPlaybackOf(pack);
-  const wanted = new Set<string>([...DESKTOP_ACTIONS, ...repeat, ...playOnce, GAME_ACTION, ...GAME_VARIATIONS]);
+  const wanted = new Set<string>([...DESKTOP_ACTIONS, ...repeat, ...playOnce, GAME_ACTION, ...GAME_VARIATIONS, ...FOLLOW_ACTIONS]);
   for (const id of [...wanted]) {
     const { start, end } = pack.actions[id] ?? {};
     if (start) wanted.add(start);
@@ -69,6 +86,10 @@ export const stateLabels: Record<DesktopState, string> = {
   water: "喝水中的小精靈",
   movement: "起身走動的小精靈",
   "water movement": "喝水後起身走動的小精靈",
+  paused: "托腮暫停的小精靈",
+  "rest-short": "休息中的小精靈",
+  "rest-long": "休息中的小精靈",
+  "away-desk": "等主人回來的小精靈",
   hidden: "",
 };
 
@@ -158,7 +179,10 @@ export function reminderDurationMs(pack: Pack, state: DesktopState): number {
 const isReminder = (state: DesktopState | null): boolean =>
   state === "water" || state === "movement" || state === "water movement";
 /** States that may have the game's props out. */
-const hasProps = (state: DesktopState | null): boolean => state === "rest" || state === "game";
+const hasProps = (state: DesktopState | null): boolean =>
+  state === "rest" || state === "rest-short" || state === "rest-long" || state === "game";
+const isRest = (state: DesktopState): state is "rest" | "rest-short" | "rest-long" =>
+  state === "rest" || state === "rest-short" || state === "rest-long";
 
 /** Picks the next game variation at random, never the one just played. */
 export function createVariationPicker(ids: readonly string[], random: () => number = Math.random): () => string | null {
@@ -177,8 +201,12 @@ export type RestChoice = { id: string; once: boolean; ms: number };
 // Each action lasts at least its own length (with its start and end) and
 // otherwise a random 8–18 s: looping actions repeat for that time, play-once
 // actions then sit on rest/00.
-export function createRestPicker(pack: Pack, random: () => number = Math.random): () => RestChoice {
-  const { repeat, playOnce, minMs, maxMs } = restPlaybackOf(pack);
+export function createRestPicker(
+  pack: Pack,
+  random: () => number = Math.random,
+  playback: RestPlayback = restPlaybackOf(pack),
+): () => RestChoice {
+  const { repeat, playOnce, minMs, maxMs } = playback;
   let bag: string[] = [];
   let current: string | null = null;
   return () => {
@@ -359,6 +387,21 @@ export function createDesktopPlayer<T>(
   }
   let gameVariationNow: (() => void) | null = null;
 
+  // The pause: chin in hand after its start, on a loop. A pack without it
+  // holds the first focus frame: at the desk, not reading.
+  function startPaused(): void {
+    if (!("paused" in pack.actions) || !("paused" in frames)) {
+      playSteps(steps(pack, frames, "focus").slice(0, 1), null);
+      return;
+    }
+    const { start: startId, end } = pack.actions.paused;
+    const intro = startId && startId in frames ? steps(pack, frames, startId) : [];
+    const outro = end && end in frames ? steps(pack, frames, end) : [];
+    const body = steps(pack, frames, "paused");
+    props = { intro, outro, ending: false };
+    playSteps([...intro, ...body], intro.length, body[0].frame);
+  }
+
   function play(next: DesktopState): void {
     if (next === state) return;
     const previous = state;
@@ -367,9 +410,11 @@ export function createDesktopPlayer<T>(
     // waits for the same props.
     if (putAwayUntil !== 0 && isReminder(next)) return;
     // A reminder during the game has the props put away first, and so does
-    // leaving 遊戲中 for rest. Anything else (a mode change, away, hiding)
-    // starts at once.
-    const tidy = (hasProps(previous) && isReminder(next)) || (previous === "game" && next === "rest");
+    // leaving 遊戲中 for rest. Leaving the pause (chin in hand) plays its end,
+    // or its start backwards if that is still playing. Anything else (a mode
+    // change, away, hiding) starts at once.
+    const tidy = (hasProps(previous) && isReminder(next)) || (previous === "game" && next === "rest") ||
+      previous === "paused";
     const putAway = tidy && !reducedMotion() ? putAwaySteps() : [];
     stop();
     if (putAway.length > 0) {
@@ -386,9 +431,16 @@ export function createDesktopPlayer<T>(
   function start(next: DesktopState): void {
     if (next === "focus") {
       playSteps(steps(pack, frames, "focus"), 0);
-    } else if (next === "rest") {
-      pickRest = createRestPicker(pack, random);
+    } else if (isRest(next)) {
+      const playback = restPlaybackOf(pack);
+      const flavor = next === "rest-short" ? "short" : next === "rest-long" ? "long" : "free";
+      pickRest = createRestPicker(pack, random, restPlaybackFor(playback, flavor, GAME_ACTION));
       nextRest();
+    } else if (next === "paused") {
+      startPaused();
+    } else if (next === "away-desk") {
+      // One standing frame, held (the time-up look comes with away).
+      playSteps(steps(pack, frames, "away-desktop"), null);
     } else if (next === "game") {
       startGame();
     } else if (next === "water") {

@@ -12,6 +12,8 @@ import { createContextMenu } from "./contextMenu";
 import { createCycle } from "./cycle";
 import { createDesktopPlayer, loadDesktopFrames, MIN_REMINDER_MS, reminderTiming, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
 import { createDevMenu } from "./devMenu";
+import { FOLLOW_REASON, followDesktopState, LINK_STATUS_TEXT, type Presentation } from "./follow";
+import { createFollowController, saveFollow, storedFollow } from "./followController";
 import { storedInfoMode, type InfoMode } from "./infoMode";
 import { createIdleMonitor, initializeWakeConsent, hasActivityWakeConsent } from "./idleMonitor";
 import { canShowReminder, desktopStateFor, labelFor, modeChange, speechFor } from "./modes";
@@ -117,8 +119,11 @@ const cycle = createCycle({
 const reminders = createReminders({
   scene,
   speech,
-  canShow: () => canShowReminder(mode, away.isTransitioning(), cycle.isActive()),
-  idleSpeech: () => speechFor(mode, null, gaming()),
+  // While following, only the pomodoro app's breaks, and never while hidden.
+  canShow: () => follow.following()
+    ? (follow.presentation()?.reminders ?? false) && !companionHidden
+    : canShowReminder(mode, away.isTransitioning(), cycle.isActive()),
+  idleSpeech: () => follow.presentation()?.speech ?? speechFor(mode, null, gaming()),
   onChange: updateDesktopAnimation,
   // Asked right after the reminder starts playing: any props the pet is
   // still putting away delay its action.
@@ -164,7 +169,52 @@ const idle = createIdleMonitor({
   readDisplayRequired,
   getMode: currentMode,
   away,
+  suspended: () => follow.following(),
 });
+
+// Following the pomodoro app (follow.ts, followController.ts; the link is in
+// lib.rs). While it is followed the pomodoro app decides what the pet shows;
+// the pet's own cycle, away and automatic away wait, with their settings kept.
+const follow = createFollowController({
+  now: () => Date.now(),
+  takeOver() {
+    menu.close();
+    if (away.isTransitioning()) void away.cancel();
+    else if (mode === "away") void away.leave();
+    gameChosen = false;
+    // Stopped for good: following ends with the pet resting, not counting on.
+    cycle.stop();
+  },
+  render: renderFollow,
+  setCountdown(text) {
+    cycleTimer.hidden = text === null;
+    cycleTimer.textContent = text ?? "";
+  },
+  allowReminders(allowed) {
+    if (allowed) reminders.showPending();
+    else reminders.pauseVisible();
+  },
+  release() {
+    renderMode("rest");
+    reminders.showPending();
+  },
+  // Until 設定 shows the link, a developer build says how it is going.
+  onStatus: import.meta.env.DEV ? (status) => showNotice(`番茄鐘：${LINK_STATUS_TEXT[status]}`) : undefined,
+});
+const followEvents = Promise.all([
+  listen("pomodoro-link", ({ payload }) => follow.link(payload)),
+  listen("pomodoro-state", ({ payload }) => follow.state(payload)),
+]);
+
+function sendFollow(on: boolean): void {
+  invoke("set_pomodoro_follow", { enabled: on }).catch((error: unknown) => console.error("Could not switch following", error));
+}
+
+function toggleFollow(): void {
+  const on = !storedFollow();
+  saveFollow(on);
+  sendFollow(on);
+}
 
 // The pet's size (設定 › 外觀), and room above or below it for that page's
 // panel. The window follows both, keeping the pet's feet in place.
@@ -245,9 +295,11 @@ const menu = createContextMenu({
     async hide() {
       await appWindow.hide();
       companionHidden = true;
+      follow.setHidden(true);
       updateDesktopAnimation();
     },
   },
+  blockedReason: () => (follow.following() ? FOLLOW_REASON : null),
   away,
   getMode: currentMode,
   setMode,
@@ -257,6 +309,7 @@ const menu = createContextMenu({
   chooseRestActivity,
   awayProfile: storedAwayProfile,
   chooseAway: (profile) => {
+    if (follow.following()) return;
     saveAwayProfile(profile, storedAwayMessage());
     stage.applyProfile(profile);
     void setMode("away");
@@ -278,6 +331,9 @@ const menu = createContextMenu({
       skipRest: () => desktopPlayer?.nextRest?.(),
       canVaryGame: () => desktopStateNow() === "game" && desktopPlayer !== null && !reducedMotionQuery.matches,
       varyGame: () => desktopPlayer?.nextGameVariation?.(),
+      following: () => follow.following(),
+      followOn: storedFollow,
+      toggleFollow,
     })
     : undefined,
 });
@@ -297,6 +353,13 @@ async function clearAllData(): Promise<void> {
 }
 
 function renderMode(nextMode: Mode): void {
+  // While following, what shows is the pomodoro app's (a late call from the
+  // pet's own cycle or away must not paint over it).
+  const followed = follow.presentation();
+  if (followed) {
+    renderFollow(followed);
+    return;
+  }
   if (nextMode !== mode) {
     // A new mode brings its own line; an old notice no longer applies.
     window.clearTimeout(noticeTimer);
@@ -310,7 +373,25 @@ function renderMode(nextMode: Mode): void {
   updateDesktopAnimation();
 }
 
+/** What the pomodoro app's state looks like on the desktop (see follow.ts). */
+function renderFollow(p: Presentation): void {
+  // Focus and the pause count as focus for the rest of the app, the rest
+  // (away on the desktop included) as rest.
+  const nextMode: Mode = p.pet === "focus" || p.pet === "paused" ? "focus" : "rest";
+  if (stateName.textContent !== p.label) {
+    window.clearTimeout(noticeTimer);
+    scene.dataset.notice = "false";
+    peekAtState();
+  }
+  mode = nextMode;
+  scene.dataset.mode = nextMode;
+  stateName.textContent = p.label;
+  speech.textContent = reminders.activeText() ?? p.speech;
+  updateDesktopAnimation();
+}
+
 async function setMode(nextMode: Mode): Promise<void> {
+  if (follow.following()) return;
   const change = modeChange(mode, nextMode, away.isTransitioning(), cycle.isActive());
   if (change === "ignore") return;
   menu.close();
@@ -333,6 +414,7 @@ function cycleItem(): { label: string; detail?: string } {
 }
 
 function toggleCycle(): void {
+  if (follow.following()) return;
   if (cycle.isActive()) {
     cycle.stop();
   } else {
@@ -343,7 +425,7 @@ function toggleCycle(): void {
 
 /** 狀態 ›: what the pet does while resting outside a cycle; null during one. */
 function restActivity(): "rest" | "game" | null {
-  if (cycle.isActive() || mode !== "rest") return null;
+  if (follow.following() || cycle.isActive() || mode !== "rest") return null;
   return gameChosen ? "game" : "rest";
 }
 
@@ -355,6 +437,8 @@ function chooseRestActivity(activity: "rest" | "game"): void {
 
 // desktop-v5 frames, see desktopPet.ts.
 function desktopStateNow(): DesktopState {
+  const followed = follow.presentation();
+  if (followed) return followDesktopState(followed, reminders.activeIds());
   return desktopStateFor(mode, reminders.activeIds(), gaming());
 }
 
@@ -383,6 +467,7 @@ reducedMotionQuery.addEventListener("change", () => {
 void listen("companion-shown", () => {
   if (companionHidden) {
     companionHidden = false;
+    follow.setHidden(false);
     updateDesktopAnimation();
   }
   if (mode === "away") void away.leave();
@@ -512,6 +597,11 @@ async function start(): Promise<void> {
   if (opening) void intro.play();
   clickThrough.refresh();
   if (hasActivityWakeConsent()) idle.start();
+  // Listening first, then the link's status so far, then the switch: no
+  // change in between is missed.
+  await followEvents;
+  follow.link(await invoke<string>("pomodoro_link_status").catch(() => "off"));
+  sendFollow(storedFollow());
   window.setTimeout(() => void updates.checkAtStartup(), STARTUP_CHECK_DELAY_MS);
   await appWindow.watchMonitors();
 }

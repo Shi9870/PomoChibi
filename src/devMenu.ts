@@ -19,6 +19,11 @@ export type DevMenuDeps = {
   /** 遊戲中 is playing, so a variation can be asked for. */
   canVaryGame(): boolean;
   varyGame(): void;
+  /** Following the pomodoro app now: forcing a mode or an away scene is off. */
+  following?(): boolean;
+  /** Whether following is turned on, and turning it on or off (until 設定 has the switch). */
+  followOn?(): boolean;
+  toggleFollow?(): void;
 };
 
 export function createDevMenu(deps: DevMenuDeps) {
@@ -61,11 +66,14 @@ export function createDevMenu(deps: DevMenuDeps) {
       item("同時提醒", () => previewReminder("water", "movement"));
       item("下一個休息動作", deps.skipRest, !deps.canSkipRest());
       item("遊戲變化動作", deps.varyGame, !deps.canVaryGame());
+      const following = deps.following?.() ?? false;
       for (const profile of AWAY_PROFILES) {
-        item(`暫離 · ${AWAY_PROFILE_LABELS[profile]}`, () => void away.begin({ preview: profile }));
+        item(`暫離 · ${AWAY_PROFILE_LABELS[profile]}`, () => void away.begin({ preview: profile }), following);
       }
-      item("強制專注", () => switchMode("focus"));
-      item("強制休息", () => switchMode("rest"));
+      item("強制專注", () => switchMode("focus"), following);
+      item("強制休息", () => switchMode("rest"), following);
+      const toggleFollow = deps.toggleFollow;
+      if (toggleFollow) item(deps.followOn?.() ? "停止跟隨番茄鐘" : "跟隨番茄鐘", toggleFollow);
       menu.place(event, 296, area);
     },
   };

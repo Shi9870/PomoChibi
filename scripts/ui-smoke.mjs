@@ -195,7 +195,7 @@ const PAGE_HELPERS = `
   // Like the native watcher: report the cursor only while it is over the window.
   window.setCursor = (p) => { const id = (window.__listeners || {})['cursor-over-window'];
     if (id !== undefined && p.x >= 0 && p.y >= 0 && p.x < innerWidth && p.y < innerHeight) window['_' + id]({ event: 'cursor-over-window', id: 1, payload: [p.x, p.y] }); };
-  window.emitTauri = (name) => { const id = (window.__listeners || {})[name]; if (id === undefined) return false; window['_' + id]({ event: name, id: 2, payload: null }); return true; };
+  window.emitTauri = (name, payload = null) => { const id = (window.__listeners || {})[name]; if (id === undefined) return false; window['_' + id]({ event: name, id: 2, payload }); return true; };
   window.petHash = () => { const d = q('#pet-canvas').getContext('2d').getImageData(0, 0, 128, 128).data; let h = 0; for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) | 0; return h; };
   // Distinct pet images seen over a while (an animation shows several).
   window.petVariety = async (ms) => { const seen = new Set(); const end = performance.now() + ms;
@@ -668,7 +668,8 @@ async function runPage(call, port, name) {
     await check("tray wake uses the actual preview", "q('#scene').dataset.awayReturning + '/' + q('#scene').dataset.awayProfile", "true/cooking");
     await check("back from away via tray", "q('#scene').dataset.mode", "focus");
     await devMenu();
-    await check("dev menu", "menuButtons().length", 13);
+    await check("dev menu", "menuButtons().length", 14);
+    await check("dev menu can turn following on", "menuButtons().at(-1)", "跟隨番茄鐘");
     await check("遊戲變化動作 only while 遊戲中", "[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '遊戲變化動作').disabled", true);
     await js("clickMenu('喝水提醒')"); await sleep(300);
     await check("water reminder preview", "q('#scene').dataset.reminding + '/' + q('#speech').textContent", "true/喝口水吧！");
@@ -686,6 +687,29 @@ async function runPage(call, port, name) {
     await js("rightClick()");
     // The return is 1.9 s; a second right click ends it well before that.
     await check("a second right click skips the rest, and the saved profile is back", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile", "focus/toilet", 700);
+
+    // Following the pomodoro app, with its events as lib.rs passes them on.
+    const pomodoro = (state, extra = {}) => js(`emitTauri('pomodoro-state', ${JSON.stringify({
+      type: "state", state, remainingMs: 1_500_000, totalMs: 3_000_000, away: null, idlePaused: false, ...extra,
+    })})`);
+    await pomodoro("shortBreak"); await sleep(200);
+    await check("a state before the link is ignored (the pet's own cycle still shows)", "q('#state-name').textContent", "專注中");
+    await js("emitTauri('pomodoro-link', 'connected')");
+    await pomodoro("paused"); await sleep(300);
+    await check("following: the pomodoro app's pause and its time", "q('#state-name').textContent + '/' + q('#cycle-timer').textContent + '/' + q('#cycle-timer').hidden", "暫停中/25:00/false");
+    await js("rightClick()"); await sleep(300);
+    await check("following: the pet's own cycle and away are off, and say why",
+      "[...document.querySelectorAll('#context-menu button')].filter((b) => b.disabled).map((b) => b.textContent).join(',')",
+      "開始循環正在跟著番茄鐘,暫離 ›正在跟著番茄鐘");
+    await check("following: no 狀態 menu", "menuButtons().includes('狀態 ›')", false);
+    await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))"); await sleep(200);
+    await pomodoro("longBreak", { remainingMs: 600_000 }); await sleep(300);
+    await check("following: a long break", "q('#state-name').textContent + '/' + q('#scene').dataset.mode + '/' + q('#cycle-timer').textContent", "長休息/rest/10:00");
+    await js("emitTauri('pomodoro-link', 'searching')"); await sleep(300);
+    await check("the link gone: the pet rests on its own, without its old cycle", "q('#state-name').textContent + '/' + q('#cycle-timer').hidden", "休息中/true");
+    await js("rightClick()"); await sleep(300);
+    await check("the menu is the pet's own again", "menuButtons().slice(0, 3).join(',')", "開始循環,狀態 ›,暫離 ›");
+    await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
   }
 
   // Started by hand or at sign-in (lib.rs sets pomoLaunch). Each start
