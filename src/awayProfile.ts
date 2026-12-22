@@ -7,7 +7,7 @@ export type AwayProfileId = "default" | SceneId;
 const PROFILE_STORAGE_KEY = "pomo-chibi.away-profile.v1";
 const MESSAGE_STORAGE_KEY = "pomo-chibi.away-message.v1";
 const NOTICE_STORAGE_KEY = "pomo-chibi.away-notices.v1";
-const DEFAULT_AWAY_MESSAGE = "主人暫離中";
+export const DEFAULT_AWAY_MESSAGE = "主人暫離中";
 /**
  * The sign for automatic away. Idle time only says there was no input, so it
  * shows neither the chosen scene nor the user's own text, which might say
