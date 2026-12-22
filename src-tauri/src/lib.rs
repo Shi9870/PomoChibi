@@ -1,7 +1,7 @@
 use std::{
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -98,6 +98,66 @@ fn foreground_window(window: tauri::WebviewWindow) -> Result<(i64, bool), String
 /// Whether the desktop window lets clicks through. While it does, the page gets
 /// no mouse events, so a background thread reports the cursor instead.
 struct ClickThrough(Arc<AtomicBool>);
+
+mod pomodoro;
+
+/// Following the pomodoro app: the switch, and the link's latest status for a
+/// page that has just loaded (later changes come as `pomodoro-link` events).
+#[derive(Default)]
+struct Following {
+    follow: Arc<pomodoro::Follow>,
+    status: Arc<Mutex<pomodoro::Status>>,
+}
+
+/// Passes the link's news to the page.
+struct PageSink {
+    app: tauri::AppHandle,
+    status: Arc<Mutex<pomodoro::Status>>,
+}
+
+impl pomodoro::Sink for PageSink {
+    fn status(&self, status: pomodoro::Status) {
+        use tauri::Emitter;
+        *self.status.lock().unwrap_or_else(|e| e.into_inner()) = status;
+        let _ = self.app.emit("pomodoro-link", status.as_str());
+    }
+
+    fn state(&self, state: serde_json::Value) {
+        use tauri::Emitter;
+        let _ = self.app.emit("pomodoro-state", state);
+    }
+}
+
+/// Turns following the pomodoro app on or off. Off closes the link at once
+/// and stops looking for the app.
+#[tauri::command]
+fn set_pomodoro_follow(following: tauri::State<'_, Following>, enabled: bool) {
+    following.follow.set(enabled);
+}
+
+#[tauri::command]
+fn pomodoro_link_status(following: tauri::State<'_, Following>) -> &'static str {
+    following
+        .status
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_str()
+}
+
+/// The thread that follows the pomodoro app; it does nothing until following
+/// is turned on.
+#[cfg(target_os = "windows")]
+fn spawn_following(app: &tauri::AppHandle, following: &Following) {
+    let follow = following.follow.clone();
+    let sink = PageSink {
+        app: app.clone(),
+        status: following.status.clone(),
+    };
+    std::thread::spawn(move || {
+        let name = pomodoro::pipe_name(&std::env::var("USERNAME").unwrap_or_default());
+        pomodoro::run(&follow, || pomodoro::connect(&name), &sink);
+    });
+}
 
 const CURSOR_EVENT: &str = "cursor-over-window";
 
@@ -416,15 +476,21 @@ pub fn run() {
         // runs the new installer with its usual pages.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ClickThrough(click_through.clone()))
+        .manage(Following::default())
         .invoke_handler(tauri::generate_handler![
             get_idle_duration_ms,
             display_required,
             set_click_through,
             clear_all_data,
             uninstall,
-            foreground_window
+            foreground_window,
+            set_pomodoro_follow,
+            pomodoro_link_status
         ])
         .setup(move |app| {
+            #[cfg(target_os = "windows")]
+            spawn_following(app.handle(), &app.state::<Following>());
+
             // The window is created here rather than from tauri.conf.json, so
             // that a pending clear can delete the webview's files first.
             let data = webview_data_dir(&app.path().app_local_data_dir()?);
