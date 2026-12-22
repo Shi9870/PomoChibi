@@ -5,7 +5,7 @@
 ## 安裝與第一次開啟
 
 1. 準備 Windows 11 x64 和 Microsoft Edge WebView2 Runtime。若安裝程式提示缺少執行環境，請先從 [Microsoft 取得 WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
-2. 開啟取得的 `PomoChibi_版本_x64-setup.exe`，依指示安裝。程式只安裝給目前的 Windows 帳號，不要求系統管理員權限。現階段的測試安裝檔尚未簽章，請先確認檔案來源。
+2. 開啟取得的 `PomoChibi_版本_x64-setup.exe`，依指示安裝。程式只安裝給目前的 Windows 帳號，不要求系統管理員權限。安裝時可以選擇資料夾（預設是 `%LOCALAPPDATA%\Programs\PomoChibi`），請選自己帳號能寫入的位置，例如 D 槽的一般資料夾；Program Files 需要系統管理員權限，不能使用。之後更新會裝在同一個位置，想換位置請先解除安裝再重裝。完成頁可勾選「開啟安裝資料夾」。現階段的測試安裝檔尚未簽章，請先確認檔案來源。
 3. 從 Windows 開始功能表開啟 **PomoChibi**。使用 `PomoChibi-Test` 安裝檔時，請找同名的測試版捷徑。兩版的設定各自保存。
 
 ## 桌面操作

@@ -28,20 +28,72 @@ VIAddVersionKey "LegalCopyright" "{{copyright}}"
 !define MUI_ICON "{{tauri_dir}}\icons\icon.ico"
 !define MUI_UNICON "{{tauri_dir}}\icons\icon.ico"
 !define MUI_WELCOMEPAGE_TITLE "安裝 ${NAME} {{version}}"
-!define MUI_WELCOMEPAGE_TEXT "將為目前的 Windows 使用者安裝桌面小精靈，並在開始功能表建立捷徑。$\r$\n$\r$\n如已安裝，將直接更新或修復，保留原本的設定與隱私選擇。$\r$\n$\r$\n請先從系統匣結束小精靈，再繼續安裝。"
+!define MUI_WELCOMEPAGE_TEXT "將為目前的 Windows 使用者安裝桌面小精靈，並在開始功能表建立捷徑。下一步可以選擇安裝位置。$\r$\n$\r$\n如已安裝，將在原本的位置直接更新或修復，保留原本的設定與隱私選擇。$\r$\n$\r$\n請先從系統匣結束小精靈，再繼續安裝。"
 !insertmacro MUI_PAGE_WELCOME
+; The folder is chosen once. Updates and repairs stay where it is.
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipDirectory
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckDirectory
+!define MUI_DIRECTORYPAGE_TEXT_TOP "選擇安裝資料夾，之後更新會裝在同一個位置。請選目前帳號可以寫入的資料夾；Program Files 需要系統管理員權限，不能使用。"
+!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
+!define MUI_FINISHPAGE_SHOWREADME ""
+!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "開啟安裝資料夾"
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION OpenInstallFolder
 !insertmacro MUI_PAGE_FINISH
 UninstPage custom un.Options un.ReadOptions
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "TradChinese"
 
-; Keep installation paths fixed, including for silent installs.
+Var Installed
+
+; A new install goes to the chosen folder (InstallDir, or /D= when silent).
+; An earlier install is updated or repaired where it is, whatever /D= says.
 Function .onInit
   SetShellVarContext current
   SetRegView 64
-  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
+  ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
+  ${If} $0 != ""
+    StrCpy $INSTDIR $0
+    ${If} ${FileExists} "$0\${EXE}"
+      StrCpy $Installed 1
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function SkipDirectory
+  ${If} $Installed == 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; Not a drive's root, and a folder this account can write to. Leaves $R0 at
+; 1 when the folder is usable. Creates the folder, as installing would.
+Function TestDirectory
+  StrCpy $R0 0
+  StrLen $1 $INSTDIR
+  IntCmp $1 3 done done
+  ClearErrors
+  CreateDirectory "$INSTDIR"
+  FileOpen $0 "$INSTDIR\.pomochibi-write-test" w
+  IfErrors done
+  FileClose $0
+  Delete "$INSTDIR\.pomochibi-write-test"
+  StrCpy $R0 1
+  done:
+FunctionEnd
+
+Function CheckDirectory
+  Call TestDirectory
+  ${If} $R0 != 1
+    MessageBox MB_ICONEXCLAMATION "無法安裝到這個位置。請選擇目前帳號可以寫入的資料夾（不要直接選磁碟根目錄或 Program Files）。"
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function OpenInstallFolder
+  ExecShell "open" "$INSTDIR"
 FunctionEnd
 
 ; A running executable cannot be opened for writing. Do not stop processes.
@@ -67,6 +119,12 @@ FunctionEnd
 !macroend
 
 Section Install
+  ; Silent installs skip the folder page: check /D= here too.
+  Call TestDirectory
+  ${If} $R0 != 1
+    MessageBox MB_ICONSTOP "無法安裝到 $INSTDIR，請選擇目前帳號可以寫入的資料夾。" /SD IDOK
+    Abort
+  ${EndIf}
   !insertmacro RequireClosed
   ; Check the existing runtime without downloading software or requesting elevation.
   ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\${RUNTIME}" "pv"
@@ -102,10 +160,10 @@ Var DeleteSettings
 Var Checkbox
 Var Update
 
+; $INSTDIR is the folder the uninstaller is in, wherever it was installed.
 Function un.onInit
   SetShellVarContext current
   SetRegView 64
-  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
   StrCpy $DeleteSettings ${BST_CHECKED}
   ${un.GetParameters} $0
   ${un.GetOptions} $0 "/UPDATE" $1

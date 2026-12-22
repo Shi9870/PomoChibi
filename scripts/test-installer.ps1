@@ -120,9 +120,34 @@ Assert-Path "$data\clear-data.pending" $false
 Assert-Path $profile $false
 Write-Host 'PASS pending full clear takes precedence'
 
+# A chosen folder (/D= when silent), with a file of the user's in it: a later
+# install (an update) stays there, and removal leaves the user's file.
+$custom = Join-Path $work 'chosen folder'
+New-Item -ItemType Directory -Path $custom | Out-Null
+Set-Content -LiteralPath "$custom\keep.txt" -Value 'user file'
+Invoke-Package $first "/S /D=$custom"
+Assert-Path "$custom\pomo-chibi.exe"
+Assert-Path $install $false
+if ((Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation) -ne $custom) { throw 'Chosen folder not recorded' }
+Invoke-Package $second
+Assert-Path $install $false
+if ((Get-ItemPropertyValue -LiteralPath $key -Name DisplayVersion) -ne '0.1.1') { throw 'Update in the chosen folder failed' }
+Invoke-Package "$custom\uninstall.exe" '/S /DELETEAPPDATA'
+foreach ($path in @("$custom\pomo-chibi.exe", "$custom\uninstall.exe", $key, $shortcut)) { Assert-Path $path $false }
+Assert-Path "$custom\keep.txt"
+Write-Host 'PASS chosen folder kept by updates, removal leaves other files'
+
+# A folder this account cannot write to is refused before anything is installed.
+$denied = Start-Process -FilePath $first -ArgumentList "/S /D=$env:ProgramFiles\$name" -WindowStyle Hidden -Wait -PassThru
+if ($denied.ExitCode -eq 0) { throw 'Unwritable folder accepted' }
+foreach ($path in @("$env:ProgramFiles\$name", $key, $shortcut)) { Assert-Path $path $false }
+Write-Host 'PASS unwritable folder refused'
+
 if ((Resolve-Path -LiteralPath $data).Path -ne "$env:LOCALAPPDATA\com.pomochibi.test.$id") { throw 'Incorrect path' }
 Remove-Item -LiteralPath "$data\art.png"
 [IO.Directory]::Delete($data)
 if ((Resolve-Path -LiteralPath $work).Path -ne "$target\PomoChibi-Test-$id") { throw 'Incorrect path' }
+Remove-Item -LiteralPath "$custom\keep.txt"
+[IO.Directory]::Delete($custom)
 Remove-Item -LiteralPath "$work\test.nsi", $first, $second
 [IO.Directory]::Delete($work)
