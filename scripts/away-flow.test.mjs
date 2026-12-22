@@ -250,10 +250,14 @@ function idleFixture(t, { visible = () => true } = {}) {
   globalThis.window = globalThis;
   globalThis.localStorage = storage({ [CONSENT_KEY]: "true", [THRESHOLD_KEY]: "1" });
   initializeWakeConsent(0);
-  const state = { idleMs: 0, begun: [], resets: 0 };
+  const state = { idleMs: 0, begun: [], resets: 0, display: false };
   const idle = createIdleMonitor({
     isWindowVisible: async () => visible(),
     readIdleMs: async () => state.idleMs,
+    readDisplayRequired: async () => {
+      if (state.display === "error") throw new Error("unreadable");
+      return state.display;
+    },
     getMode: () => "focus",
     away: {
       isPreparing: () => false,
@@ -298,6 +302,35 @@ test("time while the window is hidden does not count toward automatic away", asy
   await idleFor(t, state, 59);
   assert.deepEqual(state.begun, [], "the count restarts when the window is shown");
   await idleFor(t, state, 1);
+  assert.equal(state.begun.length, 1);
+});
+
+test("a video kept on screen counts as use: the idle time starts again when it stops", async (t) => {
+  const { idle, state } = idleFixture(t);
+  idle.start();
+  state.display = true;
+  await idleFor(t, state, 600);
+  assert.deepEqual(state.begun, [], "ten minutes of a video, no input, no away");
+  state.display = false;
+  await idleFor(t, state, 59);
+  assert.deepEqual(state.begun, [], "the threshold counts from the end of the video");
+  await idleFor(t, state, 1);
+  assert.equal(state.begun.length, 1);
+  assert.equal(state.begun[0].idleMs, 660_000, "the entrance still gets the input idle time, to cancel on new input");
+});
+
+test("music or a minimized video (no display kept on) does not hold automatic away back", async (t) => {
+  const { idle, state } = idleFixture(t);
+  idle.start();
+  await idleFor(t, state, 60);
+  assert.equal(state.begun.length, 1);
+});
+
+test("an unreadable display flag falls back to input alone", async (t) => {
+  const { idle, state } = idleFixture(t);
+  idle.start();
+  state.display = "error";
+  await idleFor(t, state, 60);
   assert.equal(state.begun.length, 1);
 });
 

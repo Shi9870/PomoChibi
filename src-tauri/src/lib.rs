@@ -34,6 +34,19 @@ unsafe extern "system" {
 }
 
 #[cfg(target_os = "windows")]
+#[link(name = "powrprof")]
+unsafe extern "system" {
+    #[link_name = "CallNtPowerInformation"]
+    fn call_nt_power_information(
+        level: i32,
+        input: *const core::ffi::c_void,
+        input_length: u32,
+        output: *mut u32,
+        output_length: u32,
+    ) -> i32;
+}
+
+#[cfg(target_os = "windows")]
 #[repr(C)]
 struct Point {
     x: i32,
@@ -287,6 +300,38 @@ fn get_idle_duration_ms() -> Result<u64, String> {
     }
 }
 
+/// Whether any program asks Windows to keep the display on right now
+/// (ES_DISPLAY_REQUIRED in the system execution state). Browsers do this while
+/// a video plays where it can be seen, not for music or a minimized video, so
+/// automatic away treats it as the user still being there. Only this one flag
+/// is read: not which program asked, nor what it is playing.
+#[tauri::command]
+fn display_required() -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        const SYSTEM_EXECUTION_STATE: i32 = 16;
+        const ES_DISPLAY_REQUIRED: u32 = 0x2;
+        let mut state = 0u32;
+        let status = unsafe {
+            call_nt_power_information(
+                SYSTEM_EXECUTION_STATE,
+                core::ptr::null(),
+                0,
+                &mut state,
+                std::mem::size_of::<u32>() as u32,
+            )
+        };
+        if status != 0 {
+            return Err("Windows 無法取得螢幕保持開啟的狀態。".into());
+        }
+        Ok(state & ES_DISPLAY_REQUIRED != 0)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("只支援 Windows。".into())
+    }
+}
+
 /// The tray's 顯示小精靈. The page resumes the pet's animation, and if the
 /// away screen is up it ends away (another way out besides right-click).
 fn show_companion(app: &tauri::AppHandle) {
@@ -308,6 +353,7 @@ pub fn run() {
         .manage(ClickThrough(click_through.clone()))
         .invoke_handler(tauri::generate_handler![
             get_idle_duration_ms,
+            display_required,
             set_click_through,
             clear_all_data,
             foreground_window

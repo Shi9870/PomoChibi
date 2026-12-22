@@ -47,6 +47,8 @@ window.__TAURI_INTERNALS__ = {
       "plugin:window|outer_position": window.__pos || { x: 100, y: 100 }, "plugin:window|inner_size": { width: 320, height: 280 },
       "plugin:window|outer_size": { width: 320, height: 280 }, "plugin:window|scale_factor": 1,
       "plugin:window|is_visible": true, get_idle_duration_ms: window.__idleMs || 0,
+      // Whether a program keeps the display on (a video playing on screen).
+      display_required: !!window.__displayRequired,
       // The foreground window: ours unless the test says another one took over.
       foreground_window: window.__foreground || [1, true] };
     (window.__cmds = window.__cmds || []).push(cmd);
@@ -606,8 +608,12 @@ async function runPage(call, port, name) {
     await escape(); await waitFor("q('#scene').dataset.mode !== 'away'"); await sleep(600);
     await openSettings("privacy");
     await js("q('#activity-wake-consent').click(); q('#activity-idle-threshold').value = '1'; q('#privacy-settings-form').requestSubmit()"); await sleep(300);
-    // Two idle minutes, and two minutes since the monitor started.
-    await js("window.__idleMs = 120000; window.__realNow = Date.now.bind(Date); Date.now = () => window.__realNow() + 120000");
+    // Two idle minutes, and two minutes since the monitor started, but a video keeps the display on.
+    await js("window.__displayRequired = true; window.__idleMs = 120000; window.__realNow = Date.now.bind(Date); Date.now = () => window.__realNow() + 120000");
+    await sleep(2500);
+    await check("a video kept on screen holds automatic away back", "q('#scene').dataset.mode !== 'away'", true);
+    // The video stops; two more idle minutes pass.
+    await js("window.__displayRequired = false; window.__idleMs = 240000; Date.now = () => window.__realNow() + 240000");
     for (let i = 0; i < 30 && (await js("q('#scene').dataset.mode")) !== "away"; i++) await sleep(500);
     await check("automatic away shows the neutral sign, not bathing", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile + '/' + q('#away-story-message').textContent", "away/default/我也不知道我家主人去哪了 QAQ");
     await js("window.__idleMs = 0"); await sleep(1000);

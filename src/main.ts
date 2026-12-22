@@ -87,6 +87,7 @@ const speechNotices = {
   set textContent(text: string | null) { showNotice(text ?? ""); },
 };
 const readIdleMs = (): Promise<number> => invoke<number>("get_idle_duration_ms");
+const readDisplayRequired = (): Promise<boolean> => invoke<boolean>("display_required");
 
 const appWindow = createWindowManager(() => {
   if (mode === "away") return "away";
@@ -151,6 +152,7 @@ const away = createAwayFlow({
 const idle = createIdleMonitor({
   isWindowVisible: () => appWindow.isVisible(),
   readIdleMs,
+  readDisplayRequired,
   getMode: currentMode,
   away,
 });
