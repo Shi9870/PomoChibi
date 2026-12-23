@@ -28,7 +28,7 @@ npm ci
 npm run tauri dev
 ```
 
-`npm run tauri dev` 會自行啟動 Vite。若先前已執行 `npm run dev`，請在原本的終端機按 Ctrl+C 結束它，以免 1420 連接埠被占用。
+`npm run tauri dev` 會自行啟動 Vite。若先前已執行 `npm run dev`，請在原本的終端機按 Ctrl+C 結束它，以免 1430 連接埠被占用。開發版用 1430 而不是 Tauri 慣用的 1420，所以可以和番茄鐘的開發版同時執行。
 
 **資料隔離**　一般安裝版與開發版預設共用 `%LOCALAPPDATA%\com.pomochibi.desktop`。要測試清除或移除，請使用下方的 PomoChibi-Test 安裝檔，資料會放在 `%LOCALAPPDATA%\com.pomochibi.installtest`。
 
