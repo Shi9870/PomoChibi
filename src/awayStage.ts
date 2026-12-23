@@ -248,10 +248,13 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
       return null;
     },
 
-    /** Makes a loaded scene (or null for the storyboard) the one to show. */
-    setScene(loaded: AwayScene | null): void {
-      // The notice carries the user's own text for the scene, if there is one.
-      activeScene = loaded && { ...loaded, text: storedNoticeTexts()[loaded.id] };
+    /**
+     * Makes a loaded scene (or null for the storyboard) the one to show. With
+     * `ownText` its notice carries the user's own text for the scene, if there
+     * is one; without it (following the pomodoro app) the pack's text.
+     */
+    setScene(loaded: AwayScene | null, ownText = true): void {
+      activeScene = loaded && { ...loaded, text: ownText ? storedNoticeTexts()[loaded.id] : undefined };
       sheetArt = activeScene;
     },
 

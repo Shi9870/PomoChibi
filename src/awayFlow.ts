@@ -36,6 +36,19 @@ export type AwayFlowDeps = {
 
 export type AwayFlow = ReturnType<typeof createAwayFlow>;
 
+/**
+ * Away shown for the pomodoro app (follow.ts). Only that app ends it: input
+ * never does, and Esc, a right click or the tray only ask to put the screen
+ * away (onDismiss), unless its return is playing, which they skip as usual.
+ */
+export type FollowedAway = {
+  profile: AwayProfileId;
+  /** The default scene's sign. */
+  sign: string;
+  hint: string;
+  onDismiss(): void;
+};
+
 export function createAwayFlow(deps: AwayFlowDeps) {
   const { scene, stage, cycle, reminders, appWindow } = deps;
   let returnMode: DesktopMode = "rest";
@@ -49,6 +62,15 @@ export function createAwayFlow(deps: AwayFlowDeps) {
   let originalPosition: WindowPosition | null = null;
   /** Ends the playing return early; set only while a return plays. */
   let skipReturn: (() => void) | null = null;
+  /** Set from beginFollowed until the screen is put away or the return starts. */
+  let followed: FollowedAway | null = null;
+
+  /** The followed screen could not be shown: it stays away on the desktop instead. */
+  function followedFailed(f: FollowedAway | undefined): void {
+    if (!f || followed !== f) return;
+    followed = null;
+    f.onDismiss();
+  }
 
   function clearPlayback(): void {
     deps.onPlaybackCleared?.();
@@ -61,10 +83,15 @@ export function createAwayFlow(deps: AwayFlowDeps) {
    * plays another profile once (developer menu). Either way the saved
    * profile comes back when away ends.
    */
-  async function begin(options: { idleMs?: number; automatic?: boolean; preview?: AwayProfileId } = {}): Promise<void> {
-    if (deps.getMode() === "away" || active || preparing) return;
+  async function begin(
+    options: { idleMs?: number; automatic?: boolean; preview?: AwayProfileId; followed?: FollowedAway } = {},
+  ): Promise<void> {
+    const f = options.followed;
+    if (deps.getMode() === "away" || active || preparing) return followedFailed(f);
+    // Followed away ended or was put away while this was loading.
+    const dropped = (): boolean => f !== undefined && followed !== f;
     const initialIdleMs = options.idleMs ?? null;
-    const preview = options.automatic ? "default" : options.preview;
+    const preview = options.automatic ? "default" : f?.profile ?? options.preview;
     const selected = normalizeAwayProfile(stage.profile());
     const profile = preview ?? selected;
     let loaded: AwayScene | null;
@@ -72,14 +99,16 @@ export function createAwayFlow(deps: AwayFlowDeps) {
       loaded = await stage.load(profile);
     } catch {
       deps.speech.textContent = "暫離動畫載入失敗，請重新嘗試。";
-      return;
+      return followedFailed(f);
     }
     const primary = await appWindow.primaryMonitor();
-    if (!primary) return;
+    if (!primary) return followedFailed(f);
     const position = await appWindow.outerPosition();
-    if (deps.getMode() === "away" || active || preparing || selected !== stage.profile()) return;
-    if (preview) stage.applyProfile(preview, options.automatic ? AUTOMATIC_AWAY_MESSAGE : undefined);
-    stage.setScene(loaded);
+    if (dropped()) return;
+    if (deps.getMode() === "away" || active || preparing || selected !== stage.profile()) return followedFailed(f);
+    if (preview) stage.applyProfile(preview, options.automatic ? AUTOMATIC_AWAY_MESSAGE : f?.sign);
+    // Followed: the scene's own notice, never the user's text for the pet on its own.
+    stage.setScene(loaded, f === undefined);
     // Use the effective scene, including neutral automatic away and one-off previews.
     void deps.returnAnimation.prepare(profile);
     deps.closeContextMenu();
@@ -94,7 +123,7 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     scene.dataset.transitioning = "true";
     if (stage.hasScene()) stage.showSceneFrame(0);
     let baselineIdleMs = initialIdleMs;
-    if (baselineIdleMs === null && deps.hasWakeConsent()) {
+    if (baselineIdleMs === null && !f && deps.hasWakeConsent()) {
       try {
         baselineIdleMs = await deps.readIdleMs();
       } catch {
@@ -107,8 +136,10 @@ export function createAwayFlow(deps: AwayFlowDeps) {
       await appWindow.showAway(primary, "transition");
     } catch {
       await cancel();
-      return;
+      return followedFailed(f);
     }
+    // Cancelled meanwhile (cancel() has put the pet back).
+    if (!preparing) return;
 
     preparing = false;
     active = true;
@@ -128,6 +159,7 @@ export function createAwayFlow(deps: AwayFlowDeps) {
       return;
     }
     const position = originalPosition;
+    const f = followed;
     active = false;
     preparing = true;
     lastIdleMs = null;
@@ -135,6 +167,13 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     await enter(position);
     if (deps.getMode() !== "away") {
       await cancel();
+      return;
+    }
+    if (f !== followed) {
+      // Followed away ended or was put away while the screen was coming up.
+      preparing = false;
+      scene.dataset.transitioning = "false";
+      await finishAway(returnMode, false);
       return;
     }
     preparing = false;
@@ -175,10 +214,13 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     savedPosition = positionBeforeTransition ?? await appWindow.outerPosition();
     deps.renderMode("away");
     wakeAfter = Date.now() + 700;
-    const wakeEnabled = deps.hasWakeConsent();
-    deps.hint.textContent = wakeEnabled
-      ? "移動滑鼠或按任意鍵回來 · 右鍵結束暫離"
-      : "隱私喚回已關閉，請按右鍵或 Esc 結束暫離";
+    // Followed: only the pomodoro app brings the user back, so input never does.
+    const wakeEnabled = followed === null && deps.hasWakeConsent();
+    deps.hint.textContent = followed
+      ? followed.hint
+      : wakeEnabled
+        ? "移動滑鼠或按任意鍵回來 · 右鍵結束暫離"
+        : "隱私喚回已關閉，請按右鍵或 Esc 結束暫離";
     setKeyListener(true);
     setWakeListeners(wakeEnabled);
     await appWindow.showAway(primary, "away");
@@ -191,10 +233,21 @@ export function createAwayFlow(deps: AwayFlowDeps) {
       skipReturn();
       return;
     }
+    // Followed: the user only puts the screen away; the pomodoro app ends away.
+    if (followed) {
+      followed.onDismiss();
+      return;
+    }
+    await finishAway(nextMode, true);
+  }
+
+  /** Back to the desktop, after the scene's return if `withReturn` and there is one. */
+  async function finishAway(nextMode: DesktopMode, withReturn: boolean): Promise<void> {
     // Only Esc and right click are heard during the return, to skip it.
     setWakeListeners(false);
     wakeAfter = Number.POSITIVE_INFINITY;
-    const art = deps.returnAnimation.take();
+    const art = withReturn ? deps.returnAnimation.take() : null;
+    if (!withReturn) deps.returnAnimation.stop();
     if (art) {
       scene.dataset.awayReturning = "true";
       scene.dataset.awayStoryStatic = "true";
@@ -254,9 +307,41 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     /** The return plays on the away screen; the pet is not back on the desktop yet. */
     isReturning: (): boolean => skipReturn !== null,
     begin,
-    cancel,
+    /** Cancels the transition (a right click, the tray); followed, it asks to put the screen away. */
+    async cancel(): Promise<void> {
+      if (followed) followed.onDismiss();
+      else await cancel();
+    },
     leave,
     setWakeListeners,
+
+    /** The followed away screen is up, or coming up (see FollowedAway). */
+    holdsFollowed: (): boolean => followed !== null,
+
+    /** Shows away for the pomodoro app, full screen. */
+    beginFollowed(f: FollowedAway): Promise<void> {
+      followed = f;
+      return begin({ followed: f });
+    },
+
+    /**
+     * The pomodoro app ended away: plays the scene's return on the away
+     * screen (Esc or a right click skip it), then puts the pet back.
+     */
+    async returnFollowed(): Promise<void> {
+      if (!followed) return;
+      followed = null;
+      if (active || preparing) await cancel();
+      else if (deps.getMode() === "away") await finishAway(returnMode, true);
+    },
+
+    /** Away ends without a return: following started or stopped, or the user put the followed screen away. */
+    async close(): Promise<void> {
+      followed = null;
+      if (active || preparing) await cancel();
+      else if (skipReturn) skipReturn();
+      else if (deps.getMode() === "away") await finishAway(returnMode, false);
+    },
 
     /** Cancels the playing transition once the idle time drops, i.e. on new input. */
     async noteTransitionIdle(idleMs: number): Promise<void> {

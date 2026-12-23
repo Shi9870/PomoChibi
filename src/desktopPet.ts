@@ -4,7 +4,8 @@ import type { ReminderId } from "./types";
 
 // What the desktop pet is doing. Reminder states combine when both are due.
 // While following the pomodoro app (follow.ts) there are also its pause, its
-// short and long breaks (resting without the game) and away on the desktop.
+// short and long breaks (resting without the game), and away on the desktop:
+// waiting, checking the time once it is up, and the wave on coming back.
 export type DesktopState =
   | "focus"
   | "rest"
@@ -16,6 +17,8 @@ export type DesktopState =
   | "rest-short"
   | "rest-long"
   | "away-desk"
+  | "away-desk-overdue"
+  | "away-return"
   | "hidden";
 /** Loaded frames of each desktop action the pack has, by action id. */
 export type DesktopFrames<T> = Record<string, T[]>;
@@ -30,7 +33,12 @@ export type DesktopPlayer = {
 };
 
 type Step<T> = { frame: T; ms: number };
-type PlayerOptions = { random?: () => number; reducedMotion?: () => boolean };
+type PlayerOptions = {
+  random?: () => number;
+  reducedMotion?: () => boolean;
+  /** away-return has played through, or had nothing to play. Not called when it was cut short. */
+  onAwayReturned?: () => void;
+};
 
 // 遊戲中 (the game state, not the game in the rest rotation) loops rest-game
 // with its start and end, and every 20–60 s puts in one of these variations.
@@ -44,8 +52,9 @@ export const GAME_VARIATION_MS = { min: 20_000, max: 60_000 };
 // missing action falls back to idle, except walk-start, which is skipped.
 const DESKTOP_ACTIONS = ["idle", "focus", "rest", "drink", "walk-start", "walk-loop"] as const;
 // Only while following, and optional: without paused the pet holds its first
-// focus frame; without away-desktop it stands (idle).
-const FOLLOW_ACTIONS = ["paused", "away-desktop"] as const;
+// focus frame; without away-desktop it stands (idle); without the overdue
+// look it keeps waiting; without the return it comes back at once.
+const FOLLOW_ACTIONS = ["paused", "away-desktop", "away-desktop-overdue", "away-return-desktop"] as const;
 const NO_ACTION: PackAction = { frames: [], frameMs: [], loop: false, signFrom: 0 };
 const DEFAULT_REST: Omit<RestPlayback, "repeat" | "afterOnce"> = { minMs: 8000, maxMs: 18000, playOnce: [] };
 
@@ -90,6 +99,8 @@ export const stateLabels: Record<DesktopState, string> = {
   "rest-short": "休息中的小精靈",
   "rest-long": "休息中的小精靈",
   "away-desk": "等主人回來的小精靈",
+  "away-desk-overdue": "看著錶等主人回來的小精靈",
+  "away-return": "揮手迎接主人回來的小精靈",
   hidden: "",
 };
 
@@ -229,7 +240,7 @@ export function createDesktopPlayer<T>(
   pack: Pack,
   frames: DesktopFrames<T>,
   show: (frame: T) => void,
-  { random = Math.random, reducedMotion = () => false }: PlayerOptions = {},
+  { random = Math.random, reducedMotion = () => false, onAwayReturned }: PlayerOptions = {},
 ): DesktopPlayer {
   let state: DesktopState | null = null;
   let frameTimer = 0;
@@ -387,6 +398,8 @@ export function createDesktopPlayer<T>(
   }
   let gameVariationNow: (() => void) | null = null;
 
+  const hasArt = (id: string): boolean => id in pack.actions && id in frames;
+
   // The pause: chin in hand after its start, on a loop. A pack without it
   // holds the first focus frame: at the desk, not reading.
   function startPaused(): void {
@@ -439,8 +452,16 @@ export function createDesktopPlayer<T>(
     } else if (next === "paused") {
       startPaused();
     } else if (next === "away-desk") {
-      // One standing frame, held (the time-up look comes with away).
+      // One standing frame, held.
       playSteps(steps(pack, frames, "away-desktop"), null);
+    } else if (next === "away-desk-overdue") {
+      // Checks the time on a loop; still, or without the art, it keeps waiting.
+      if (reducedMotion() || !hasArt("away-desktop-overdue")) start("away-desk");
+      else playSteps(steps(pack, frames, "away-desktop-overdue"), 0);
+    } else if (next === "away-return") {
+      // Waves once, then the caller shows what comes next.
+      if (reducedMotion() || !hasArt("away-return-desktop")) onAwayReturned?.();
+      else playSteps(steps(pack, frames, "away-return-desktop"), null, undefined, () => onAwayReturned?.());
     } else if (next === "game") {
       startGame();
     } else if (next === "water") {

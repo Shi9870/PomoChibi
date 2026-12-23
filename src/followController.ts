@@ -11,13 +11,15 @@ import {
   type Presentation,
   type View,
 } from "./follow.ts";
+import type { AwayProfileId } from "./awayProfile";
 
 // Applies the rules of follow.ts: takes the link's events from lib.rs
 // (pomodoro-link, pomodoro-state) and the user's hiding, and turns the
 // effects into calls on the rest of the app, given as deps.
 //
-// Away is shown on the desktop for now: the full-screen scene is collapsed as
-// soon as it would start.
+// Coming back from away plays a return first, on the away screen or on the
+// desktop; what the pomodoro app says meanwhile is kept and shown when the
+// return ends. Hiding the pet, a new away or a lost link drops the return.
 
 const STORAGE_KEY = "pomo-chibi.follow-pomodoro.v1";
 
@@ -39,6 +41,14 @@ export type FollowControllerDeps = {
   setCountdown(text: string | null): void;
   /** Reminders may show now (a break), or must wait (anything else, or hidden). */
   allowReminders(allowed: boolean): void;
+  /** The full-screen scene of this away. */
+  showAway(scene: AwayProfileId): void;
+  /** Puts the full-screen scene away, without a return (the pet stays away on the desktop). */
+  closeAway(): void;
+  /** Plays the return on the full-screen scene, then puts it away; resolves when the pet is back. */
+  returnOnScreen(): Promise<void>;
+  /** Plays the return on the desktop; resolves when it ends (never, if it is cut short). */
+  returnOnDesk(): Promise<void>;
   /** Back to the pet on its own, resting. */
   release(): void;
   onStatus?(status: LinkStatus): void;
@@ -49,8 +59,11 @@ export type FollowController = ReturnType<typeof createFollowController>;
 
 export function createFollowController(deps: FollowControllerDeps) {
   let view: View = NOT_FOLLOWING;
-  let presentation: Presentation | null = null;
+  // What shows, and the newest presentation: they differ only while a return plays.
+  let shown: Presentation | null = null;
+  let latest: Presentation | null = null;
   let status: LinkStatus = "off";
+  let returning: { where: "full" | "desk" } | null = null;
   // Counts down between messages (the pomodoro app sends about once a second,
   // but not during a link's grace time).
   let ticker: ReturnType<typeof setInterval> | null = null;
@@ -61,12 +74,38 @@ export function createFollowController(deps: FollowControllerDeps) {
   }
 
   function countdown(): void {
-    if (!view.state || !presentation?.countdown) {
+    if (returning) return;
+    if (!view.state || !shown?.countdown) {
       deps.setCountdown(null);
       return;
     }
     const left = remainingAt(view.state, deps.now());
     deps.setCountdown(left === null ? null : formatCountdown(left));
+  }
+
+  function show(presentation: Presentation): void {
+    shown = presentation;
+    deps.render(presentation);
+    deps.allowReminders(presentation.reminders && !view.hidden);
+    countdown();
+  }
+
+  /** Drops a return under way; what it held back is what shows now. */
+  function dropReturn(): void {
+    if (!returning) return;
+    returning = null;
+    shown = latest;
+  }
+
+  function startReturn(where: "full" | "desk"): void {
+    const current = { where };
+    returning = current;
+    const done = where === "full" ? deps.returnOnScreen() : deps.returnOnDesk();
+    void done.then(() => {
+      if (returning !== current) return;
+      returning = null;
+      if (latest) show(latest);
+    });
   }
 
   function run(effect: Effect): void {
@@ -77,25 +116,31 @@ export function createFollowController(deps: FollowControllerDeps) {
         ticker = setInterval(countdown, 1000);
         break;
       case "present":
-        presentation = effect.presentation;
-        deps.render(presentation);
-        deps.allowReminders(presentation.reminders && !view.hidden);
-        countdown();
+        latest = effect.presentation;
+        if (!returning) show(latest);
         break;
       case "countdown":
         countdown();
         break;
       case "away-full":
-        // Until the full-screen scene is wired in: straight to the desktop.
-        dispatch({ type: "collapse" });
+        dropReturn();
+        latest = shown = effect.presentation;
+        deps.allowReminders(false);
+        // Kept current under the away screen, for the desktop once it is put away.
+        countdown();
+        deps.showAway(effect.scene);
         break;
       case "away-collapse":
-      case "return":
       case "close-away":
+        deps.closeAway();
+        break;
+      case "return":
+        startReturn(effect.where);
         break;
       case "release":
+        dropReturn();
         stopTicking();
-        presentation = null;
+        shown = latest = null;
         deps.setCountdown(null);
         deps.release();
         break;
@@ -110,8 +155,14 @@ export function createFollowController(deps: FollowControllerDeps) {
 
   return {
     following: (): boolean => view.state !== null,
-    /** What is shown while following; null when the pet is on its own. */
-    presentation: (): Presentation | null => (view.state ? presentation : null),
+    /**
+     * What is shown while following; null when the pet is on its own. During
+     * the return on the away screen it is what comes next, which the desktop
+     * shows as soon as the pet is back on it.
+     */
+    presentation: (): Presentation | null => (view.state ? (returning?.where === "full" ? latest : shown) : null),
+    /** The desktop is playing the return (desktopPet's away-return). */
+    returningOnDesk: (): boolean => returning?.where === "desk",
     status: (): LinkStatus => status,
 
     /** A pomodoro-link event, or the status read at start. */
@@ -130,8 +181,15 @@ export function createFollowController(deps: FollowControllerDeps) {
       if (state) dispatch({ type: "state", state });
     },
 
+    /** Esc, a right click or the tray on the full-screen scene: put it away. */
+    collapse(): void {
+      dispatch({ type: "collapse" });
+    },
+
     /** The user hid the pet, or showed it again. */
     setHidden(hidden: boolean): void {
+      // Hidden, the desktop return stops; showing again shows the latest.
+      if (hidden && returning?.where === "desk") dropReturn();
       dispatch({ type: "hidden", hidden });
       if (hidden && view.state) deps.allowReminders(false);
     },

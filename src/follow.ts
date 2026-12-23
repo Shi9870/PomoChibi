@@ -113,6 +113,8 @@ export type Presentation = {
   reminders: boolean;
   /** Set exactly when away: the scene to play. */
   scene: AwayProfileId | null;
+  /** Away and the pomodoro app says the time is up (the user is not back yet). */
+  timeUp: boolean;
 };
 
 const rest = (flavor: RestFlavor, label: string, speech: string, timed: boolean): Presentation => ({
@@ -124,16 +126,20 @@ const rest = (flavor: RestFlavor, label: string, speech: string, timed: boolean)
   // Reminders wait for a break: not while idle or waiting to start.
   reminders: timed,
   scene: null,
+  timeUp: false,
 });
+
+const atDesk = (pet: "focus" | "paused", label: string, speech: string): Presentation =>
+  ({ pet, rest: null, label, speech, countdown: true, reminders: false, scene: null, timeUp: false });
 
 export function present(state: PomodoroState): Presentation {
   switch (state.phase) {
     case "focus":
-      return { pet: "focus", rest: null, label: "專注中", speech: "一起安靜專注吧。", countdown: true, reminders: false, scene: null };
+      return atDesk("focus", "專注中", "一起安靜專注吧。");
     case "paused":
       return state.idlePaused
-        ? { pet: "paused", rest: null, label: "閒置暫停中", speech: "好一陣子沒動靜，先幫你暫停了。", countdown: true, reminders: false, scene: null }
-        : { pet: "paused", rest: null, label: "暫停中", speech: "先停一下，準備好再繼續。", countdown: true, reminders: false, scene: null };
+        ? atDesk("paused", "閒置暫停中", "好一陣子沒動靜，先幫你暫停了。")
+        : atDesk("paused", "暫停中", "先停一下，準備好再繼續。");
     case "shortBreak":
       return rest("short", "短休息", "伸個懶腰，放空一下。", true);
     case "longBreak":
@@ -151,6 +157,7 @@ export function present(state: PomodoroState): Presentation {
         countdown: !away.timeUp,
         reminders: false,
         scene: sceneFor(away.reason),
+        timeUp: away.timeUp,
       };
     }
     default:
@@ -160,10 +167,11 @@ export function present(state: PomodoroState): Presentation {
 
 /**
  * What the desktop pet plays: a reminder's action while one shows (only
- * breaks allow them), otherwise the presentation's look.
+ * breaks allow them), otherwise the presentation's look. Away on the desktop
+ * waits, or checks the time once the pomodoro app says it is up.
  */
 export function followDesktopState(p: Presentation, activeReminders: readonly ReminderId[]): DesktopState {
-  if (p.pet === "away") return "away-desk";
+  if (p.pet === "away") return p.timeUp ? "away-desk-overdue" : "away-desk";
   if (p.reminders) {
     const water = activeReminders.includes("water");
     const movement = activeReminders.includes("movement");
@@ -266,7 +274,8 @@ export type Effect =
   | { do: "present"; presentation: Presentation }
   /** Only the countdown text. */
   | { do: "countdown" }
-  | { do: "away-full"; scene: AwayProfileId }
+  /** The full-screen scene starts; it shows this away (nothing on the desktop changes). */
+  | { do: "away-full"; scene: AwayProfileId; presentation: Presentation }
   | { do: "away-collapse" }
   /** Plays the scene's return once, where the user sees it; the next effect follows when it ends. */
   | { do: "return"; where: "full" | "desk"; scene: AwayProfileId }
@@ -287,7 +296,7 @@ export function step(view: View, event: FollowEvent): { view: View; effects: Eff
         // Hidden: the user has the last word; the pet shows nothing now and
         // never jumps to full screen later in the same away.
         away = view.hidden ? "desk" : "full";
-        if (!view.hidden) effects.push({ do: "away-full", scene: presentation.scene ?? "default" });
+        if (!view.hidden) effects.push({ do: "away-full", scene: presentation.scene ?? "default", presentation });
       } else if (change === "away-end") {
         const where = view.away;
         away = "none";

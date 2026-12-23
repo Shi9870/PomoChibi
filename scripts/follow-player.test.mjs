@@ -150,3 +150,90 @@ test("away on the desktop holds its standing frame", (t) => {
   assert.deepEqual(seen, [pack.actions["away-desktop"].frames[0]]);
   assert.equal(clock.pending(), 0);
 });
+
+const without = (...ids) => {
+  const actions = { ...manifest.actions };
+  for (const id of ids) delete actions[id];
+  return parseManifest({ ...manifest, actions }, "/packs/ryder/");
+};
+const waiting = pack.actions["away-desktop"].frames[0];
+
+test("time up on the desktop: the time check loops, and more time goes back to waiting at once", (t) => {
+  const clock = fakeClock(t);
+  const seen = [];
+  const player = createDesktopPlayer(pack, frames, (frame) => seen.push(frame));
+  player.play("away-desk");
+  player.play("away-desk-overdue");
+  const overdue = pack.actions["away-desktop-overdue"].frames;
+  clock.advance(total("away-desktop-overdue") * 2 - 1);
+  assert.deepEqual(seen, [waiting, ...overdue, ...overdue]);
+  player.play("away-desk-overdue");
+  assert.equal(seen.length, 1 + overdue.length * 2, "the countdown asking again does not restart it");
+  clock.advance(total("away-desktop-overdue") / 3);
+  seen.length = 0;
+  player.play("away-desk");
+  assert.deepEqual(seen, [waiting], "not after the loop");
+  clock.advance(60_000);
+  assert.deepEqual(seen, [waiting]);
+});
+
+test("still, or without the art, time up keeps the waiting pose, then idle", (t) => {
+  const clock = fakeClock(t);
+  const still = [];
+  createDesktopPlayer(pack, frames, (frame) => still.push(frame), { reducedMotion: () => true }).play("away-desk-overdue");
+  const missing = [];
+  const plain = without("away-desktop-overdue");
+  createDesktopPlayer(plain, framesOf(plain), (frame) => missing.push(frame)).play("away-desk-overdue");
+  const bare = [];
+  const none = without("away-desktop-overdue", "away-desktop");
+  createDesktopPlayer(none, framesOf(none), (frame) => bare.push(frame)).play("away-desk-overdue");
+  // Ryder's time check starts on the waiting pose; a pack's need not.
+  const own = structuredClone(manifest);
+  own.actions["away-desktop-overdue"].frames = own.actions["away-desktop-overdue"].frames.slice(1);
+  own.actions["away-desktop-overdue"].frameMs = own.actions["away-desktop-overdue"].frameMs.slice(1);
+  const other = parseManifest(own, "/packs/ryder/");
+  const stillOther = [];
+  createDesktopPlayer(other, framesOf(other), (frame) => stillOther.push(frame), { reducedMotion: () => true }).play("away-desk-overdue");
+  clock.advance(60_000);
+  assert.deepEqual(still, [waiting]);
+  assert.deepEqual(stillOther, [waiting]);
+  assert.deepEqual(missing, [waiting]);
+  assert.deepEqual(bare, [none.actions.idle.frames[0]]);
+});
+
+test("coming back waves once, then says so", (t) => {
+  const clock = fakeClock(t);
+  const seen = [];
+  let returned = 0;
+  const player = createDesktopPlayer(pack, frames, (frame) => seen.push(frame), { onAwayReturned: () => returned++ });
+  player.play("away-desk-overdue");
+  clock.advance(500);
+  seen.length = 0;
+  player.play("away-return");
+  clock.advance(total("away-return-desktop") - 1);
+  assert.equal(returned, 0);
+  clock.advance(1);
+  assert.equal(returned, 1);
+  assert.deepEqual(seen, pack.actions["away-return-desktop"].frames);
+  clock.advance(60_000);
+  assert.equal(returned, 1, "once");
+});
+
+test("a wave cut short never says it ended; without it, or still, it ends at once", (t) => {
+  const clock = fakeClock(t);
+  let returned = 0;
+  const player = createDesktopPlayer(pack, frames, () => {}, { onAwayReturned: () => returned++ });
+  player.play("away-return");
+  clock.advance(100);
+  player.play("hidden");
+  clock.advance(60_000);
+  assert.equal(returned, 0);
+
+  const plain = without("away-return-desktop");
+  const seen = [];
+  createDesktopPlayer(plain, framesOf(plain), (frame) => seen.push(frame), { onAwayReturned: () => returned++ }).play("away-return");
+  assert.equal(returned, 1);
+  assert.deepEqual(seen, [], "nothing is drawn: what comes next is");
+  createDesktopPlayer(pack, frames, () => {}, { reducedMotion: () => true, onAwayReturned: () => returned++ }).play("away-return");
+  assert.equal(returned, 2);
+});

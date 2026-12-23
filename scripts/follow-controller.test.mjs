@@ -8,21 +8,43 @@ const msg = (state, extra = {}) => ({ type: "state", state, remainingMs: 600_000
 
 /** A controller whose calls are written down; `clock.now` is the time it reads. */
 function setup(t) {
-  t.mock.timers.enable({ apis: ["setInterval"] });
+  // A test may set up more than one controller; the mock clock is shared.
+  try {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+  } catch {
+    // already enabled
+  }
   const clock = { now: 0 };
   const calls = [];
+  // The return under way; `back()` ends it as the player or the away screen would.
+  const returns = { back: null };
+  const returning = (name) => () => new Promise((resolve) => {
+    calls.push(name);
+    returns.back = resolve;
+  });
   const controller = createFollowController({
     now: () => clock.now,
     takeOver: () => calls.push("take-over"),
     render: (p) => calls.push(`render:${p.label}`),
     setCountdown: (text) => calls.push(`countdown:${text}`),
     allowReminders: (allowed) => calls.push(`reminders:${allowed}`),
+    showAway: (scene) => calls.push(`show-away:${scene}`),
+    closeAway: () => calls.push("close-away"),
+    returnOnScreen: returning("return-on-screen"),
+    returnOnDesk: returning("return-on-desk"),
     release: () => calls.push("release"),
     onStatus: (status) => calls.push(`status:${status}`),
   });
   const take = () => calls.splice(0);
-  return { controller, clock, calls, take, tick: (ms) => { clock.now += ms; t.mock.timers.tick(ms); } };
+  const back = async () => {
+    returns.back();
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  return { controller, clock, calls, take, back, tick: (ms) => { clock.now += ms; t.mock.timers.tick(ms); } };
 }
+
+const awayMsg = (reason, timeUp = false, extra = {}) => msg("away", { away: { reason, timeUp }, ...extra });
+const desk = (controller) => (controller.returningOnDesk() ? "away-return" : followDesktopState(controller.presentation(), []));
 
 test("states count only once linked; linking takes over and shows the state", (t) => {
   const { controller, take } = setup(t);
@@ -95,16 +117,138 @@ test("reminders only in breaks, and never while hidden", (t) => {
   assert.deepEqual(take(), ["render:休息中", "reminders:false", "countdown:null"]);
 });
 
-test("away shows on the desktop for now", (t) => {
-  const { controller, take } = setup(t);
-  controller.link("connected");
-  controller.state(msg("focus"));
+/** Linked and focusing, with the calls so far taken. */
+function focusing(t) {
+  const s = setup(t);
+  s.controller.link("connected");
+  s.controller.state(msg("focus"));
+  s.take();
+  return s;
+}
+
+test("away opens the reason's scene full screen; the desktop waits underneath", (t) => {
+  const { controller, take, tick } = focusing(t);
+  controller.state(awayMsg("meal"));
+  assert.deepEqual(take(), ["reminders:false", "countdown:10:00", "show-away:eating"]);
+  assert.equal(controller.presentation().label, "暫離中");
+  tick(1000);
+  controller.state(awayMsg("meal", false, { remainingMs: 599_000 }));
+  assert.deepEqual(take(), ["countdown:09:59", "countdown:09:59"], "kept current for the desktop, nothing else");
+  // The time is up while still full screen: nothing replays and the desktop does not change.
+  controller.state(awayMsg("meal", true, { remainingMs: 0 }));
+  const calls = take();
+  assert.deepEqual(calls, ["render:時間到了", "reminders:false", "countdown:null"]);
+  assert.ok(!calls.some((call) => call.startsWith("show-away")));
+});
+
+test("put away after the time is up, the pet checks the time on the desktop", (t) => {
+  const { controller, take } = focusing(t);
+  controller.state(awayMsg("bathroom"));
+  controller.state(awayMsg("bathroom", true, { remainingMs: 0 }));
   take();
-  controller.state(msg("away", { away: { reason: "meal", timeUp: false } }));
-  assert.deepEqual(take(), ["render:暫離中", "reminders:false", "countdown:10:00"]);
-  assert.equal(followDesktopState(controller.presentation(), []), "away-desk");
-  controller.state(msg("focus"));
-  assert.deepEqual(take(), ["render:專注中", "reminders:false", "countdown:10:00"]);
+  controller.collapse();
+  assert.deepEqual(take(), ["close-away", "render:時間到了", "reminders:false", "countdown:null"]);
+  assert.equal(desk(controller), "away-desk-overdue");
+  controller.collapse();
+  assert.deepEqual(take(), [], "put away once");
+});
+
+test("put away first, the pet waits, then checks the time once it is up", (t) => {
+  const { controller, take } = focusing(t);
+  controller.state(awayMsg("shower"));
+  controller.collapse();
+  take();
+  assert.equal(desk(controller), "away-desk");
+  controller.state(awayMsg("shower", false, { remainingMs: 599_000 }));
+  assert.deepEqual(take(), ["countdown:09:59"], "the countdown alone changes nothing");
+  controller.state(awayMsg("shower", true, { remainingMs: 0 }));
+  assert.equal(desk(controller), "away-desk-overdue");
+  // More time: waiting again at once, not after the loop.
+  controller.state(awayMsg("shower", false, { totalMs: 900_000, remainingMs: 300_000 }));
+  assert.equal(desk(controller), "away-desk");
+  assert.ok(!take().some((call) => call.startsWith("show-away")), "never full screen again");
+});
+
+test("hidden and shown again, the desktop shows the latest away", (t) => {
+  const { controller, take } = focusing(t);
+  controller.state(awayMsg("other"));
+  controller.setHidden(true);
+  assert.deepEqual(take(), ["reminders:false", "countdown:10:00", "show-away:default", "close-away", "reminders:false"]);
+  controller.state(awayMsg("other", true, { remainingMs: 0 }));
+  assert.deepEqual(take(), []);
+  controller.setHidden(false);
+  assert.deepEqual(take(), ["render:時間到了", "reminders:false", "countdown:null"]);
+  assert.equal(desk(controller), "away-desk-overdue");
+});
+
+test("back while full screen: the scene's return plays there, then what came next", async (t) => {
+  const { controller, take, back } = focusing(t);
+  controller.state(awayMsg("meal"));
+  take();
+  controller.state(msg("focus", { remainingMs: 300_000 }));
+  assert.deepEqual(take(), ["return-on-screen"], "nothing changes during the return");
+  assert.equal(controller.presentation().label, "專注中", "what the desktop shows once the pet is back");
+  controller.state(msg("paused", { remainingMs: 300_000 }));
+  assert.deepEqual(take(), []);
+  await back();
+  assert.deepEqual(take(), ["render:暫停中", "reminders:false", "countdown:05:00"], "the latest state");
+});
+
+test("back while on the desktop: one wave, then what came next", async (t) => {
+  const { controller, take, back, tick } = focusing(t);
+  controller.state(awayMsg("meal", true));
+  controller.collapse();
+  take();
+  controller.state(msg("focus", { remainingMs: 300_000 }));
+  assert.deepEqual(take(), ["return-on-desk"]);
+  assert.equal(desk(controller), "away-return");
+  assert.equal(controller.presentation().label, "時間到了", "the desktop still shows away while it waves");
+  tick(1000);
+  assert.deepEqual(take(), [], "no countdown during the wave");
+  await back();
+  assert.deepEqual(take(), ["render:專注中", "reminders:false", "countdown:04:59"], "the time kept running");
+  assert.equal(desk(controller), "focus");
+});
+
+test("hiding, a new away or a lost link drops the wave", async (t) => {
+  const backFrom = async (s) => {
+    s.controller.state(awayMsg("meal"));
+    s.controller.collapse();
+    s.controller.state(msg("focus"));
+    assert.equal(s.controller.returningOnDesk(), true);
+    s.take();
+  };
+
+  const hidden = focusing(t);
+  await backFrom(hidden);
+  hidden.controller.setHidden(true);
+  assert.equal(hidden.controller.returningOnDesk(), false);
+  await hidden.back();
+  assert.deepEqual(hidden.take(), ["reminders:false"], "a late end shows nothing");
+  hidden.controller.setHidden(false);
+  assert.deepEqual(hidden.take(), ["render:專注中", "reminders:false", "countdown:10:00"]);
+
+  const again = focusing(t);
+  await backFrom(again);
+  again.controller.state(awayMsg("shower"));
+  assert.deepEqual(again.take(), ["reminders:false", "countdown:10:00", "show-away:bathing"]);
+  await again.back();
+  assert.deepEqual(again.take(), []);
+
+  const lost = focusing(t);
+  await backFrom(lost);
+  lost.controller.link("searching");
+  assert.deepEqual(lost.take(), ["countdown:null", "release", "status:searching"]);
+  await lost.back();
+  assert.deepEqual(lost.take(), []);
+});
+
+test("a lost link closes the away screen first", (t) => {
+  const { controller, take } = focusing(t);
+  controller.state(awayMsg("meal"));
+  take();
+  controller.link("searching");
+  assert.deepEqual(take(), ["close-away", "countdown:null", "release", "status:searching"]);
 });
 
 test("the desktop plays the look, or a reminder during a break", () => {

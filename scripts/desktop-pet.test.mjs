@@ -49,8 +49,9 @@ test("the desktop actions and their timings", () => {
     ["idle", "focus", "rest", "rest-game", "rest-game-start", "rest-game-end",
       "game-cheer", "game-frustrated", "game-lean", "game-neck", "game-focus",
       "rest-stretch", "rest-plane", "drink", "walk-start", "walk-loop",
-      // Following the pomodoro app: the pause with its start and end, away on the desktop.
-      "paused", "paused-start", "paused-end", "away-desktop"]);
+      // Following the pomodoro app: the pause with its start and end; away on
+      // the desktop: waiting, the time up, and the wave on coming back.
+      "paused", "paused-start", "paused-end", "away-desktop", "away-return-desktop", "away-desktop-overdue"]);
   assert.equal(pack.actions["rest-game"].start, "rest-game-start");
   assert.equal(pack.actions["rest-game"].end, "rest-game-end");
   assert.equal(total("drink"), 4800);

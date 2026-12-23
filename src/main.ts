@@ -12,7 +12,7 @@ import { createContextMenu } from "./contextMenu";
 import { createCycle } from "./cycle";
 import { createDesktopPlayer, loadDesktopFrames, MIN_REMINDER_MS, reminderTiming, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
 import { createDevMenu } from "./devMenu";
-import { FOLLOW_REASON, followDesktopState, LINK_STATUS_TEXT, type Presentation } from "./follow";
+import { FOLLOW_AWAY_HINT, FOLLOW_AWAY_SIGN, FOLLOW_REASON, followDesktopState, LINK_STATUS_TEXT, type Presentation } from "./follow";
 import { createFollowController, saveFollow, storedFollow } from "./followController";
 import { storedInfoMode, type InfoMode } from "./infoMode";
 import { createIdleMonitor, initializeWakeConsent, hasActivityWakeConsent } from "./idleMonitor";
@@ -51,6 +51,8 @@ let mode: Mode = "rest";
 // 狀態 › 遊戲中, chosen outside a cycle. Starting a cycle puts it aside.
 let gameChosen = false;
 let desktopPlayer: DesktopPlayer | null = null;
+// Following: ends the wait for the wave on coming back (desktopPet's away-return).
+let deskReturned: (() => void) | null = null;
 // Hidden in the tray, the pet stops animating until the tray shows it again.
 let companionHidden = false;
 
@@ -119,9 +121,10 @@ const cycle = createCycle({
 const reminders = createReminders({
   scene,
   speech,
-  // While following, only the pomodoro app's breaks, and never while hidden.
+  // While following, only the pomodoro app's breaks, and never while hidden
+  // or on the away screen.
   canShow: () => follow.following()
-    ? (follow.presentation()?.reminders ?? false) && !companionHidden
+    ? (follow.presentation()?.reminders ?? false) && !companionHidden && mode !== "away"
     : canShowReminder(mode, away.isTransitioning(), cycle.isActive()),
   idleSpeech: () => follow.presentation()?.speech ?? speechFor(mode, null, gaming()),
   onChange: updateDesktopAnimation,
@@ -179,8 +182,8 @@ const follow = createFollowController({
   now: () => Date.now(),
   takeOver() {
     menu.close();
-    if (away.isTransitioning()) void away.cancel();
-    else if (mode === "away") void away.leave();
+    // The pet's own away ends at once, without its return.
+    void away.close();
     gameChosen = false;
     // Stopped for good: following ends with the pet resting, not counting on.
     cycle.stop();
@@ -194,7 +197,22 @@ const follow = createFollowController({
     if (allowed) reminders.showPending();
     else reminders.pauseVisible();
   },
+  showAway(profile) {
+    void away.beginFollowed({ profile, sign: FOLLOW_AWAY_SIGN, hint: FOLLOW_AWAY_HINT, onDismiss: () => follow.collapse() });
+  },
+  closeAway: () => void away.close(),
+  returnOnScreen: () => away.returnFollowed(),
+  returnOnDesk: () => new Promise<void>((resolve) => {
+    if (!desktopPlayer || companionHidden) {
+      resolve();
+      return;
+    }
+    deskReturned = resolve;
+    updateDesktopAnimation();
+  }),
   release() {
+    // A return still on the away screen is cut short.
+    void away.close();
     renderMode("rest");
     reminders.showPending();
   },
@@ -357,7 +375,7 @@ function renderMode(nextMode: Mode): void {
   // pet's own cycle or away must not paint over it).
   const followed = follow.presentation();
   if (followed) {
-    renderFollow(followed);
+    renderFollow(followed, nextMode === "away");
     return;
   }
   if (nextMode !== mode) {
@@ -373,12 +391,17 @@ function renderMode(nextMode: Mode): void {
   updateDesktopAnimation();
 }
 
-/** What the pomodoro app's state looks like on the desktop (see follow.ts). */
-function renderFollow(p: Presentation): void {
-  // Focus and the pause count as focus for the rest of the app, the rest
-  // (away on the desktop included) as rest.
-  const nextMode: Mode = p.pet === "focus" || p.pet === "paused" ? "focus" : "rest";
-  if (stateName.textContent !== p.label) {
+/**
+ * What the pomodoro app's state looks like (see follow.ts). `toAway`: the
+ * followed away screen is coming up (awayFlow.ts).
+ */
+function renderFollow(p: Presentation, toAway = false): void {
+  // The followed away screen keeps the away mode until it is put away. Focus
+  // and the pause count as focus for the rest of the app, the rest (away on
+  // the desktop included) as rest.
+  const onScreen = p.pet === "away" && away.holdsFollowed() && (toAway || mode === "away");
+  const nextMode: Mode = onScreen ? "away" : p.pet === "focus" || p.pet === "paused" ? "focus" : "rest";
+  if (!onScreen && stateName.textContent !== p.label) {
     window.clearTimeout(noticeTimer);
     scene.dataset.notice = "false";
     peekAtState();
@@ -437,6 +460,8 @@ function chooseRestActivity(activity: "rest" | "game"): void {
 
 // desktop-v5 frames, see desktopPet.ts.
 function desktopStateNow(): DesktopState {
+  if (mode === "away") return "hidden";
+  if (follow.returningOnDesk()) return "away-return";
   const followed = follow.presentation();
   if (followed) return followDesktopState(followed, reminders.activeIds());
   return desktopStateFor(mode, reminders.activeIds(), gaming());
@@ -487,7 +512,14 @@ void packReady
         drawPetFrame(frame);
       }
     }, "rest");
-    desktopPlayer = createDesktopPlayer(loaded, frames, drawPetFrame, { reducedMotion: () => reducedMotionQuery.matches });
+    desktopPlayer = createDesktopPlayer(loaded, frames, drawPetFrame, {
+      reducedMotion: () => reducedMotionQuery.matches,
+      onAwayReturned() {
+        const done = deskReturned;
+        deskReturned = null;
+        done?.();
+      },
+    });
     updateDesktopAnimation();
   })
   .catch((error: unknown) => {

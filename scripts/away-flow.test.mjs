@@ -37,7 +37,7 @@ function flowFixture({ consent = true, profile = "default", loadFails = false, h
       if (loadFails) throw new Error("missing art");
       return id === "default" ? null : { id };
     },
-    setScene: (loaded) => { state.sceneActive = loaded !== null; },
+    setScene: (loaded, ownText = true) => { state.sceneActive = loaded !== null; state.ownText = ownText; },
     showSceneFrame: () => {},
     playStoryboard: (isPlaying, onDone) => { state.story = { isPlaying, onDone }; },
     stopStoryboard: () => log("stopStoryboard"),
@@ -355,4 +355,89 @@ test("without a saved threshold the monitor does not start", async (t) => {
   idle.start();
   await idleFor(t, state, 120);
   assert.deepEqual(state.begun, []);
+});
+
+// ---- away shown for the pomodoro app ------------------------------------------------------------
+
+function followedFixture(options) {
+  const fixture = flowFixture({ consent: true, ...options });
+  fixture.dismissed = 0;
+  fixture.followed = (profile) => ({ profile, sign: "主人暫離中", hint: "按右鍵或 Esc 收起畫面", onDismiss: () => fixture.dismissed++ });
+  return fixture;
+}
+const keydown = (listeners, key) => {
+  const event = { key, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} };
+  listeners.get("keydown")?.(event);
+  return event;
+};
+
+test("followed away: the reason's scene with its own notice, the fixed sign and hint, no wake on input", async () => {
+  const { away, state, hint, listeners, followed } = followedFixture({ profile: "cooking" });
+  await away.beginFollowed(followed("eating"));
+  assert.equal(state.mode, "away");
+  assert.equal(away.holdsFollowed(), true);
+  assert.equal(state.ownText, false, "the pack's notice, not the user's own");
+  assert.equal(hint.textContent, "按右鍵或 Esc 收起畫面");
+  assert.deepEqual([...listeners.keys()], ["keydown"], "input does not bring the user back");
+  assert.equal(state.prepared, "eating");
+
+  const sign = followedFixture({ profile: "eating" });
+  await sign.away.beginFollowed(sign.followed("default"));
+  assert.equal(sign.state.sign, "主人暫離中", "never the user's own sign");
+  await sign.away.close();
+  assert.equal(sign.scene.dataset.awayProfile, "eating", "the saved scene comes back");
+});
+
+test("followed away: Esc, a right click or the tray only ask to put the screen away", async () => {
+  const fixture = followedFixture({ profile: "toilet", returns: true });
+  const { away, state, listeners, followed } = fixture;
+  await away.beginFollowed(followed("toilet"));
+  assert.equal(keydown(listeners, "a").prevented, false);
+  assert.equal(keydown(listeners, "Escape").prevented, true);
+  await away.leave();
+  await away.cancel();
+  assert.equal(fixture.dismissed, 3);
+  assert.equal(state.mode, "away", "only the follow rules put it away");
+  assert.equal(state.returning, undefined);
+
+  // Put away: back on the desktop at once, without the return.
+  await away.close();
+  assert.equal(state.mode, "focus");
+  assert.equal(away.holdsFollowed(), false);
+  assert.equal(state.returning, undefined);
+  assert.equal(state.prepared, undefined, "the return is let go");
+  assert.ok(state.calls.some((call) => call[0] === "restore"));
+  assert.equal(listeners.size, 0);
+});
+
+test("followed away ends: the scene's return plays full screen, and Esc skips it", async () => {
+  const { away, state, listeners, followed } = followedFixture({ profile: "bathing", returns: true });
+  await away.beginFollowed(followed("bathing"));
+  let back = false;
+  const returning = away.returnFollowed().then(() => { back = true; });
+  await flush();
+  assert.equal(state.returning.id, "bathing");
+  assert.equal(away.holdsFollowed(), false);
+  assert.equal(state.mode, "away");
+  keydown(listeners, "Escape");
+  await returning;
+  assert.equal(back, true);
+  assert.equal(state.mode, "focus");
+
+  // Ended before the screen came up: no return.
+  const early = followedFixture({ profile: "bathing", returns: true });
+  const coming = early.away.beginFollowed(early.followed("bathing"));
+  await early.away.returnFollowed();
+  await coming;
+  assert.equal(early.state.mode, "focus");
+  assert.equal(early.state.returning, undefined);
+  assert.equal(early.away.holdsFollowed(), false);
+});
+
+test("followed away that cannot show stays away on the desktop", async () => {
+  const fixture = followedFixture({ loadFails: true });
+  await fixture.away.beginFollowed(fixture.followed("eating"));
+  assert.equal(fixture.dismissed, 1);
+  assert.equal(fixture.state.mode, "focus");
+  assert.equal(fixture.away.holdsFollowed(), false);
 });

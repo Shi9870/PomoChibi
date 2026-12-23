@@ -705,7 +705,40 @@ async function runPage(call, port, name) {
     await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))"); await sleep(200);
     await pomodoro("longBreak", { remainingMs: 600_000 }); await sleep(300);
     await check("following: a long break", "q('#state-name').textContent + '/' + q('#scene').dataset.mode + '/' + q('#cycle-timer').textContent", "長休息/rest/10:00");
-    await js("emitTauri('pomodoro-link', 'searching')"); await sleep(300);
+
+    // Away while following: the reason's scene full screen, put away by Esc.
+    const awayFor = (reason, timeUp = false, extra = {}) => pomodoro("away", { away: { reason, timeUp }, remainingMs: 600_000, totalMs: 600_000, ...extra });
+    const pet = "q('#state-name').textContent + '/' + q('#scene').dataset.mode + '/' + q('#pet-canvas').getAttribute('aria-label')";
+    await awayFor("meal");
+    await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
+    await check("following: away shows the meal scene full screen, with how to put it away",
+      "q('#scene').dataset.awayProfile + '/' + q('.away-hint').textContent", "eating/按右鍵或 Esc 收起畫面，再到番茄鐘按「我回來了」");
+    await check("following: the scene is drawn", canvasDrawn("#away-story-frame", 1000), true);
+    await key("a", "KeyA", 65); await sleep(300);
+    await check("following: input does not end away", "q('#scene').dataset.mode", "away");
+    await escape(); await sleep(800);
+    await check("following: Esc puts the scene away; the pet waits on the desktop", pet, "暫離中/rest/等主人回來的小精靈");
+    await check("following: the saved scene is untouched", "q('#scene').dataset.awayProfile", "toilet");
+    await awayFor("meal", true, { remainingMs: 0 }); await sleep(300);
+    await check("following: time up, it checks the time", pet, "時間到了/rest/看著錶等主人回來的小精靈");
+    await awayFor("meal", false, { remainingMs: 300_000, totalMs: 900_000 }); await sleep(300);
+    await check("following: more time, waiting again, never full screen", pet, "暫離中/rest/等主人回來的小精靈");
+    await pomodoro("focus"); await sleep(300);
+    await check("following: back, it waves first", pet, "暫離中/rest/揮手迎接主人回來的小精靈");
+    await check("following: then focus", pet, "專注中/focus/專注閱讀中的小精靈", 4000);
+
+    // Back while the scene is still full screen: its return plays there.
+    await awayFor("bathroom");
+    await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
+    await pomodoro("paused"); await sleep(300);
+    await check("following: back during the scene, its return plays full screen", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayReturning", "away/true");
+    await check("following: then the latest state on the desktop", pet, "暫停中/focus/托腮暫停的小精靈", 5000);
+
+    // The link gone during away: the scene closes.
+    await awayFor("shower");
+    await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
+    await js("emitTauri('pomodoro-link', 'searching')"); await sleep(800);
+    await check("the link gone during away: back on the desktop, resting", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayReturning", "rest/false");
     await check("the link gone: the pet rests on its own, without its old cycle", "q('#state-name').textContent + '/' + q('#cycle-timer').hidden", "休息中/true");
     await js("rightClick()"); await sleep(300);
     await check("the menu is the pet's own again", "menuButtons().slice(0, 3).join(',')", "開始循環,狀態 ›,暫離 ›");
