@@ -225,6 +225,26 @@
         </form>
       </dialog>
 
+      <dialog id="pomodoro-settings" class="settings-dialog" aria-labelledby="pomodoro-settings-title">
+        <form id="pomodoro-settings-form">
+          <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
+          <h2 id="pomodoro-settings-title">番茄鐘整合</h2>
+          <label class="consent-option" for="pomodoro-follow">
+            <input id="pomodoro-follow" type="checkbox" />
+            <span>跟隨番茄鐘</span>
+          </label>
+          <p class="privacy-explanation">打開後，小精靈會連到這台電腦上的番茄鐘（Study Assistant），跟著它的專注、休息、暫停與離開播放動畫。連上之後，小精靈自己的循環、暫離選單與自動暫離都會停用，時間以番茄鐘為準。</p>
+          <p class="privacy-explanation">小精靈只讀番茄鐘的計時狀態，除了連線時的招呼不送出任何東西，也不連網。番茄鐘要先在它的「隱私權限」同意「外掛讀取計時狀態」。</p>
+          <p class="privacy-explanation">也可以在番茄鐘的設定打開「桌面小精靈」，由番茄鐘啟動小精靈，就不必自己開。</p>
+          <p class="update-status" aria-live="polite">狀態：<span id="pomodoro-status"></span></p>
+          <p id="pomodoro-note" class="privacy-explanation" hidden></p>
+          <div class="dialog-actions">
+            <button type="button" id="pomodoro-settings-cancel">取消</button>
+            <button type="submit" class="primary-action">儲存</button>
+          </div>
+        </form>
+      </dialog>
+
       <dialog id="update-settings" class="settings-dialog" aria-labelledby="update-settings-title">
         <form id="update-settings-form">
           <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
@@ -258,6 +278,7 @@
           <button type="button" data-settings-page="cycle">專注／休息循環</button>
           <button type="button" data-settings-page="reminders">提醒</button>
           <button type="button" data-settings-page="appearance">外觀</button>
+          <button type="button" data-settings-page="pomodoro">番茄鐘整合</button>
           <button type="button" data-settings-page="privacy">隱私</button>
           <button type="button" data-settings-page="update">更新</button>
           <button type="button" data-settings-page="clear-data" class="danger-option">清除所有資料</button>

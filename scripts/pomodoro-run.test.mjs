@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createExitOutro, OUTRO_LOAD_LIMIT_MS } from "../src/exitOutro.ts";
-import { createPomodoroRun, NEVER_LINKED_MS } from "../src/pomodoroRun.ts";
+import { createPomodoroRun, NEVER_LINKED_MS, SITUATION_NOTES } from "../src/pomodoroRun.ts";
 
 // ---- how this run goes along with the pomodoro app ----------------------------------------------
 
@@ -112,6 +112,35 @@ test("the user's own switch wins after a quit, and asking keeps it on", () => {
   over.r.userChose(false);
   assert.deepEqual(over.calls, ["follow:true", "follow:false", "follow:false"]);
   assert.equal(over.r.follows(false), false);
+});
+
+test("設定 can tell how this run goes along with the pomodoro app", () => {
+  assert.equal(run(true).r.situation(), "started");
+  const { r } = run(false);
+  assert.equal(r.situation(), "own");
+  r.followAsked();
+  assert.equal(r.situation(), "asked");
+  r.quitAsked();
+  assert.equal(r.situation(), "stopped");
+  r.userChose(true);
+  assert.equal(r.situation(), "own", "the user's choice ends the stop, and the ask with it");
+  r.followAsked();
+  r.userChose(false);
+  assert.equal(r.situation(), "asked", "switching off does not undo the pomodoro app's ask");
+  // Started by the pomodoro app, nothing changes that.
+  const started = run(true).r;
+  started.userChose(false);
+  started.followAsked();
+  assert.equal(started.situation(), "started");
+});
+
+test("the notes say who decides this run, and nothing for the user's own", () => {
+  assert.equal(SITUATION_NOTES.own, "");
+  assert.match(SITUATION_NOTES.started, /由番茄鐘啟動/);
+  assert.match(SITUATION_NOTES.started, /一起關閉/);
+  assert.match(SITUATION_NOTES.asked, /不會關閉/);
+  assert.match(SITUATION_NOTES.stopped, /停止跟隨/);
+  for (const note of [SITUATION_NOTES.started, SITUATION_NOTES.asked]) assert.match(note, /開關是你自己開啟小精靈時的設定/);
 });
 
 // ---- the exit animation ---------------------------------------------------------------------------

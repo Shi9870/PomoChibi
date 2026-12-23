@@ -12,7 +12,7 @@ import { createContextMenu } from "./contextMenu";
 import { createCycle } from "./cycle";
 import { createDesktopPlayer, loadDesktopFrames, MIN_REMINDER_MS, reminderTiming, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
 import { createDevMenu } from "./devMenu";
-import { FOLLOW_AWAY_HINT, FOLLOW_AWAY_SIGN, FOLLOW_REASON, followDesktopState, LINK_STATUS_TEXT, type Presentation } from "./follow";
+import { FOLLOW_AWAY_HINT, FOLLOW_AWAY_SIGN, FOLLOW_REASON, followDesktopState, type Presentation } from "./follow";
 import { createExitOutro } from "./exitOutro";
 import { createFollowController, saveFollow, storedFollow } from "./followController";
 import { createPomodoroRun } from "./pomodoroRun";
@@ -218,9 +218,12 @@ const follow = createFollowController({
     renderMode("rest");
     reminders.showPending();
   },
-  // Until 設定 shows the link, a developer build says how it is going.
-  onStatus: import.meta.env.DEV ? (status) => showNotice(`番茄鐘：${LINK_STATUS_TEXT[status]}`) : undefined,
+  // 設定 › 番茄鐘整合 shows the link while it is open.
+  onStatus: () => pomodoroChanged(),
 });
+function pomodoroChanged(): void {
+  settings.pomodoroChanged();
+}
 function sendFollow(on: boolean): void {
   invoke("set_pomodoro_follow", { enabled: on }).catch((error: unknown) => console.error("Could not switch following", error));
 }
@@ -261,15 +264,15 @@ const followEvents = Promise.all([
     pomodoroRun.link(follow.status());
   }),
   listen("pomodoro-state", ({ payload }) => follow.state(payload)),
-  listen("pomodoro-quit", () => pomodoroRun.quitAsked()),
-  listen("pomodoro-asked", () => pomodoroRun.followAsked()),
+  listen("pomodoro-quit", () => {
+    pomodoroRun.quitAsked();
+    pomodoroChanged();
+  }),
+  listen("pomodoro-asked", () => {
+    pomodoroRun.followAsked();
+    pomodoroChanged();
+  }),
 ]);
-
-function toggleFollow(): void {
-  const on = !storedFollow();
-  saveFollow(on);
-  pomodoroRun.userChose(on);
-}
 
 // The pet's size (設定 › 外觀), and room above or below it for that page's
 // panel. The window follows both, keeping the pet's feet in place.
@@ -339,6 +342,15 @@ const settings = createSettings({
     const text = pack?.actions[`away-hold@${id}`]?.notice?.text;
     return text ? [[id, text]] : [];
   })),
+  pomodoro: {
+    saved: storedFollow,
+    save(on) {
+      saveFollow(on);
+      pomodoroRun.userChose(on);
+    },
+    status: () => follow.status(),
+    situation: () => pomodoroRun.situation(),
+  },
 });
 
 const menu = createContextMenu({
@@ -387,8 +399,6 @@ const menu = createContextMenu({
       canVaryGame: () => desktopStateNow() === "game" && desktopPlayer !== null && !reducedMotionQuery.matches,
       varyGame: () => desktopPlayer?.nextGameVariation?.(),
       following: () => follow.following(),
-      followOn: storedFollow,
-      toggleFollow,
     })
     : undefined,
 });

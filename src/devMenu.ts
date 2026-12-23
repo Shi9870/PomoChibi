@@ -21,9 +21,6 @@ export type DevMenuDeps = {
   varyGame(): void;
   /** Following the pomodoro app now: forcing a mode or an away scene is off. */
   following?(): boolean;
-  /** Whether following is turned on, and turning it on or off (until 設定 has the switch). */
-  followOn?(): boolean;
-  toggleFollow?(): void;
 };
 
 export function createDevMenu(deps: DevMenuDeps) {
@@ -72,8 +69,6 @@ export function createDevMenu(deps: DevMenuDeps) {
       }
       item("強制專注", () => switchMode("focus"), following);
       item("強制休息", () => switchMode("rest"), following);
-      const toggleFollow = deps.toggleFollow;
-      if (toggleFollow) item(deps.followOn?.() ? "停止跟隨番茄鐘" : "跟隨番茄鐘", toggleFollow);
       menu.place(event, 296, area);
     },
   };

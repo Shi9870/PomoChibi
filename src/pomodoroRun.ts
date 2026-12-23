@@ -15,6 +15,21 @@ import type { LinkStatus } from "./follow.ts";
 /** A pet started by the pomodoro app that never links by then quits. */
 export const NEVER_LINKED_MS = 30_000;
 
+/**
+ * started: by the pomodoro app; asked: started by the user, then the pomodoro
+ * app asked to be followed; stopped: the pomodoro app asked to stop; own: the
+ * user's switch alone decides.
+ */
+export type RunSituation = "started" | "asked" | "stopped" | "own";
+
+/** What 設定 › 番茄鐘整合 says about this run, under the switch. */
+export const SITUATION_NOTES: Record<RunSituation, string> = {
+  started: "這次由番茄鐘啟動：會跟著番茄鐘，番茄鐘結束或關掉桌面小精靈時，小精靈也會一起關閉。上面的開關是你自己開啟小精靈時的設定。",
+  asked: "番茄鐘要求跟隨：這次會跟著番茄鐘，番茄鐘結束時小精靈不會關閉。上面的開關是你自己開啟小精靈時的設定。",
+  stopped: "番茄鐘關掉了桌面小精靈，這次已停止跟隨。改變開關並儲存，或下次開啟小精靈時，再照開關決定。",
+  own: "",
+};
+
 /** The link's answers that end it for good: following goes no further. */
 const REFUSED: readonly LinkStatus[] = ["disabled", "unsupported", "busy"];
 
@@ -49,6 +64,13 @@ export function createPomodoroRun(deps: PomodoroRunDeps) {
 
   return {
     startedByPomodoro: (): boolean => started,
+
+    /** How this run goes along, for 設定 › 番茄鐘整合. */
+    situation(): RunSituation {
+      if (started) return "started";
+      if (stopped) return "stopped";
+      return asked ? "asked" : "own";
+    },
 
     /** Whether to follow now, given the user's saved switch. */
     follows(saved: boolean): boolean {

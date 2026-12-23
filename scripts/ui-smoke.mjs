@@ -63,6 +63,7 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === "plugin:window|set_position" && window.__trackPos) window.__pos = args.value.Physical;
     if (cmd === "plugin:window|set_size" || cmd === "plugin:window|set_position") (window.__geometry = window.__geometry || []).push(cmd.split("|")[1] + " " + JSON.stringify(args.value));
     if (cmd === "uninstall" && window.__uninstallError) return Promise.reject(window.__uninstallError);
+    if (cmd === "set_pomodoro_follow") window.__followSent = args.enabled;
     if (cmd === "set_click_through") { (window.__ignore = window.__ignore || []).push(args.enabled); return Promise.resolve(null); }
     if (cmd === "plugin:event|listen") { (window.__listeners = window.__listeners || {})[args.event] = args.handler; return Promise.resolve(1); }
     return Promise.resolve(cmd in replies ? replies[cmd] : null);
@@ -538,7 +539,7 @@ async function runPage(call, port, name) {
 
   // The notice texts: their own page, from 暫離 › 修改告示文字…; the scenes are no longer in 設定.
   await openSettings();
-  await check("設定 has no away page any more", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,外觀,隱私,更新,清除所有資料,解除安裝");
+  await check("設定 has no away page any more", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,外觀,番茄鐘整合,隱私,更新,清除所有資料,解除安裝");
   await escape();
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);
@@ -669,8 +670,8 @@ async function runPage(call, port, name) {
     await check("tray wake uses the actual preview", "q('#scene').dataset.awayReturning + '/' + q('#scene').dataset.awayProfile", "true/cooking");
     await check("back from away via tray", "q('#scene').dataset.mode", "focus");
     await devMenu();
-    await check("dev menu", "menuButtons().length", 14);
-    await check("dev menu can turn following on", "menuButtons().at(-1)", "跟隨番茄鐘");
+    await check("dev menu", "menuButtons().length", 13);
+    await check("following is switched in 設定, not the dev menu", "menuButtons().some((b) => b.includes('跟隨'))", false);
     await check("遊戲變化動作 only while 遊戲中", "[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '遊戲變化動作').disabled", true);
     await js("clickMenu('喝水提醒')"); await sleep(300);
     await check("water reminder preview", "q('#scene').dataset.reminding + '/' + q('#speech').textContent", "true/喝口水吧！");
@@ -754,8 +755,29 @@ async function runPage(call, port, name) {
     await check("asked to quit, a pet started by the user stays, on its own",
       "q('#state-name').textContent + '/' + window.__cmds.includes('quit_app')", "休息中/false");
     await check("…and following is switched off for this run", `${await switches()} - ${before}`, 1);
+
+    // 設定 › 番茄鐘整合 says so, and follows the link while open.
+    const pomodoroPage = "q('#pomodoro-follow').checked + '/' + q('#pomodoro-status').textContent + '/' + (q('#pomodoro-note').hidden ? '' : q('#pomodoro-note').textContent.slice(0, 12))";
+    await openSettings("pomodoro");
+    await check("番茄鐘整合: the saved switch, the link, and that this run stopped", pomodoroPage, "false/已關閉/番茄鐘關掉了桌面小精靈，");
+    await check("番茄鐘整合 takes all input", "lastIgnore()", false);
     await js("emitTauri('pomodoro-asked')"); await sleep(200);
     await check("started again by the pomodoro app, it follows again", `${await switches()} - ${before}`, 2);
+    await js("emitTauri('pomodoro-link', 'searching')"); await sleep(200);
+    await check("the open page follows the link and the pomodoro app's ask", pomodoroPage, "false/等待番茄鐘啟動/番茄鐘要求跟隨：這次會跟");
+    // Off on the switch, but the pomodoro app asked: it keeps following this run.
+    await js("q('#pomodoro-settings-form').requestSubmit()"); await sleep(200);
+    await check("saving without a change switches nothing", `${await switches()} - ${before}`, 2);
+    await openSettings("pomodoro");
+    await js("q('#pomodoro-follow').click(); q('#pomodoro-settings-form').requestSubmit()"); await sleep(200);
+    await check("turned on and saved: kept, and following", "localStorage.getItem('pomo-chibi.follow-pomodoro.v1') + '/' + window.__followSent + '/' + q('#pomodoro-settings').open", "on/true/false");
+    await openSettings("pomodoro");
+    await js("q('#pomodoro-follow').click(); q('#pomodoro-settings-form').requestSubmit()"); await sleep(200);
+    await check("turned off while asked: the pomodoro app's ask still holds this run", "localStorage.getItem('pomo-chibi.follow-pomodoro.v1') + '/' + window.__followSent", "null/true");
+    await openSettings("pomodoro");
+    await js("q('#pomodoro-follow').click(); q('#pomodoro-settings-cancel').click()"); await sleep(300);
+    await check("取消 keeps the switch as it was, back on the home page", "localStorage.getItem('pomo-chibi.follow-pomodoro.v1') + '/' + q('#settings-home').open", "null/true");
+    await js("q('#settings-home-close').click()"); await sleep(200);
     await js("emitTauri('pomodoro-link', 'off')"); await sleep(200);
   }
 
@@ -792,6 +814,10 @@ async function runPage(call, port, name) {
   await check("started by the pomodoro app, it asks to follow", "window.__cmds.includes('set_pomodoro_follow')", true);
   await js("emitTauri('pomodoro-link', 'connected')"); await sleep(200);
   await check("…and stays while linked", "window.__cmds.includes('quit_app')", false);
+  await openSettings("pomodoro");
+  await check("番茄鐘整合: started by the pomodoro app, it says so", "q('#pomodoro-status').textContent + '/' + q('#pomodoro-note').textContent.slice(0, 9)", "已連線，正在跟隨/這次由番茄鐘啟動：");
+  await js("q('#pomodoro-settings-cancel').click()"); await sleep(300);
+  await js("q('#settings-home-close').click()"); await sleep(200);
   await js("emitTauri('pomodoro-link', 'searching')");
   const outroState = "(q('#scene').dataset.outro ?? 'none') + '/' + q('#exit-outro').hidden + '/' + getComputedStyle(q('.desktop-stage')).visibility + '/' + window.__cmds.includes('quit_app')";
   await check("the pomodoro app gone, the exit plays in the pet's place", outroState, "playing/false/hidden/false", 2000);

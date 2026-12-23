@@ -3,6 +3,8 @@ import { AWAY_MESSAGE_MAX_LENGTH, limitAwayMessage, saveAwayMessage, saveNoticeT
 import type { SceneId } from "./awayScenes";
 import type { AwayStage } from "./awayStage";
 import type { Cycle } from "./cycle";
+import { LINK_STATUS_TEXT, type LinkStatus } from "./follow";
+import { SITUATION_NOTES, type RunSituation } from "./pomodoroRun";
 import { hasActivityWakeConsent, type IdleMonitor } from "./idleMonitor";
 import { infoModeNotes, parseInfoMode, saveInfoMode, storedInfoMode, type InfoMode } from "./infoMode";
 import { parsePetSize, savePetSize, storedPetSize, type PetSize } from "./petSize";
@@ -14,7 +16,7 @@ import { autoCheckEnabled, saveAutoCheck, statusText, type Updates, type UpdateS
 import type { PanelSide } from "./windowManager";
 
 // The settings dialogs: a home page that opens one of the pages (cycle,
-// reminders, appearance, privacy, update, clear all data, uninstall).
+// reminders, appearance, pomodoro app, privacy, update, clear all data, uninstall).
 // Leaving a page without saving (‹ 返回, 取消 or Esc) goes back to the home page; saving closes the settings. The
 // default sign's text has a page of its own, opened from the right-click menu.
 // While a dialog is open the window takes keyboard focus; it gives focus back
@@ -47,6 +49,14 @@ export type SettingsDeps = {
   applyInfoMode(mode: InfoMode): void;
   /** The pack's own notice text of each scene, shown when the user has none. */
   noticeDefaults(): Partial<Record<SceneId, string>>;
+  /** 番茄鐘整合: the saved switch, the link now, and how this run goes along. */
+  pomodoro: {
+    saved(): boolean;
+    /** Saves the switch; following changes at once (pomodoroRun.ts decides for this run). */
+    save(on: boolean): void;
+    status(): LinkStatus;
+    situation(): RunSituation;
+  };
 };
 
 const query = <T extends Element>(selector: string): T => document.querySelector<T>(selector)!;
@@ -173,6 +183,35 @@ export function createSettings(deps: SettingsDeps) {
     event.preventDefault();
     saveAutoCheck(autoCheckInput.checked);
     closeDialog(updateDialog);
+  });
+
+  // 番茄鐘整合: following the pomodoro app. The status follows the link while
+  // the page is open; the note says when this run is not the switch's to decide.
+  const pomodoroDialog = query<HTMLDialogElement>("#pomodoro-settings");
+  const pomodoroForm = query<HTMLFormElement>("#pomodoro-settings-form");
+  const followInput = query<HTMLInputElement>("#pomodoro-follow");
+  const pomodoroStatus = query<HTMLElement>("#pomodoro-status");
+  const pomodoroNote = query<HTMLElement>("#pomodoro-note");
+
+  function renderPomodoro(): void {
+    pomodoroStatus.textContent = LINK_STATUS_TEXT[deps.pomodoro.status()];
+    const note = SITUATION_NOTES[deps.pomodoro.situation()];
+    pomodoroNote.textContent = note;
+    pomodoroNote.hidden = note === "";
+  }
+
+  function openPomodoro(): void {
+    closeContextMenu();
+    followInput.checked = deps.pomodoro.saved();
+    renderPomodoro();
+    showDialog(pomodoroDialog, () => followInput);
+  }
+
+  pomodoroForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    // Saving without a change leaves this run as it is (for example stopped).
+    if (followInput.checked !== deps.pomodoro.saved()) deps.pomodoro.save(followInput.checked);
+    closeDialog(pomodoroDialog);
   });
 
   // Focus/rest cycle.
@@ -382,6 +421,7 @@ export function createSettings(deps: SettingsDeps) {
     cycle: openCycle,
     reminders: openReminders,
     appearance: openAppearance,
+    pomodoro: openPomodoro,
     privacy: openPrivacy,
     update: openUpdate,
     "clear-data": openClearData,
@@ -400,6 +440,7 @@ export function createSettings(deps: SettingsDeps) {
     cycle: { dialog: cycleDialog, cancel: "#cycle-settings-cancel" },
     reminders: { dialog: reminderDialog, cancel: "#reminder-settings-cancel" },
     appearance: { dialog: appearanceDialog, cancel: "#appearance-settings-cancel" },
+    pomodoro: { dialog: pomodoroDialog, cancel: "#pomodoro-settings-cancel" },
     privacy: { dialog: privacyDialog, cancel: "#privacy-settings-cancel" },
     update: { dialog: updateDialog, cancel: "#update-settings-cancel" },
     "clear-data": { dialog: clearDialog, cancel: "#clear-data-cancel" },
@@ -481,5 +522,9 @@ export function createSettings(deps: SettingsDeps) {
     },
     /** 設定 › 暫離 › 修改牌子文字…: the default sign's text, on its own page. */
     openAwaySign,
+    /** The link or this run changed: an open 番茄鐘整合 page shows it. */
+    pomodoroChanged(): void {
+      if (pomodoroDialog.open) renderPomodoro();
+    },
   };
 }
