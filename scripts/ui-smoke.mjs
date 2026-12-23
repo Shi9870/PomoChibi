@@ -96,9 +96,7 @@ function serve(dir) {
     }
     const file = normalize(join(dir, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));
     if (!file.startsWith(dir) || !existsSync(file)) {
-      // The exit animation is optional: without it the pet quits at once.
-      const optional = ["/favicon.ico", "/intro/outro.apng"];
-      if (!optional.includes(url.pathname)) log.problems.push(`404 ${url.pathname}`);
+      if (url.pathname !== "/favicon.ico") log.problems.push(`404 ${url.pathname}`);
       res.writeHead(404).end();
       return;
     }
@@ -795,10 +793,24 @@ async function runPage(call, port, name) {
   await js("emitTauri('pomodoro-link', 'connected')"); await sleep(200);
   await check("…and stays while linked", "window.__cmds.includes('quit_app')", false);
   await js("emitTauri('pomodoro-link', 'searching')");
-  await check("the pomodoro app gone, it quits (no exit animation bundled: at once)", "window.__cmds.includes('quit_app')", true, 3000);
+  const outroState = "(q('#scene').dataset.outro ?? 'none') + '/' + q('#exit-outro').hidden + '/' + getComputedStyle(q('.desktop-stage')).visibility + '/' + window.__cmds.includes('quit_app')";
+  await check("the pomodoro app gone, the exit plays in the pet's place", outroState, "playing/false/hidden/false", 2000);
+  await check("…as big as the opening, its logo on the pet's feet", "q('#exit-outro').getBoundingClientRect().width + '/' + (Math.round(q('#exit-outro').getBoundingClientRect().top + 141) === Math.round(q('#pet-canvas').getBoundingClientRect().bottom))", "320/true");
+  await sleep(2000);
+  await check("…and the app quits only once it has played (3 s)", "window.__cmds.includes('quit_app')", false);
+  await check("…then it quits", "window.__cmds.includes('quit_app')", true, 2500);
   await relaunch(null);
+  await js("emitTauri('pomodoro-quit'); emitTauri('pomodoro-quit'); emitTauri('pomodoro-link', 'off')");
+  await check("asked to quit, a pet the pomodoro app started plays the exit", outroState, "playing/false/hidden/false", 2000);
+  await check("…and quits, once", "window.__cmds.filter((c) => c === 'quit_app').length", 1, 4500);
+  await sleep(500);
+  await check("…not twice", "window.__cmds.filter((c) => c === 'quit_app').length", 1);
+  // Hidden in the tray, nobody would see it: it quits at once.
+  await relaunch(null);
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('隱藏小精靈')"); await sleep(500);
   await js("emitTauri('pomodoro-quit')");
-  await check("asked to quit, a pet the pomodoro app started quits", "window.__cmds.includes('quit_app')", true, 3000);
+  await check("hidden, it quits without the exit", "(q('#scene').dataset.outro ?? 'none') + '/' + window.__cmds.includes('quit_app')", "none/true", 500);
   await js("sessionStorage.removeItem('__withPomodoro')");
   await relaunch(null);
 
@@ -861,6 +873,14 @@ async function runPage(call, port, name) {
     await call("Page.reload"); await sleep(2000);
     await js(PAGE_HELPERS);
     await check("reduced motion: started by hand, the pet shows at once", "(q('#scene').dataset.intro ?? 'none') + '/' + q('#startup-intro').hidden", "none/true");
+    await js("sessionStorage.setItem('__withPomodoro', '1')");
+    await call("Page.reload"); await sleep(1500);
+    await js(PAGE_HELPERS);
+    await js("emitTauri('pomodoro-quit')");
+    await check("reduced motion: asked to quit, it quits without the exit", "(q('#scene').dataset.outro ?? 'none') + '/' + window.__cmds.includes('quit_app')", "none/true", 500);
+    await js("sessionStorage.removeItem('__withPomodoro')");
+    await call("Page.reload"); await sleep(1500);
+    await js(PAGE_HELPERS);
     await js("sessionStorage.removeItem('__launch')");
     const awayFrameHash = "(() => { const c = q('#away-story-frame'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) | 0; return h; })()";
     const stillFor = `(async () => { const seen = new Set(); for (let i = 0; i < 15; i++) { seen.add(${awayFrameHash}); await new Promise((r) => setTimeout(r, 100)); } return seen.size; })()`;
