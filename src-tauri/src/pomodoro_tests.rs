@@ -87,6 +87,7 @@ impl Pipe for FakePipe {
 enum Event {
     Status(Status),
     State(Value),
+    Quit,
 }
 
 #[derive(Default)]
@@ -99,6 +100,9 @@ impl Sink for Recorder {
     fn state(&self, state: Value) {
         self.0.lock().unwrap().push(Event::State(state));
     }
+    fn quit(&self) {
+        self.0.lock().unwrap().push(Event::Quit);
+    }
 }
 
 impl Recorder {
@@ -110,6 +114,7 @@ impl Recorder {
             .map(|e| match e {
                 Event::Status(s) => s.as_str().to_owned(),
                 Event::State(v) => format!("state:{}", v["state"].as_str().unwrap_or("?")),
+                Event::Quit => "quit".to_owned(),
             })
             .collect()
     }
@@ -217,6 +222,7 @@ fn messages_are_told_apart_by_their_type() {
     );
     assert_eq!(classify(br#"{"type":"busy"}"#), Incoming::Busy);
     assert_eq!(classify(br#"{"type":"error"}"#), Incoming::Error);
+    assert_eq!(classify(br#"{"type":"quit"}"#), Incoming::Quit);
     for other in [
         &br#"{"type":"somethingNew","x":1}"#[..],
         br#"{"state":"focus"}"#,
@@ -362,6 +368,25 @@ fn withdrawn_consent_unlinks() {
 }
 
 #[test]
+fn quit_ends_the_link_and_only_once_linked() {
+    let (ended, events, _) = run_session(
+        vec![
+            frame(HELLO_OK),
+            frame(FOCUS),
+            frame(r#"{"type":"quit"}"#),
+            frame(AWAY),
+        ],
+        Then::Break,
+    );
+    assert_eq!(ended, Ended::Quit);
+    assert_eq!(events, ["connected", "state:focus"]);
+    // As the answer to the hello it is not a link.
+    let (ended, events, _) = run_session(vec![frame(r#"{"type":"quit"}"#)], Then::Break);
+    assert_eq!(ended, Ended::Refused(Status::Unsupported));
+    assert!(events.is_empty());
+}
+
+#[test]
 fn unknown_messages_are_ignored_once_linked() {
     let (ended, events, _) = run_session(
         vec![
@@ -496,6 +521,57 @@ fn an_open_link_is_followed_until_turned_off() {
     wait_for(&sink, &["searching", "connected", "state:away"]);
     follow.set(false);
     wait_for(&sink, &["searching", "connected", "state:away", "off"]);
+}
+
+#[test]
+fn asked_to_quit_it_stops_following_and_tries_nothing_more() {
+    let follow = Arc::new(Follow::default());
+    let sink = Arc::new(Recorder::default());
+    let attempts = Arc::new(Mutex::new(0));
+    {
+        let (follow, sink, attempts) = (follow.clone(), sink.clone(), attempts.clone());
+        std::thread::spawn(move || {
+            let f = follow.clone();
+            run(
+                &follow,
+                || {
+                    *attempts.lock().unwrap() += 1;
+                    let (pipe, _) = FakePipe::new(
+                        vec![frame(HELLO_OK), frame(FOCUS), frame(r#"{"type":"quit"}"#)],
+                        Then::Wait,
+                        &f,
+                    );
+                    Ok(pipe)
+                },
+                &*sink,
+            );
+        });
+    }
+    follow.set(true);
+    wait_for(
+        &sink,
+        &["searching", "connected", "state:focus", "quit", "off"],
+    );
+    assert!(!follow.is_on(), "off for this run");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(*attempts.lock().unwrap(), 1, "not linked again by itself");
+    // Asked again (the pomodoro app started the pet once more): it follows again.
+    follow.set(true);
+    wait_for(
+        &sink,
+        &[
+            "searching",
+            "connected",
+            "state:focus",
+            "quit",
+            "off",
+            "searching",
+            "connected",
+            "state:focus",
+            "quit",
+            "off",
+        ],
+    );
 }
 
 #[cfg(target_os = "windows")]

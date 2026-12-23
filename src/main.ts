@@ -13,7 +13,9 @@ import { createCycle } from "./cycle";
 import { createDesktopPlayer, loadDesktopFrames, MIN_REMINDER_MS, reminderTiming, stateLabels, type DesktopPlayer, type DesktopState } from "./desktopPet";
 import { createDevMenu } from "./devMenu";
 import { FOLLOW_AWAY_HINT, FOLLOW_AWAY_SIGN, FOLLOW_REASON, followDesktopState, LINK_STATUS_TEXT, type Presentation } from "./follow";
+import { createExitOutro } from "./exitOutro";
 import { createFollowController, saveFollow, storedFollow } from "./followController";
+import { createPomodoroRun } from "./pomodoroRun";
 import { storedInfoMode, type InfoMode } from "./infoMode";
 import { createIdleMonitor, initializeWakeConsent, hasActivityWakeConsent } from "./idleMonitor";
 import { canShowReminder, desktopStateFor, labelFor, modeChange, speechFor } from "./modes";
@@ -219,19 +221,54 @@ const follow = createFollowController({
   // Until 設定 shows the link, a developer build says how it is going.
   onStatus: import.meta.env.DEV ? (status) => showNotice(`番茄鐘：${LINK_STATUS_TEXT[status]}`) : undefined,
 });
-const followEvents = Promise.all([
-  listen("pomodoro-link", ({ payload }) => follow.link(payload)),
-  listen("pomodoro-state", ({ payload }) => follow.state(payload)),
-]);
-
 function sendFollow(on: boolean): void {
   invoke("set_pomodoro_follow", { enabled: on }).catch((error: unknown) => console.error("Could not switch following", error));
 }
 
+// Started by the pomodoro app (pomodoroRun.ts), the pet follows it for this
+// run and quits with it, after its exit animation (exitOutro.ts).
+const outro = createExitOutro({
+  scene,
+  image: document.querySelector<HTMLImageElement>("#exit-outro")!,
+  petRect: () => petCanvas.getBoundingClientRect(),
+  fetch: (url) => fetch(url),
+  setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+});
+const pomodoroRun = createPomodoroRun({
+  startedByPomodoro: (window as Window & { pomoStartedByPomodoro?: unknown }).pomoStartedByPomodoro === true,
+  setFollow: sendFollow,
+  quit: () => void quitWithPomodoro(),
+  setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+  clearTimeout: (timer) => window.clearTimeout(timer as number),
+});
+
+async function quitWithPomodoro(): Promise<void> {
+  menu.close();
+  intro.skip();
+  // Hidden, still, or on the away screen: nothing to watch, so quit at once.
+  const watched = !companionHidden && !reducedMotionQuery.matches && mode !== "away" && !away.isTransitioning();
+  if (watched) {
+    // The pet is leaving: it does not come back to rest while the animation loads.
+    scene.dataset.outro = "loading";
+    await outro.play();
+  }
+  await invoke("quit_app").catch((error: unknown) => console.error("Could not quit", error));
+}
+
+const followEvents = Promise.all([
+  listen("pomodoro-link", ({ payload }) => {
+    follow.link(payload);
+    pomodoroRun.link(follow.status());
+  }),
+  listen("pomodoro-state", ({ payload }) => follow.state(payload)),
+  listen("pomodoro-quit", () => pomodoroRun.quitAsked()),
+  listen("pomodoro-asked", () => pomodoroRun.followAsked()),
+]);
+
 function toggleFollow(): void {
   const on = !storedFollow();
   saveFollow(on);
-  sendFollow(on);
+  pomodoroRun.userChose(on);
 }
 
 // The pet's size (設定 › 外觀), and room above or below it for that page's
@@ -633,7 +670,8 @@ async function start(): Promise<void> {
   // change in between is missed.
   await followEvents;
   follow.link(await invoke<string>("pomodoro_link_status").catch(() => "off"));
-  sendFollow(storedFollow());
+  pomodoroRun.link(follow.status());
+  sendFollow(pomodoroRun.follows(storedFollow()));
   window.setTimeout(() => void updates.checkAtStartup(), STARTUP_CHECK_DELAY_MS);
   await appWindow.watchMonitors();
 }

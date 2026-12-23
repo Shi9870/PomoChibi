@@ -40,6 +40,7 @@ function build(outDir, development) {
 const TAURI_STUB = `<script>
 // How the app was started (lib.rs): the test sets it for the next load.
 window.pomoLaunch = sessionStorage.getItem("__launch") || undefined;
+window.pomoStartedByPomodoro = sessionStorage.getItem("__withPomodoro") === "1";
 window.__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
   transformCallback(cb) { const id = Math.random(); window["_" + id] = cb; return id; },
@@ -95,7 +96,9 @@ function serve(dir) {
     }
     const file = normalize(join(dir, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));
     if (!file.startsWith(dir) || !existsSync(file)) {
-      if (url.pathname !== "/favicon.ico") log.problems.push(`404 ${url.pathname}`);
+      // The exit animation is optional: without it the pet quits at once.
+      const optional = ["/favicon.ico", "/intro/outro.apng"];
+      if (!optional.includes(url.pathname)) log.problems.push(`404 ${url.pathname}`);
       res.writeHead(404).end();
       return;
     }
@@ -743,6 +746,19 @@ async function runPage(call, port, name) {
     await js("rightClick()"); await sleep(300);
     await check("the menu is the pet's own again", "menuButtons().slice(0, 3).join(',')", "開始循環,狀態 ›,暫離 ›");
     await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+
+    // Asked to quit, a pet the user started only stops following.
+    await js("emitTauri('pomodoro-link', 'connected')");
+    await pomodoro("focus"); await sleep(300);
+    const switches = () => js("window.__cmds.filter((c) => c === 'set_pomodoro_follow').length");
+    const before = await switches();
+    await js("emitTauri('pomodoro-quit'); emitTauri('pomodoro-link', 'off')"); await sleep(500);
+    await check("asked to quit, a pet started by the user stays, on its own",
+      "q('#state-name').textContent + '/' + window.__cmds.includes('quit_app')", "休息中/false");
+    await check("…and following is switched off for this run", `${await switches()} - ${before}`, 1);
+    await js("emitTauri('pomodoro-asked')"); await sleep(200);
+    await check("started again by the pomodoro app, it follows again", `${await switches()} - ${before}`, 2);
+    await js("emitTauri('pomodoro-link', 'off')"); await sleep(200);
   }
 
   // Started by hand or at sign-in (lib.rs sets pomoLaunch). Each start
@@ -771,6 +787,19 @@ async function runPage(call, port, name) {
   await check("restarted after clearing data: it plays, as on a first start", introState, "playing/false/0");
   await relaunch("update");
   await check("reopened after an update: no animation", introState, "none/true/1");
+
+  // Started by the pomodoro app: it follows at once, and quits when the link is gone.
+  await js("sessionStorage.setItem('__withPomodoro', '1')");
+  await relaunch(null);
+  await check("started by the pomodoro app, it asks to follow", "window.__cmds.includes('set_pomodoro_follow')", true);
+  await js("emitTauri('pomodoro-link', 'connected')"); await sleep(200);
+  await check("…and stays while linked", "window.__cmds.includes('quit_app')", false);
+  await js("emitTauri('pomodoro-link', 'searching')");
+  await check("the pomodoro app gone, it quits (no exit animation bundled: at once)", "window.__cmds.includes('quit_app')", true, 3000);
+  await relaunch(null);
+  await js("emitTauri('pomodoro-quit')");
+  await check("asked to quit, a pet the pomodoro app started quits", "window.__cmds.includes('quit_app')", true, 3000);
+  await js("sessionStorage.removeItem('__withPomodoro')");
   await relaunch(null);
 
   // Clear all data.

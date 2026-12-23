@@ -14,6 +14,10 @@
 //! after that the status turns to `searching` and the pet is on its own until
 //! the pomodoro app is back. Turning following off closes the pipe at once
 //! and stops all attempts.
+//!
+//! The pomodoro app may also send `quit` (the user turned its desktop sprite
+//! off): following turns off for this run, and the page gets `pomodoro-quit`
+//! (a pet the pomodoro app started then quits).
 
 use std::io::{self, Read, Write};
 use std::sync::{Condvar, Mutex};
@@ -92,6 +96,8 @@ pub enum Incoming {
     Unsupported,
     Busy,
     Error,
+    /// The user turned the pomodoro app's desktop sprite off.
+    Quit,
     /// Not JSON, not an object, or a type this build does not know (newer
     /// versions may add some): ignored once linked.
     Other,
@@ -110,6 +116,7 @@ pub fn classify(raw: &[u8]) -> Incoming {
         Some("unsupported") => Incoming::Unsupported,
         Some("busy") => Incoming::Busy,
         Some("error") => Incoming::Error,
+        Some("quit") => Incoming::Quit,
         _ => Incoming::Other,
     }
 }
@@ -259,6 +266,8 @@ pub trait Pipe: Read + Write {
 pub trait Sink {
     fn status(&self, status: Status);
     fn state(&self, state: Value);
+    /// The pomodoro app asked plugins to quit; following is already off.
+    fn quit(&self);
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -270,6 +279,8 @@ pub enum Ended {
     /// The pipe broke while linked.
     Lost,
     TurnedOff,
+    /// The pomodoro app said `quit`.
+    Quit,
 }
 
 /// Says hello, then forwards states until the link ends.
@@ -329,6 +340,7 @@ pub fn session<P: Pipe>(
                 match message {
                     Incoming::State(state) => sink.state(state),
                     Incoming::Disabled => return Ended::Refused(Status::Disabled),
+                    Incoming::Quit => return Ended::Quit,
                     _ => {} // unknown or out of place: ignored
                 }
             }
@@ -351,6 +363,13 @@ pub fn run<P: Pipe>(follow: &Follow, mut connect: impl FnMut() -> io::Result<P>,
         }
         let wait = match session(connect(), follow, &mut tracker, sink) {
             Ended::TurnedOff => continue,
+            Ended::Quit => {
+                // Off for this run (the page's saved switch is not touched):
+                // the status turns to off before anything is tried again.
+                follow.set(false);
+                sink.quit();
+                continue;
+            }
             Ended::Refused(why) => {
                 if let Some(s) = tracker.refused(why) {
                     sink.status(s);

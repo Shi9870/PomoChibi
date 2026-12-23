@@ -126,7 +126,45 @@ impl pomodoro::Sink for PageSink {
         use tauri::Emitter;
         let _ = self.app.emit("pomodoro-state", state);
     }
+
+    fn quit(&self) {
+        use tauri::Emitter;
+        let _ = self.app.emit("pomodoro-quit", ());
+    }
 }
+
+/// Passed by the pomodoro app when it starts the pet (its 桌面小精靈 switch):
+/// follow it for this run, and quit with it.
+const WITH_POMODORO_ARG: &str = "--with-pomodoro";
+
+fn with_pomodoro<T: AsRef<std::ffi::OsStr>>(args: impl IntoIterator<Item = T>) -> bool {
+    args.into_iter()
+        .any(|arg| arg.as_ref() == WITH_POMODORO_ARG)
+}
+
+/// The pet was started again while it runs (it never runs twice). From the
+/// pomodoro app: follow it from now on, as asked; the page keeps that this
+/// pet was started by the user, so it does not quit with the pomodoro app,
+/// and a hidden pet stays hidden. By the user: show the pet.
+fn started_again(app: &tauri::AppHandle, args: Vec<String>) {
+    use tauri::Emitter;
+    if with_pomodoro(&args) {
+        app.state::<Following>().follow.set(true);
+        let _ = app.emit("pomodoro-asked", ());
+    } else {
+        show_companion(app);
+    }
+}
+
+/// Quits the app (a pet started by the pomodoro app, once its exit has played).
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+/// A development build has its own identifier, so it runs next to an
+/// installed PomoChibi (one instance each) and keeps its own data.
+const DEV_IDENTIFIER: &str = "com.pomochibi.desktop.dev";
 
 /// Turns following the pomodoro app on or off. Off closes the link at once
 /// and stops looking for the app.
@@ -471,7 +509,15 @@ fn show_companion(app: &tauri::AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let click_through = Arc::new(AtomicBool::new(false));
+    let mut context = tauri::generate_context!();
+    if cfg!(debug_assertions) {
+        context.config_mut().identifier = DEV_IDENTIFIER.to_owned();
+    }
     tauri::Builder::default()
+        // First, so a second start hands its arguments over before anything else runs.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            started_again(app, args)
+        }))
         // 設定 › 更新: checks the signed latest.json (see tauri.conf.json) and
         // runs the new installer with its usual pages.
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -485,7 +531,8 @@ pub fn run() {
             uninstall,
             foreground_window,
             set_pomodoro_follow,
-            pomodoro_link_status
+            pomodoro_link_status,
+            quit_app
         ])
         .setup(move |app| {
             #[cfg(target_os = "windows")]
@@ -495,6 +542,10 @@ pub fn run() {
             // that a pending clear can delete the webview's files first.
             let data = webview_data_dir(&app.path().app_local_data_dir()?);
             let launch = launch_kind(std::env::args_os(), data.join(CLEAR_MARKER).exists());
+            let started_by_pomodoro = with_pomodoro(std::env::args_os());
+            if started_by_pomodoro {
+                app.state::<Following>().follow.set(true);
+            }
             let cleared = finish_clearing_data(&data.join(CLEAR_MARKER), &data.join("EBWebView"));
             let generation = consent_generation(&data)
                 .filter(|_| cleared)
@@ -509,7 +560,7 @@ pub fn run() {
                 .expect("tauri.conf.json defines the main window");
             tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
                 .initialization_script(format!(
-                    "window.pomoConsentGeneration = {generation}; window.pomoLaunch = \"{launch}\";"
+                    "window.pomoConsentGeneration = {generation}; window.pomoLaunch = \"{launch}\"; window.pomoStartedByPomodoro = {started_by_pomodoro};"
                 ))
                 .build()?;
 
@@ -552,7 +603,7 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running PomoChibi");
 }
 
@@ -582,6 +633,27 @@ mod tests {
             let icon = tray_icon(scale).expect("the tray icons decode");
             assert_eq!(icon.width(), tray_icon_size(scale));
         }
+    }
+
+    #[test]
+    fn only_the_exact_argument_says_the_pomodoro_app_started_the_pet() {
+        assert!(with_pomodoro(["pomo-chibi.exe", "--with-pomodoro"]));
+        assert!(with_pomodoro(vec![
+            "pomo-chibi.exe".to_owned(),
+            "--with-pomodoro".to_owned()
+        ]));
+        assert!(!with_pomodoro(["pomo-chibi.exe"]));
+        assert!(!with_pomodoro(["pomo-chibi.exe", "--with-pomodoro=1"]));
+        assert!(!with_pomodoro(["pomo-chibi.exe", "--after-update"]));
+    }
+
+    #[test]
+    fn a_development_build_is_told_apart_from_the_installed_app() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let installed = config["identifier"].as_str().unwrap();
+        assert_eq!(installed, "com.pomochibi.desktop");
+        assert_ne!(DEV_IDENTIFIER, installed);
     }
 
     #[test]
