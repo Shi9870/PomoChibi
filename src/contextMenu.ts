@@ -1,14 +1,18 @@
 import type { AwayFlow } from "./awayFlow";
 import { AWAY_PROFILE_LABELS, AWAY_PROFILES, type AwayProfileId } from "./awayProfile.ts";
 import type { PopupFocus } from "./popupFocus";
+import { besideX, keepInside } from "./submenuPlacement";
 import type { Mode } from "./types";
 import type { createWindowManager } from "./windowManager";
 
 // The right-click menu. On the desktop it opens a menu fitted inside the part
 // of the window that is on screen; during the away transition a right click
-// cancels it, and on the away screen it brings the pet back. Its 暫離 item
-// opens a submenu of the away scenes beside it, on whichever side has room;
-// outside a cycle its 狀態 item opens one of what the pet does while resting.
+// cancels it, and on the away screen it brings the pet back. A click on its
+// 暫離 item opens a submenu of the away scenes, and outside a cycle a click on
+// 狀態 opens one of what the pet does while resting. Pointing at them opens
+// nothing. The list goes beside the menu on whichever side has room; near a
+// screen edge, where neither has, it takes the menu's place with 「‹ 返回」 at
+// its top, so it never covers the menu's other items.
 const REST_ACTIVITIES = [["rest", "休息中"], ["game", "遊戲中"]] as const;
 type WindowManager = ReturnType<typeof createWindowManager>;
 export type MenuArea = Awaited<ReturnType<WindowManager["visibleDesktop"]>>;
@@ -57,8 +61,17 @@ export function createContextMenu(deps: ContextMenuDeps) {
   function closeSubmenu(): void {
     submenu.hidden = true;
     submenu.replaceChildren();
+    submenu.style.width = "";
+    element.classList.remove("replaced");
     submenuAnchor?.setAttribute("aria-expanded", "false");
     submenuAnchor = null;
+  }
+
+  /** 「‹ 返回」 or Esc in a list: the menu again, at the item that opened it. */
+  function backToMenu(): void {
+    const anchor = submenuAnchor;
+    closeSubmenu();
+    anchor?.focus({ preventScroll: true });
   }
 
   function close(): void {
@@ -79,34 +92,45 @@ export function createContextMenu(deps: ContextMenuDeps) {
     return button;
   }
 
-  // Beside the menu, level with its item; over the menu if neither side has room.
+  // Beside the menu, level with its item. If neither side has room, in the
+  // menu's place: 「‹ 返回」 first, and the menu itself out of sight.
   function placeSubmenu(anchor: HTMLElement, at: MenuArea): void {
     submenu.style.maxHeight = (at.height - 16) + "px";
     submenu.style.left = "0px";
     submenu.style.top = "0px";
     submenu.hidden = false;
     const menuBox = element.getBoundingClientRect();
-    const { width, height } = submenu.getBoundingClientRect();
-    const minX = at.left + 8;
-    const maxX = at.left + at.width - 8;
-    let x: number;
-    if (menuBox.right + 4 + width <= maxX) x = menuBox.right + 4;
-    else if (menuBox.left - 4 - width >= minX) x = menuBox.left - 4 - width;
-    else x = Math.max(minX, Math.min(menuBox.left, maxX - width));
-    const y = Math.max(at.top + 8, Math.min(anchor.getBoundingClientRect().top - 6, at.top + at.height - height - 8));
-    submenu.style.left = x + "px";
-    submenu.style.top = y + "px";
+    const x = besideX(menuBox, submenu.getBoundingClientRect().width, at);
+    if (x !== null) {
+      const { height } = submenu.getBoundingClientRect();
+      submenu.style.left = x + "px";
+      submenu.style.top = keepInside(anchor.getBoundingClientRect().top - 6, height, at.top, at.height) + "px";
+      return;
+    }
+    const back = addButton("‹ 返回", backToMenu, false, submenu);
+    back.dataset.submenuBack = "";
+    submenu.prepend(back);
+    submenu.style.width = menuBox.width + "px";
+    element.classList.add("replaced");
+    const { height } = submenu.getBoundingClientRect();
+    submenu.style.left = menuBox.left + "px";
+    submenu.style.top = keepInside(menuBox.top, height, at.top, at.height) + "px";
   }
 
-  /** Opens the list for an item; another item's list closes first. */
-  function openSubmenu(anchor: HTMLButtonElement, fill: () => void): void {
-    if (!area || submenuAnchor === anchor) return;
+  /** Opens the list for an item, or puts it away on a second click; another item's list closes first. */
+  function toggleSubmenu(anchor: HTMLButtonElement, fill: () => void): void {
+    if (!area) return;
+    if (submenuAnchor === anchor) {
+      closeSubmenu();
+      return;
+    }
     closeSubmenu();
     submenuAnchor = anchor;
     submenu.ariaLabel = anchor.dataset.submenu ?? "";
     fill();
     anchor.setAttribute("aria-expanded", "true");
     placeSubmenu(anchor, area);
+    submenu.querySelector<HTMLButtonElement>("[aria-checked=true]")?.focus({ preventScroll: true });
   }
 
   function fillRestActivities(): void {
@@ -146,16 +170,12 @@ export function createContextMenu(deps: ContextMenuDeps) {
     }, false, submenu);
   }
 
-  /** An item that opens a list beside the menu when pointed at or clicked. */
+  /** An item that opens a list when clicked, never when only pointed at. */
   function addSubmenuItem(label: string, name: string, fill: () => void): HTMLButtonElement {
-    const button = addButton(label, () => {
-      openSubmenu(button, fill);
-      submenu.querySelector<HTMLButtonElement>("[aria-checked=true]")?.focus({ preventScroll: true });
-    });
+    const button = addButton(label, () => toggleSubmenu(button, fill));
     button.dataset.submenu = name;
     button.setAttribute("aria-haspopup", "menu");
     button.setAttribute("aria-expanded", "false");
-    button.addEventListener("pointerenter", () => openSubmenu(button, fill));
     return button;
   }
 
@@ -223,7 +243,6 @@ export function createContextMenu(deps: ContextMenuDeps) {
     }, blocked !== null);
     const note = blocked ?? cycle.detail;
     if (note) detail(cycleButton, note);
-    // Pointing at these already opens their list, so a click keeps it open.
     if (deps.restActivity() !== null) addSubmenuItem("狀態 ›", "狀態", fillRestActivities);
     if (blocked) detail(addButton("暫離 ›", () => undefined, true), blocked);
     else addSubmenuItem("暫離 ›", "暫離情境", fillAwayScenes);
@@ -232,10 +251,6 @@ export function createContextMenu(deps: ContextMenuDeps) {
     if (devMenu) addButton(devMenu.label, () => devMenu.open(menu, event, visible));
     addButton("隱藏小精靈", () => void hideCompanion());
     addButton("結束程式", () => void appWindow.close());
-    // Pointing at an item without a list puts the open list away again.
-    for (const button of element.querySelectorAll<HTMLButtonElement>("button:not([aria-haspopup])")) {
-      button.addEventListener("pointerenter", closeSubmenu);
-    }
 
     place(event, 150, visible);
   }
@@ -248,7 +263,10 @@ export function createContextMenu(deps: ContextMenuDeps) {
 
   window.addEventListener("contextmenu", open);
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !element.hidden) close();
+    if (event.key !== "Escape" || element.hidden) return;
+    // In a list, Esc goes back to the menu first.
+    if (!submenu.hidden) backToMenu();
+    else close();
   });
   // The window can change size under an open dialog (設定 › 外觀, DPI).
   window.addEventListener("resize", () => {

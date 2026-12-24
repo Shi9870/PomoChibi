@@ -344,7 +344,11 @@ async function runPage(call, port, name) {
   await js("clickMenu('狀態 ›')"); await sleep(300);
   await check("now 遊戲中 is the marked one", "submenuButtons().join(',')", "休息中,遊戲中*");
   await js("[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '暫離 ›').dispatchEvent(new PointerEvent('pointerenter'))"); await sleep(300);
-  await check("pointing at 暫離 › swaps the list", "submenuButtons()[0] + '/' + q('.context-submenu').getAttribute('aria-label')", "預設*/暫離情境");
+  await check("pointing at 暫離 › opens nothing: the 狀態 list stays", "submenuButtons().join(',') + '/' + q('.context-submenu').getAttribute('aria-label')", "休息中,遊戲中*/狀態");
+  await js("clickMenu('暫離 ›')"); await sleep(300);
+  await check("a click on 暫離 › swaps the list", "submenuButtons()[0] + '/' + q('.context-submenu').getAttribute('aria-label')", "預設*/暫離情境");
+  await js("clickMenu('暫離 ›')"); await sleep(200);
+  await check("a second click puts it away, the menu stays", "q('.context-submenu').hidden + '/' + q('#context-menu').hidden", "true/false");
   await js("document.body.click()"); await sleep(200);
   // A cycle puts it aside: no 狀態 during one, and plain rest after it.
   await js("rightClick()"); await sleep(300);
@@ -564,8 +568,7 @@ async function runPage(call, port, name) {
   await check("the list sits beside the menu, inside the window", "(() => { const m = q('#context-menu').getBoundingClientRect(), s = q('.context-submenu').getBoundingClientRect(); return ((s.left >= m.right) || (s.right <= m.left)) + '/' + (s.left >= 0 && s.right <= innerWidth && s.bottom <= innerHeight); })()", "true/true");
   await check("each scene has its small picture", "[...document.querySelectorAll('.context-submenu canvas')].map((c) => alphaCount(c) > 500).join(',')", "true,true,true,true,true");
   await js("[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '設定').dispatchEvent(new PointerEvent('pointerenter'))"); await sleep(200);
-  await check("pointing at another item puts the list away", "q('.context-submenu').hidden + '/' + q('#context-menu').hidden", "true/false");
-  await js("clickMenu('暫離 ›')"); await sleep(300);
+  await check("pointing at another item leaves the list open", "q('.context-submenu').hidden + '/' + q('#context-menu').hidden", "false/false");
   await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
   await check("修改告示文字… opens the notice page", "q('#context-menu').hidden + '/' + q('#away-settings').open", "true/true");
   await escape();
@@ -583,8 +586,35 @@ async function runPage(call, port, name) {
   await escape();
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);
+  await escape();
+  await check("Esc in the list goes back to the menu, at 暫離 ›", "q('.context-submenu').hidden + '/' + q('#context-menu').hidden + '/' + document.activeElement.textContent", "true/false/暫離 ›");
+  await js("clickMenu('暫離 ›')"); await sleep(300);
   await js("document.body.click()"); await sleep(200);
   await check("a click outside closes both", "q('#context-menu').hidden + '/' + q('.context-submenu').hidden", "true/true");
+
+  // Near a screen edge neither side has room: the list takes the menu's place.
+  await js("window.__savedPos = window.__pos; window.__pos = { x: -120, y: 600 }");
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('暫離 ›')"); await sleep(300);
+  await check("no room beside: the list stands in the menu's place, 返回 first",
+    "(() => { const m = q('#context-menu').getBoundingClientRect(), s = q('.context-submenu').getBoundingClientRect(); return submenuButtons()[0] + '/' + getComputedStyle(q('#context-menu')).visibility + '/' + (Math.round(s.left) === Math.round(m.left) && Math.round(s.width) === Math.round(m.width)) + '/' + (s.left >= 120 && s.right <= innerWidth && s.top >= 0 && s.bottom <= innerHeight); })()",
+    "‹ 返回/hidden/true/true");
+  await check("nothing of the menu shows around it", "(() => { const s = q('.context-submenu').getBoundingClientRect(); const at = document.elementFromPoint(s.left + 20, s.top + 12); return q('.context-submenu').contains(at); })()", true);
+  await js("q('.context-submenu [data-submenu-back]').click()"); await sleep(200);
+  await check("‹ 返回 shows the menu again, at 暫離 ›", "q('.context-submenu').hidden + '/' + getComputedStyle(q('#context-menu')).visibility + '/' + document.activeElement.textContent", "true/visible/暫離 ›");
+  // A cycle is running here (no 狀態 ›), so 暫離 › again.
+  await js("clickMenu('暫離 ›')"); await sleep(300);
+  await check("it opens in the menu's place again", "submenuButtons()[0] + '/' + getComputedStyle(q('#context-menu')).visibility", "‹ 返回/hidden");
+  await escape();
+  await check("Esc in the list goes back to the menu", "q('.context-submenu').hidden + '/' + q('#context-menu').hidden + '/' + getComputedStyle(q('#context-menu')).visibility", "true/false/visible");
+  await escape();
+  await check("a second Esc closes the menu", "q('#context-menu').hidden", true);
+  await js("rightClick()"); await sleep(300);
+  await js("clickMenu('暫離 ›')"); await sleep(300);
+  await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
+  await check("a choice in the list still works there", "q('#context-menu').hidden + '/' + q('#away-settings').open", "true/true");
+  await escape();
+  await js("window.__pos = window.__savedPos");
 
   // Going away and coming back.
   await js("rightClick()"); await sleep(300);
