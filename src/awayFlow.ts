@@ -121,7 +121,7 @@ export function createAwayFlow(deps: AwayFlowDeps) {
 
     preparing = true;
     scene.dataset.transitioning = "true";
-    if (stage.hasScene()) stage.showSceneFrame(0);
+    if (stage.hasScene()) stage.showSceneStart();
     let baselineIdleMs = initialIdleMs;
     if (baselineIdleMs === null && !f && deps.hasWakeConsent()) {
       try {

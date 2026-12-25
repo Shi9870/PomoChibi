@@ -11,6 +11,7 @@ type AwayStoryAnchor = "left" | "right" | "bottom";
 export type AwayStoryStep = {
   /** A frame reference of the pack (storyboard), or a frame index (scene). */
   frame: string | number;
+  oppositeFrame?: string;
   anchor: AwayStoryAnchor;
   durationMs: number;
   /** The blank sign area of this frame, if it shows the sign. */
@@ -52,7 +53,10 @@ function signOf(action: PackAction, index: number): Rect | undefined {
 }
 
 function actionSteps(action: PackAction, anchor: AwayStoryAnchor): AwayStoryStep[] {
-  return action.frames.map((frame, index) => ({ frame, anchor, durationMs: action.frameMs[index], sign: signOf(action, index) }));
+  return action.frames.map((frame, index) => ({
+    frame, anchor, durationMs: action.frameMs[index], sign: signOf(action, index),
+    ...(action.oppositeFrames && { oppositeFrame: action.oppositeFrames[index] }),
+  }));
 }
 
 /** The storyboard steps for a pack; segments the pack lacks are left out. */
@@ -113,7 +117,8 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
     const steps = buildStory(pack);
     const holdSteps = buildHold(pack);
     const load = createFrameLoader(pack);
-    const refs = [...new Set([...steps, ...holdSteps].map((step) => step.frame as string))];
+    const refs = [...new Set([...steps, ...holdSteps].flatMap(({ frame, oppositeFrame }) =>
+      oppositeFrame ? [frame as string, oppositeFrame] : [frame as string]))];
     const bitmaps = await Promise.all(refs.map(load));
     storyFrames = new Map(refs.map((ref, index) => [ref, bitmaps[index]]));
     story = steps;
@@ -136,7 +141,11 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
     const frameWidth = sheetArt ? sheetArt.frameSize : bitmap?.width ?? (frameSize || 1);
     const frameHeight = sheetArt ? sheetArt.frameSize : bitmap?.height ?? (frameSize || 1);
     const integerScale = Math.max(1, Math.floor(Math.min(viewportWidth / frameWidth, viewportHeight / frameHeight)));
-    const width = frameWidth * integerScale;
+    const opposite = step.oppositeFrame && storyFrames.get(step.oppositeFrame);
+    const side = frameWidth * integerScale;
+    // Span the viewport only during paired peeks. Each sprite stays square
+    // and physically anchored even on a wide screen or after a resize.
+    const width = opposite ? Math.max(viewportWidth, side) : side;
     const height = frameHeight * integerScale;
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
@@ -147,7 +156,9 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
       drawScene(context, sheetArt, step.frame as number);
     } else if (bitmap) {
       context.imageSmoothingEnabled = false;
-      context.drawImage(bitmap, 0, 0, width, height);
+      const right = width - side;
+      context.drawImage(bitmap, step.anchor === "right" ? right : 0, 0, side, height);
+      if (opposite) context.drawImage(opposite, step.anchor === "left" ? right : 0, 0, side, height);
     }
 
     sprite.style.opacity = String(step.visible === false ? 0 : 1);
@@ -260,7 +271,12 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
       sheetArt = activeScene;
     },
 
-    showSceneFrame,
+    // The window can be visible while it grows. In reduced motion, show
+    // the same still from the first paint, even before playHold runs.
+    showSceneStart(): void {
+      if (!activeScene) return;
+      showSceneFrame(reducedMotion() ? sceneStillFrame(activeScene.id, activeScene.action) : 0);
+    },
 
     /** Steps through the storyboard while isPlaying() holds, then calls onDone. */
     playStoryboard(isPlaying: () => boolean, onDone: () => void): void {

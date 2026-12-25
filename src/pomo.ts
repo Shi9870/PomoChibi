@@ -9,7 +9,24 @@ export function withPomo(pack: Pack): Pack {
   for (const id of ["focus", "rest-plane"]) {
     if (actions[id + "-pomo"]) actions[id] = actions[id + "-pomo"];
   }
-  for (const id of ["eating", "cooking"]) {
+  // The side peeks play on opposite monitor edges. Rise, hold and return
+  // already contain both characters, with the original sign geometry.
+  for (const side of ["left", "right"]) {
+    const key = "away-peek-" + side;
+    const opposite = actions["pomo-peek-" + side];
+    if (opposite && actions[key]?.frames.length === opposite.frames.length) {
+      actions[key] = { ...actions[key], oppositeFrames: opposite.frames };
+    }
+  }
+  for (const [key, variant] of [
+    ["away-rise", "pomo-rise"], ["away-hold", "pomo-hold"], ["away-return@default", "return-default-pomo"],
+  ]) {
+    const clip = actions[variant];
+    if (clip?.sheet && actions[key]?.frames.length === clip.frames.length) {
+      actions[key] = { ...actions[key], frames: clip.frames, sheet: clip.sheet };
+    }
+  }
+  for (const id of ["eating", "cooking", "bathing", "toilet"]) {
     const key = "away-hold@" + id;
     const duo = actions[id + "-pomo"];
     if (!duo?.sheet || !actions[key]) continue;

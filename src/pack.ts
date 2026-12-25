@@ -9,6 +9,8 @@ export type Rect = { x: number; y: number; w: number; h: number };
 
 export type PackAction = {
   frames: string[];
+  /** Optional companion synchronized to these frames, anchored at the opposite edge. */
+  oppositeFrames?: string[];
   frameMs: number[];
   loop: boolean;
   /** For sheet actions: the sheet path and the cell of each frame. */

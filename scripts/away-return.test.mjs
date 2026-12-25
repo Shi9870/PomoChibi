@@ -40,7 +40,7 @@ function fixture(t, selected = pack) {
 
 test("duo returns retain the moving notices and prepare both servings with a single decode", async (t) => {
   const { player, state } = fixture(t, withPomo(pack));
-  for (const id of ["eating", "cooking"]) {
+  for (const id of AWAY_PROFILES) {
     await player.prepare(id);
     assert.deepEqual(state.images.splice(0), ["/pomo/return-" + id + "-pomo.png"]);
     const art = player.take();

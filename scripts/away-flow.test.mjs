@@ -38,7 +38,7 @@ function flowFixture({ consent = true, profile = "default", loadFails = false, h
       return id === "default" ? null : { id };
     },
     setScene: (loaded, ownText = true) => { state.sceneActive = loaded !== null; state.ownText = ownText; },
-    showSceneFrame: () => {},
+    showSceneStart: () => {},
     playStoryboard: (isPlaying, onDone) => { state.story = { isPlaying, onDone }; },
     stopStoryboard: () => log("stopStoryboard"),
     playHold: () => log("playHold"),

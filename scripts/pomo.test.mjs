@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { companionPose, companionRenderer, cookingRounds, withPomo } from "../src/pomo.ts";
-import { createAwayStage } from "../src/awayStage.ts";
+import { buildStory, buildHold, createAwayStage } from "../src/awayStage.ts";
 import { createDesktopPlayer, createRestPicker, desktopActionIds } from "../src/desktopPet.ts";
 import { parseManifest } from "../src/pack.ts";
 import { thumbnailSource } from "../src/sceneThumbnails.ts";
@@ -21,16 +21,13 @@ test("Pomo uses the existing state names, rest bag, thumbnails and notices", () 
   assert.equal(solo.actions["rest-plane"].frames.length, 103);
   const draws = [0.6, 0];
   assert.deepEqual(createRestPicker(pack, () => draws.shift())(), { id: "rest-plane", once: true, ms: 12740 });
-  for (const id of ["cooking", "eating"]) {
+  for (const id of ["cooking", "eating", "bathing", "toilet"]) {
     const key = "away-hold@" + id;
     assert.equal(thumbnailSource(pack, id).action.sheet.path, "pomo/" + id + "-pomo.png");
     assert.equal(pack.actions[key].notice, solo.actions[key].notice);
     assert.deepEqual(pack.actions[key].frameMs, solo.actions[key].frameMs);
   }
   assert.deepEqual(pack.actions["cooking-pomo-burn"].frameMs, pack.actions["away-hold@cooking"].frameMs);
-  for (const id of ["away-hold@bathing", "away-hold@toilet", "away-return@bathing", "away-return@toilet"]) {
-    assert.equal(pack.actions[id], solo.actions[id]);
-  }
   const partial = { ...solo, actions: { ...solo.actions } };
   delete partial.actions["return-eating-pomo"];
   delete partial.actions["cooking-pomo"];
@@ -40,6 +37,71 @@ test("Pomo uses the existing state names, rest bag, thumbnails and notices", () 
   }
   const fallback = { ...solo, actions: { idle: solo.actions.idle } };
   assert.equal(withPomo(fallback), fallback);
+});
+
+test("paired peeks share Ryder's clock; the last rise is also the static sign and thumbnail", () => {
+  const duo = buildStory(pack);
+  const original = buildStory(solo);
+  assert.equal(duo.length, original.length);
+  let paired = 0;
+  for (const [i, step] of duo.entries()) {
+    assert.equal(step.durationMs, original[i].durationMs);
+    assert.deepEqual(step.sign, original[i].sign);
+    if (step.anchor === "bottom" || step.visible === false) {
+      assert.equal(step.oppositeFrame, undefined);
+    } else {
+      assert.equal(step.frame, original[i].frame);
+      assert.equal(step.oppositeFrame, "pomo/story-pomo.png#" + paired++);
+    }
+  }
+  assert.equal(paired, 56);
+  assert.equal(duo.at(-1).frame, "pomo/story-pomo.png#78");
+  assert.equal(buildHold(pack)[0].frame, duo.at(-1).frame);
+  assert.equal(thumbnailSource(pack, "default").action.frames[0], duo.at(-1).frame);
+});
+
+test("paired peeks anchor on opposite sides across DPI changes, then restore a square canvas", async (t) => {
+  let resize, next, reduced = false;
+  const calls = [];
+  globalThis.window = {
+    devicePixelRatio: 1.25, innerWidth: 1536, innerHeight: 864,
+    addEventListener(event, fn) { if (event === "resize") resize = fn; },
+    setTimeout(fn) { next = fn; return 1; }, clearTimeout() { next = null; },
+  };
+  globalThis.Image = class {
+    async decode() { this.naturalWidth = 1024; this.naturalHeight = 1280; }
+  };
+  globalThis.createImageBitmap = (img, x, y, width, height) => ({ width, height, src: img.src });
+  t.after(() => { delete globalThis.window; delete globalThis.Image; delete globalThis.createImageBitmap; });
+  const canvas = {
+    getContext: () => ({ clearRect() { calls.length = 0; },
+      drawImage(bitmap, x, y, w, h) { calls.push([x, y, w, h]); } }),
+  };
+  const scene = { dataset: {}, style: { setProperty() {} } };
+  const sprite = { style: {}, getClientRects: () => [{}] };
+  const stage = createAwayStage({ canvas, sprite, scene, message: {}, signMessage: { style: {} } },
+    async () => pack, () => reduced);
+  await stage.load("default");
+  stage.playStoryboard(() => true, () => {});
+  assert.equal(canvas.width, 1920);
+  assert.deepEqual(calls, [[0, 0, 1024, 1024], [896, 0, 1024, 1024]]);
+  window.devicePixelRatio = 1;
+  window.innerWidth = 1280;
+  window.innerHeight = 720;
+  resize();
+  assert.deepEqual(calls, [[0, 0, 640, 640], [640, 0, 640, 640]]);
+  for (let i = 0; i < 29; i++) next();
+  assert.deepEqual(calls, [[640, 0, 640, 640], [0, 0, 640, 640]]);
+  for (let i = 0; i < 29; i++) next();
+  assert.equal(canvas.width, 640);
+  assert.deepEqual(calls, [[0, 0, 640, 640]]);
+  stage.stopStoryboard();
+  reduced = true;
+  stage.playHold(() => true);
+  assert.deepEqual(calls, [[0, 0, 640, 640]]);
+  assert.equal(scene.dataset.awayStorySign, "true");
+  assert.equal(next, null);
+  stage.clear();
 });
 
 test("only complete cooking rounds can burn, with three safe rounds after each", () => {
@@ -188,6 +250,22 @@ test("cooking preview survives resize, switches only after plating, and stops on
   assert.equal(typeof pending, "function");
   stage.clear();
   assert.equal(pending, undefined);
+
+  for (const [id, cell] of [["bathing", 71], ["toilet", 55]]) {
+    const key = "away-hold@" + id;
+    stage.setScene({ ...art(key), id }, false);
+    reduced = true;
+    stage.showSceneStart();
+    assert.deepEqual(last, [key, cell % 8 * 128, Math.floor(cell / 8) * 128]);
+    const still = last;
+    stage.playHold(() => true);
+    assert.deepEqual(last, still);
+    assert.equal(pending, undefined);
+    reduced = false;
+    stage.showSceneStart();
+    assert.deepEqual(last, [key, 0, 0]);
+    stage.clear();
+  }
 
   const back = "away-return@cooking";
   const serving = { ...art(back), burntAction: pack.actions["return-cooking-pomo-burn"] };
