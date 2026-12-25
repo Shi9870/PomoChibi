@@ -6,7 +6,7 @@ import { loadSheet, type Pack, type PackAction } from "./pack.ts";
 export function withPomo(pack: Pack): Pack {
   if (!pack.actions["pomo-idle"]) return pack;
   const actions = { ...pack.actions };
-  for (const id of ["focus", "rest-plane"]) {
+  for (const id of ["focus", "rest-plane", "rest-stretch", "drink", "walk-start", "walk-loop"]) {
     if (actions[id + "-pomo"]) actions[id] = actions[id + "-pomo"];
   }
   // The side peeks play on opposite monitor edges. Rise, hold and return
@@ -55,9 +55,8 @@ type Pose = { place: Place; bottom: number; left: number };
 
 // The desk slides down as Ryder gets up. Track the top of the book stack.
 const BOOK_BOTTOM = [80, 80, 80, 80, 80, 80, 80, 81, 85, 92, 102, 114];
-export function companionPose(id: string, index: number): Pose | null {
-  if (id === "focus" || id === "rest-plane") return null;
-  if (id === "drink" || id.startsWith("paused") || (id === "walk-start" && index < BOOK_BOTTOM.length)) {
+export function companionPose(id: string, index: number): Pose {
+  if (id === "focus" || id === "drink" || id.startsWith("paused") || (id === "walk-start" && index < BOOK_BOTTOM.length)) {
     return { place: "book", bottom: id === "walk-start" ? BOOK_BOTTOM[index] : 80, left: 21 };
   }
   if (id === "walk-loop") {
@@ -84,10 +83,9 @@ export function companionRenderer(
   const atlas = sheet;
   const poses = new Map<ImageBitmap, Pose>();
   for (const [id, images] of Object.entries(frames)) {
-    images.forEach((frame, i) => {
-      const pose = companionPose(id, i);
-      if (pose) poses.set(frame, pose);
-    });
+    // Only skip the overlay when this pack actually supplied the joint clip.
+    if (pack.actions[id] === pack.actions[id + "-pomo"]) continue;
+    images.forEach((frame, i) => poses.set(frame, companionPose(id, i)));
   }
   const clips = pack.actions;
   const idle = clips["pomo-idle"];

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { companionPose, companionRenderer, cookingRounds, withPomo } from "../src/pomo.ts";
 import { buildStory, buildHold, createAwayStage } from "../src/awayStage.ts";
-import { createDesktopPlayer, createRestPicker, desktopActionIds } from "../src/desktopPet.ts";
+import { createDesktopPlayer, createRestPicker, desktopActionIds, reminderTiming } from "../src/desktopPet.ts";
 import { parseManifest } from "../src/pack.ts";
 import { thumbnailSource } from "../src/sceneThumbnails.ts";
 
@@ -112,7 +112,7 @@ test("only complete cooking rounds can burn, with three safe rounds after each",
   assert.deepEqual(Array.from({ length: 5 }, preview), [true, false, false, false, true]);
 });
 
-function setup(t, reduced = false) {
+function setup(t, reduced = false, selected = pack) {
   let id = 0;
   const timers = new Map();
   globalThis.window = {
@@ -125,8 +125,8 @@ function setup(t, reduced = false) {
     drawImage() { draws.at(-1).companions++; },
   };
   const draws = [];
-  const buddy = companionRenderer(pack, frames, {}, canvas, (frame) => draws.push({ frame, companions: 0 }), () => reduced);
-  const player = createDesktopPlayer(pack, frames, buddy.show, {
+  const buddy = companionRenderer(selected, frames, {}, canvas, (frame) => draws.push({ frame, companions: 0 }), () => reduced);
+  const player = createDesktopPlayer(selected, frames, buddy.show, {
     random: () => 0.3, onStop: buddy.stop, reducedMotion: () => reduced,
   });
   const advance = () => {
@@ -143,17 +143,17 @@ test("single companion on the desk, joint frames replace it, hiding cancels both
   player.play("rest");
   assert.equal(draws.at(-1).companions, 1);
   assert.equal(timers.size, 3);
-  player.previewPlane();
+  player.previewRest("rest-plane");
   assert.equal(draws.at(-1).frame, frames["rest-plane"][0]);
   assert.equal(draws.at(-1).companions, 0);
   assert.equal(timers.size, 1);
   player.play("focus");
-  player.previewPlane();
+  player.previewRest("rest-plane");
   assert.equal(draws.at(-1).frame, frames.focus[0]);
   assert.equal(draws.at(-1).companions, 0);
   assert.equal(timers.size, 1);
   player.play("water");
-  assert.equal(draws.at(-1).companions, 1);
+  assert.equal(draws.at(-1).companions, 0);
   assert.equal(companionPose("drink", 0).bottom, 80);
   player.play("hidden");
   assert.equal(timers.size, 0);
@@ -163,10 +163,71 @@ test("single companion on the desk, joint frames replace it, hiding cancels both
   assert.equal(timers.size, 0);
 });
 
+test("drink and the walk share a clock with Pomo, with no second pet or extra reminder time", (t) => {
+  const { player, draws, timers, advance } = setup(t);
+  for (const id of ["water", "movement", "water movement"]) {
+    assert.deepEqual(reminderTiming(pack, id), reminderTiming(solo, id));
+  }
+  player.play("water movement");
+  let elapsed = 0;
+  for (const [id, length] of [["drink", 42], ["walk-start", 19], ["walk-loop", 64]]) {
+    assert.equal(pack.actions[id].sheet.path, "pomo/moves.png");
+    assert.equal(frames[id].length, length);
+    for (const frame of frames[id]) {
+      assert.deepEqual(draws.at(-1), { frame, companions: 0 });
+      assert.equal(timers.size, 1);
+      elapsed += advance();
+    }
+    if (id === "drink") assert.equal(elapsed, 4800);
+  }
+  assert.equal(elapsed, 12800);
+  assert.equal(draws.at(-1).frame, frames["walk-loop"][0]);
+  player.play("hidden");
+  assert.equal(timers.size, 0);
+});
+
+test("a missing joint clip keeps the separate Pomo beside the book", (t) => {
+  const partial = { ...solo, actions: { ...solo.actions } };
+  delete partial.actions["drink-pomo"];
+  const { player, draws } = setup(t, false, withPomo(partial));
+  player.play("water");
+  assert.equal(draws.at(-1).companions, 1);
+  player.stop();
+});
+
+test("stretch preview follows both bends once, then restores independent motion", (t) => {
+  const { player, draws, timers, advance } = setup(t);
+  player.play("rest");
+  player.previewRest("rest-stretch");
+  let elapsed = 0;
+  assert.equal(frames["rest-stretch"].length, 39);
+  for (const frame of frames["rest-stretch"]) {
+    assert.equal(timers.size, 1);
+    assert.deepEqual(draws.at(-1), { frame, companions: 0 });
+    elapsed += advance();
+  }
+  assert.equal(elapsed, solo.actions["rest-stretch"].frameMs.reduce((a, b) => a + b));
+  assert.equal(draws.at(-1).companions, 1);
+  player.stop();
+});
+
+test("reduced motion keeps joint reminder poses still and ignores stretch preview", (t) => {
+  const { player, draws, timers } = setup(t, true);
+  player.play("rest");
+  const sitting = draws.at(-1);
+  player.previewRest("rest-stretch");
+  assert.equal(draws.at(-1), sitting);
+  player.play("movement");
+  assert.deepEqual(draws.at(-1), { frame: frames["walk-start"][0], companions: 0 });
+  player.play("water");
+  assert.deepEqual(draws.at(-1), { frame: frames.drink[0], companions: 0 });
+  assert.equal(timers.size, 0);
+});
+
 test("plane preview shows all 125 cells once, then resumes the ordinary rotation", (t) => {
   const { player, timers, draws, advance } = setup(t);
   player.play("rest");
-  player.previewPlane();
+  player.previewRest("rest-plane");
   let elapsed = 0;
   for (const frame of frames["rest-plane"]) {
     assert.equal(timers.size, 1);
@@ -182,7 +243,7 @@ test("plane preview shows all 125 cells once, then resumes the ordinary rotation
 test("reduced motion still shows Pomo without starting either animation", (t) => {
   const { player, draws, timers } = setup(t, true);
   player.play("rest");
-  player.previewPlane();
+  player.previewRest("rest-plane");
   assert.equal(draws.at(-1).companions, 1);
   player.play("focus");
   assert.equal(draws.at(-1).frame, frames.focus[0]);
@@ -206,7 +267,10 @@ test("rest timer firing early still waits until the chase lands", (t) => {
     assert.equal(draws.at(-1).frame, frame);
     advance();
   }
-  assert.equal(draws.at(-1).companions, 1);
+  // The landing briefly restores the seated pair. The next draw is
+  // the joint stretch, which must not receive another companion.
+  assert.deepEqual(draws.at(-2), { frame: frames.rest[0], companions: 1 });
+  assert.deepEqual(draws.at(-1), { frame: frames["rest-stretch"][0], companions: 0 });
   player.stop();
 });
 

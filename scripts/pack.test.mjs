@@ -41,7 +41,7 @@ test("every frame of the built-in pack exists at the pack's frame size", () => {
     "away/return-bathing.png", "away/return-cooking.png", "away/return-default.png",
     "away/return-eating.png", "away/return-toilet.png", "away/story.png", "away/toilet.png",
     "pomo/bathing-pomo.png", "pomo/companions.png", "pomo/cooking-pomo-burn.png", "pomo/cooking-pomo.png",
-    "pomo/desk.png", "pomo/eating-pomo.png", "pomo/return-bathing-pomo.png", "pomo/return-cooking-pomo.png",
+    "pomo/desk.png", "pomo/eating-pomo.png", "pomo/moves.png", "pomo/return-bathing-pomo.png", "pomo/return-cooking-pomo.png",
     "pomo/return-default-pomo.png", "pomo/return-eating-pomo.png", "pomo/return-toilet-pomo.png",
     "pomo/story-pomo.png", "pomo/toilet-pomo.png",
   ]);

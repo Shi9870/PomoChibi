@@ -22,13 +22,14 @@ export type DesktopState =
   | "hidden";
 /** Loaded frames of each desktop action the pack has, by action id. */
 export type DesktopFrames<T> = Record<string, T[]>;
+export type RestPreview = "rest-plane" | "rest-stretch";
 export type DesktopPlayer = {
   play(state: DesktopState): void;
   stop(): void;
   /** How long until the state last asked for starts: the props still being put away. */
   delayMs(): number;
   nextRest?(): void;
-  previewPlane?(): void;
+  previewRest?(id: RestPreview): void;
   /** Developer menu: during 遊戲中, play a variation at the end of this round of the game. */
   nextGameVariation?(): void;
 };
@@ -498,10 +499,10 @@ export function createDesktopPlayer<T>(
         stop();
         nextRest();
       },
-      previewPlane(): void {
-        if (state !== "rest" || reducedMotion() || !hasArt("rest-plane")) return;
+      previewRest(id: RestPreview): void {
+        if (state !== "rest" || reducedMotion() || !hasArt(id)) return;
         stop();
-        playSteps(steps(pack, frames, "rest-plane"), null, restIdle, nextRest);
+        playSteps(steps(pack, frames, id), null, restIdle, nextRest);
       },
       nextGameVariation(): void {
         if (state === "game" && props && !props.varying && !finishLoop) gameVariationNow?.();

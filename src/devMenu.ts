@@ -1,5 +1,6 @@
 import { AWAY_PROFILE_LABELS, AWAY_PROFILES } from "./awayProfile";
 import type { AwayFlow } from "./awayFlow";
+import type { RestPreview } from "./desktopPet";
 import type { ContextMenu, MenuArea } from "./contextMenu";
 import type { Cycle } from "./cycle";
 import type { Reminders } from "./reminders";
@@ -16,7 +17,7 @@ export type DevMenuDeps = {
   setMode(mode: Mode): Promise<void>;
   canSkipRest(): boolean;
   skipRest(): void;
-  previewPlane(): void;
+  previewRest(id: RestPreview): void;
   /** 遊戲中 is playing, so a variation can be asked for. */
   canVaryGame(): boolean;
   varyGame(): void;
@@ -65,7 +66,9 @@ export function createDevMenu(deps: DevMenuDeps) {
       item("下一個休息動作", deps.skipRest, !deps.canSkipRest());
       item("遊戲變化動作", deps.varyGame, !deps.canVaryGame());
       const following = deps.following?.() ?? false;
-      item("波姆 · 紙飛機", deps.previewPlane, following || !deps.canSkipRest());
+      const restDisabled = following || !deps.canSkipRest();
+      item("波姆 · 紙飛機", () => deps.previewRest("rest-plane"), restDisabled);
+      item("波姆 · 伸懶腰", () => deps.previewRest("rest-stretch"), restDisabled);
       item("波姆 · 煎焦了", () => void away.begin({ preview: "cooking", burn: true }), following);
       for (const profile of AWAY_PROFILES) {
         item(`暫離 · ${AWAY_PROFILE_LABELS[profile]}`, () => void away.begin({ preview: profile }), following);

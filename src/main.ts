@@ -397,7 +397,7 @@ const menu = createContextMenu({
       setMode,
       canSkipRest: () => desktopStateNow() === "rest" && desktopPlayer !== null && !reducedMotionQuery.matches,
       skipRest: () => desktopPlayer?.nextRest?.(),
-      previewPlane: () => desktopPlayer?.previewPlane?.(),
+      previewRest: (id) => desktopPlayer?.previewRest?.(id),
       canVaryGame: () => desktopStateNow() === "game" && desktopPlayer !== null && !reducedMotionQuery.matches,
       varyGame: () => desktopPlayer?.nextGameVariation?.(),
       following: () => follow.following(),

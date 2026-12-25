@@ -708,6 +708,8 @@ async function runPage(call, port, name) {
     await check("burn preview exits", "q('#scene').dataset.mode", "focus", 5000);
     await devMenu("強制休息");
     await check("rest for plane preview", "q('#scene').dataset.mode", "rest");
+    await devMenu("波姆 · 伸懶腰");
+    await check("Pomo stretches alongside Ryder", colorAt("pet-canvas", 21, 100), "28,27,41,255", 4000);
     await devMenu("波姆 · 紙飛機");
     await check("Pomo starts on the left", colorAt("pet-canvas", 21, 118), "28,27,41,255");
     await devMenu("強制專注");
@@ -718,7 +720,7 @@ async function runPage(call, port, name) {
     await check("tray wake uses the actual preview", "q('#scene').dataset.awayReturning + '/' + q('#scene').dataset.awayProfile", "true/cooking");
     await check("back from away via tray", "q('#scene').dataset.mode", "focus");
     await devMenu();
-    await check("dev menu", "menuButtons().length", 15);
+    await check("dev menu", "menuButtons().length", 16);
     await check("following is switched in 設定, not the dev menu", "menuButtons().some((b) => b.includes('跟隨'))", false);
     await check("遊戲變化動作 only while 遊戲中", "[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '遊戲變化動作').disabled", true);
     await js("clickMenu('喝水提醒')"); await sleep(300);
