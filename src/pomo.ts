@@ -12,7 +12,11 @@ export function withPomo(pack: Pack): Pack {
   for (const id of ["eating", "cooking"]) {
     const key = "away-hold@" + id;
     const duo = actions[id + "-pomo"];
-    if (duo?.sheet && actions[key]) actions[key] = { ...duo, notice: actions[key].notice };
+    if (!duo?.sheet || !actions[key]) continue;
+    actions[key] = { ...duo, notice: actions[key].notice };
+    const back = "away-return@" + id;
+    const finish = actions["return-" + id + "-pomo"];
+    if (finish?.sheet && actions[back]) actions[back] = { ...finish, notice: actions[back].notice };
   }
   return { ...pack, actions };
 }

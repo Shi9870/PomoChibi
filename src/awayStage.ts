@@ -1,3 +1,4 @@
+import type { ReturnArt } from "./awayReturn";
 import { cookingRounds } from "./pomo.ts";
 import { drawScene, loadScene, playScene, sceneNotes, sceneStillFrame, type AwayScene, type SheetArt } from "./awayScenes.ts";
 import { storedAwayMessage, storedNoticeTexts, type AwayProfileId } from "./awayProfile.ts";
@@ -304,7 +305,13 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
      * art, at the same full-screen size, then calls onDone. clear() stops it
      * without calling onDone.
      */
-    playReturn(art: SheetArt, onDone: () => void): void {
+    playReturn(art: ReturnArt, onDone: () => void): void {
+      // The egg is charred from the flare until the plate leaves, not for the entire round.
+      const frame = currentStep?.frame;
+      if (art.burntAction && activeScene?.burnt && sheetArt?.sheet === activeScene.burnt.sheet &&
+          typeof frame === "number" && frame >= 36 && frame <= 76) {
+        art = { ...art, action: art.burntAction };
+      }
       stopScene?.();
       window.clearTimeout(storyTimer);
       storyTimer = 0;

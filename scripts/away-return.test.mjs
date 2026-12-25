@@ -4,12 +4,13 @@ import test from "node:test";
 import { createAwayReturn } from "../src/awayReturn.ts";
 import { AWAY_PROFILES } from "../src/awayProfile.ts";
 import { drawScene, playScene } from "../src/awayScenes.ts";
+import { withPomo } from "../src/pomo.ts";
 import { parseManifest } from "../src/pack.ts";
 
 const manifest = new URL("../public/packs/ryder/manifest.json", import.meta.url);
 const pack = parseManifest(JSON.parse(readFileSync(manifest, "utf8")), "/");
 
-function fixture(t) {
+function fixture(t, selected = pack) {
   globalThis.window = globalThis;
   const state = { reduced: false, images: [], decode: async () => {} };
   globalThis.Image = class {
@@ -33,9 +34,28 @@ function fixture(t) {
   };
   globalThis.Path2D = class { rect() {} };
   t.after(() => { delete globalThis.Image; delete globalThis.window; delete globalThis.document; delete globalThis.Path2D; });
-  const player = createAwayReturn(async () => pack, () => state.reduced);
+  const player = createAwayReturn(async () => selected, () => state.reduced);
   return { player, state };
 }
+
+test("duo returns retain the moving notices and prepare both servings with a single decode", async (t) => {
+  const { player, state } = fixture(t, withPomo(pack));
+  for (const id of ["eating", "cooking"]) {
+    await player.prepare(id);
+    assert.deepEqual(state.images.splice(0), ["/pomo/return-" + id + "-pomo.png"]);
+    const art = player.take();
+    const original = pack.actions["away-return@" + id];
+    assert.equal(art.action.notice, original.notice);
+    assert.deepEqual(art.action.frameMs, original.frameMs);
+    assert.equal(art.action.loop, false);
+    assert.equal(art.action.sheet.cells[0], 0);
+    if (id === "cooking") {
+      assert.equal(art.burntAction.sheet.cells[0], 32);
+      assert.equal(art.burntAction.notice, original.notice);
+    } else assert.equal(art.burntAction, undefined);
+    assert.equal(player.take(), null);
+  }
+});
 
 for (const id of AWAY_PROFILES) {
   test(id + " return is decoded while away and handed over once at wake", async (t) => {

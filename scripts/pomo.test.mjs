@@ -28,8 +28,15 @@ test("Pomo uses the existing state names, rest bag, thumbnails and notices", () 
     assert.deepEqual(pack.actions[key].frameMs, solo.actions[key].frameMs);
   }
   assert.deepEqual(pack.actions["cooking-pomo-burn"].frameMs, pack.actions["away-hold@cooking"].frameMs);
-  for (const id of ["away-hold@bathing", "away-hold@toilet", "away-return@cooking", "away-return@eating"]) {
+  for (const id of ["away-hold@bathing", "away-hold@toilet", "away-return@bathing", "away-return@toilet"]) {
     assert.equal(pack.actions[id], solo.actions[id]);
+  }
+  const partial = { ...solo, actions: { ...solo.actions } };
+  delete partial.actions["return-eating-pomo"];
+  delete partial.actions["cooking-pomo"];
+  for (const id of ["eating", "cooking"]) {
+    const key = "away-return@" + id;
+    assert.equal(withPomo(partial).actions[key], solo.actions[key]);
   }
   const fallback = { ...solo, actions: { idle: solo.actions.idle } };
   assert.equal(withPomo(fallback), fallback);
@@ -181,4 +188,18 @@ test("cooking preview survives resize, switches only after plating, and stops on
   assert.equal(typeof pending, "function");
   stage.clear();
   assert.equal(pending, undefined);
+
+  const back = "away-return@cooking";
+  const serving = { ...art(back), burntAction: pack.actions["return-cooking-pomo-burn"] };
+  for (const [firstBurnt, n, row] of [[false, 67, 0], [true, 35, 0], [true, 36, 4],
+    [true, 67, 4], [true, 76, 4], [true, 77, 0]]) {
+    stage.setScene({ ...art(normal), id: "cooking", burnt: art(burnt), firstBurnt }, false);
+    stage.playHold(() => true);
+    for (let i = 0; i < n; i++) pending();
+    stage.playReturn(serving, () => {});
+    resize();
+    assert.deepEqual(last, [back, 0, row * 128], "serve the egg visible at frame " + n);
+    stage.clear();
+    assert.equal(pending, undefined);
+  }
 });
