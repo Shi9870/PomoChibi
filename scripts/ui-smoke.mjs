@@ -694,13 +694,31 @@ async function runPage(call, port, name) {
       await js("clickMenu('開發測試 ›')"); await sleep(300);
       if (label) await js(`clickMenu('${label}')`);
     };
+    // Sample the actual canvas at a native pixel, irrespective of the screen scale.
+    const colorAt = (id, x, y) => `(() => {
+      const c=q('#'+${JSON.stringify(id)}), k=c.width/128;
+      return [...c.getContext('2d').getImageData(Math.floor((${x}+.5)*k),Math.floor((${y}+.5)*k),1,1).data].join(',');
+    })()`;
+    await check("Pomo asleep in Ryder's hair", colorAt("pet-canvas", 64, 10), "28,27,41,255");
+    await devMenu("波姆 · 煎焦了");
+    await check("burnt preview enters cooking", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile", "away/cooking");
+    await check("Pomo cooks under the pan", colorAt("away-story-frame", 37, 118), "28,27,41,255");
+    await check("the egg actually burns", colorAt("away-story-frame", 42, 88), "255,176,41,255", 7500);
+    await escape();
+    await check("burn preview exits", "q('#scene').dataset.mode", "focus", 5000);
+    await devMenu("強制休息");
+    await check("rest for plane preview", "q('#scene').dataset.mode", "rest");
+    await devMenu("波姆 · 紙飛機");
+    await check("Pomo starts on the left", colorAt("pet-canvas", 21, 118), "28,27,41,255");
+    await devMenu("強制專注");
+    await check("interrupting the chase restores focus", colorAt("pet-canvas", 64, 10), "28,27,41,255");
     await devMenu("暫離 · 煮飯"); await sleep(1500);
     await check("cooking scene preview", "q('#scene').dataset.mode", "away");
     await check("tray show ends away", "emitTauri('companion-shown')", true); await sleep(500);
     await check("tray wake uses the actual preview", "q('#scene').dataset.awayReturning + '/' + q('#scene').dataset.awayProfile", "true/cooking");
     await check("back from away via tray", "q('#scene').dataset.mode", "focus");
     await devMenu();
-    await check("dev menu", "menuButtons().length", 13);
+    await check("dev menu", "menuButtons().length", 15);
     await check("following is switched in 設定, not the dev menu", "menuButtons().some((b) => b.includes('跟隨'))", false);
     await check("遊戲變化動作 only while 遊戲中", "[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '遊戲變化動作').disabled", true);
     await js("clickMenu('喝水提醒')"); await sleep(300);

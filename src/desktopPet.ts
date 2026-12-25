@@ -28,6 +28,7 @@ export type DesktopPlayer = {
   /** How long until the state last asked for starts: the props still being put away. */
   delayMs(): number;
   nextRest?(): void;
+  previewPlane?(): void;
   /** Developer menu: during 遊戲中, play a variation at the end of this round of the game. */
   nextGameVariation?(): void;
 };
@@ -35,6 +36,7 @@ export type DesktopPlayer = {
 type Step<T> = { frame: T; ms: number };
 type PlayerOptions = {
   random?: () => number;
+  onStop?: () => void;
   reducedMotion?: () => boolean;
   /** away-return has played through, or had nothing to play. Not called when it was cut short. */
   onAwayReturned?: () => void;
@@ -240,7 +242,7 @@ export function createDesktopPlayer<T>(
   pack: Pack,
   frames: DesktopFrames<T>,
   show: (frame: T) => void,
-  { random = Math.random, reducedMotion = () => false, onAwayReturned }: PlayerOptions = {},
+  { random = Math.random, reducedMotion = () => false, onStop, onAwayReturned }: PlayerOptions = {},
 ): DesktopPlayer {
   let state: DesktopState | null = null;
   let frameTimer = 0;
@@ -264,6 +266,7 @@ export function createDesktopPlayer<T>(
   let putAwayUntil = 0;
 
   function stop(): void {
+    onStop?.();
     window.clearTimeout(frameTimer);
     window.clearTimeout(restTimer);
     frameTimer = 0;
@@ -320,8 +323,15 @@ export function createDesktopPlayer<T>(
     const outro = end ? steps(pack, frames, end) : [];
     const body = steps(pack, frames, id);
     if (once) {
-      playSteps([...intro, ...body, ...outro], null, restIdle);
-      restTimer = window.setTimeout(nextRest, ms);
+      // Timer drift must not cut off the landing. Wait for both the rest
+      // slot and the final frame before moving on.
+      let waiting = true;
+      const finished = () => {
+        if (waiting) waiting = false;
+        else nextRest();
+      };
+      playSteps([...intro, ...body, ...outro], null, restIdle, finished);
+      restTimer = window.setTimeout(finished, ms);
     } else if (outro.length === 0) {
       playSteps([...intro, ...body], intro.length);
       restTimer = window.setTimeout(nextRest, ms);
@@ -484,9 +494,14 @@ export function createDesktopPlayer<T>(
           endRest();
           return;
         }
-        if (finishLoop || restTimer === 0) return; // already ending
+        if (finishLoop || props?.ending) return; // already ending
         stop();
         nextRest();
+      },
+      previewPlane(): void {
+        if (state !== "rest" || reducedMotion() || !hasArt("rest-plane")) return;
+        stop();
+        playSteps(steps(pack, frames, "rest-plane"), null, restIdle, nextRest);
       },
       nextGameVariation(): void {
         if (state === "game" && props && !props.varying && !finishLoop) gameVariationNow?.();

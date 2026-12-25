@@ -1,0 +1,184 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { companionPose, companionRenderer, cookingRounds, withPomo } from "../src/pomo.ts";
+import { createAwayStage } from "../src/awayStage.ts";
+import { createDesktopPlayer, createRestPicker, desktopActionIds } from "../src/desktopPet.ts";
+import { parseManifest } from "../src/pack.ts";
+import { thumbnailSource } from "../src/sceneThumbnails.ts";
+
+const manifest = new URL("../public/packs/ryder/manifest.json", import.meta.url);
+const solo = parseManifest(JSON.parse(readFileSync(manifest, "utf8")), "/packs/ryder/");
+const pack = withPomo(solo);
+const frames = Object.fromEntries(desktopActionIds(pack).map((id) =>
+  [id, pack.actions[id].frames.map((ref) => ({ ref }))]));
+
+test("Pomo uses the existing state names, rest bag, thumbnails and notices", () => {
+  assert.equal(pack.restPlayback, solo.restPlayback);
+  assert.equal(pack.actions.focus.frames.length, 30);
+  assert.equal(pack.actions.focus.sheet.path, "pomo/desk.png");
+  assert.equal(pack.actions["rest-plane"].frames.length, 125);
+  assert.equal(solo.actions["rest-plane"].frames.length, 103);
+  const draws = [0.6, 0];
+  assert.deepEqual(createRestPicker(pack, () => draws.shift())(), { id: "rest-plane", once: true, ms: 12740 });
+  for (const id of ["cooking", "eating"]) {
+    const key = "away-hold@" + id;
+    assert.equal(thumbnailSource(pack, id).action.sheet.path, "pomo/" + id + "-pomo.png");
+    assert.equal(pack.actions[key].notice, solo.actions[key].notice);
+    assert.deepEqual(pack.actions[key].frameMs, solo.actions[key].frameMs);
+  }
+  assert.deepEqual(pack.actions["cooking-pomo-burn"].frameMs, pack.actions["away-hold@cooking"].frameMs);
+  for (const id of ["away-hold@bathing", "away-hold@toilet", "away-return@cooking", "away-return@eating"]) {
+    assert.equal(pack.actions[id], solo.actions[id]);
+  }
+  const fallback = { ...solo, actions: { idle: solo.actions.idle } };
+  assert.equal(withPomo(fallback), fallback);
+});
+
+test("only complete cooking rounds can burn, with three safe rounds after each", () => {
+  const values = [1/6, 0.166, 0];
+  const next = cookingRounds(false, () => values.shift());
+  assert.deepEqual(Array.from({ length: 9 }, next), [false, false, false, false, true, false, false, false, true]);
+  const preview = cookingRounds(true, () => 0);
+  assert.deepEqual(Array.from({ length: 5 }, preview), [true, false, false, false, true]);
+});
+
+function setup(t, reduced = false) {
+  let id = 0;
+  const timers = new Map();
+  globalThis.window = {
+    setTimeout(fn, ms) { timers.set(++id, { fn, ms }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  t.after(() => { delete globalThis.window; });
+  const canvas = {
+    save() {}, restore() {}, translate() {}, scale() {},
+    drawImage() { draws.at(-1).companions++; },
+  };
+  const draws = [];
+  const buddy = companionRenderer(pack, frames, {}, canvas, (frame) => draws.push({ frame, companions: 0 }), () => reduced);
+  const player = createDesktopPlayer(pack, frames, buddy.show, {
+    random: () => 0.3, onStop: buddy.stop, reducedMotion: () => reduced,
+  });
+  const advance = () => {
+    const [key, event] = timers.entries().next().value;
+    timers.delete(key);
+    event.fn();
+    return event.ms;
+  };
+  return { player, draws, timers, advance };
+}
+
+test("single companion on the desk, joint frames replace it, hiding cancels both clocks", (t) => {
+  const { player, draws, timers } = setup(t);
+  player.play("rest");
+  assert.equal(draws.at(-1).companions, 1);
+  assert.equal(timers.size, 3);
+  player.previewPlane();
+  assert.equal(draws.at(-1).frame, frames["rest-plane"][0]);
+  assert.equal(draws.at(-1).companions, 0);
+  assert.equal(timers.size, 1);
+  player.play("focus");
+  player.previewPlane();
+  assert.equal(draws.at(-1).frame, frames.focus[0]);
+  assert.equal(draws.at(-1).companions, 0);
+  assert.equal(timers.size, 1);
+  player.play("water");
+  assert.equal(draws.at(-1).companions, 1);
+  assert.equal(companionPose("drink", 0).bottom, 80);
+  player.play("hidden");
+  assert.equal(timers.size, 0);
+  player.play("game");
+  assert.equal(draws.at(-1).companions, 1);
+  player.stop();
+  assert.equal(timers.size, 0);
+});
+
+test("plane preview shows all 125 cells once, then resumes the ordinary rotation", (t) => {
+  const { player, timers, draws, advance } = setup(t);
+  player.play("rest");
+  player.previewPlane();
+  let elapsed = 0;
+  for (const frame of frames["rest-plane"]) {
+    assert.equal(timers.size, 1);
+    assert.deepEqual(draws.at(-1), { frame, companions: 0 });
+    elapsed += advance();
+  }
+  assert.equal(elapsed, 12740);
+  assert.equal(draws.at(-1).companions, 1);
+  player.stop();
+  assert.equal(timers.size, 0);
+});
+
+test("reduced motion still shows Pomo without starting either animation", (t) => {
+  const { player, draws, timers } = setup(t, true);
+  player.play("rest");
+  player.previewPlane();
+  assert.equal(draws.at(-1).companions, 1);
+  player.play("focus");
+  assert.equal(draws.at(-1).frame, frames.focus[0]);
+  assert.equal(timers.size, 0);
+});
+
+test("rest timer firing early still waits until the chase lands", (t) => {
+  const { player, timers, draws, advance } = setup(t);
+  player.play("rest");
+  // With random=0.3 the bag starts with rest then game. Finish the game
+  // with its props before the next rest action.
+  player.nextRest();
+  player.nextRest();
+  for (let i = 0; i < 500 && draws.at(-1).frame !== frames["rest-plane"][0]; i++) advance();
+  assert.equal(draws.at(-1).frame, frames["rest-plane"][0]);
+  const slot = [...timers.entries()].find(([, event]) => event.ms >= 12740);
+  assert.ok(slot);
+  timers.delete(slot[0]);
+  slot[1].fn();
+  for (const frame of frames["rest-plane"]) {
+    assert.equal(draws.at(-1).frame, frame);
+    advance();
+  }
+  assert.equal(draws.at(-1).companions, 1);
+  player.stop();
+});
+
+test("cooking preview survives resize, switches only after plating, and stops on clear", (t) => {
+  let resize, pending, last;
+  globalThis.window = {
+    innerWidth: 1920, innerHeight: 1080,
+    addEventListener(event, callback) { if (event === "resize") resize = callback; },
+    setTimeout(callback) { pending = callback; return 1; },
+    clearTimeout(id) { if (id) pending = undefined; },
+  };
+  t.after(() => { delete globalThis.window; });
+  const canvas = {
+    getContext: () => ({ canvas, clearRect() {}, drawImage(sheet, x, y) { last = [sheet, x, y]; } }),
+  };
+  const scene = { dataset: {}, style: { setProperty() {} } };
+  const sprite = { style: {}, getClientRects: () => [{}] };
+  let reduced = false;
+  const stage = createAwayStage({ canvas, sprite, scene }, () => Promise.resolve(pack), () => reduced);
+  const art = (sheet) => ({ sheet, frameSize: 128, action: pack.actions[sheet], notices: new Map() });
+  const normal = "away-hold@cooking", burnt = "cooking-pomo-burn";
+  stage.setScene({ ...art(normal), id: "cooking", burnt: art(burnt), firstBurnt: true }, false);
+  stage.playHold(() => true);
+  for (let n = 0; n < 88; n++) {
+    assert.deepEqual(last, [burnt, n % 8 * 128, Math.floor(n / 8) * 128]);
+    if (n === 43) {
+      const current = last;
+      window.innerHeight = 720;
+      resize();
+      assert.deepEqual(last, current);
+    }
+    pending();
+  }
+  assert.deepEqual(last, [normal, 0, 0]);
+  reduced = true;
+  stage.replayHold(() => true);
+  assert.deepEqual(last, [normal, 7 * 128, 2 * 128]);
+  assert.equal(pending, undefined);
+  reduced = false;
+  stage.replayHold(() => true);
+  assert.equal(typeof pending, "function");
+  stage.clear();
+  assert.equal(pending, undefined);
+});

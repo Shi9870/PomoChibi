@@ -20,6 +20,7 @@ import { storedInfoMode, type InfoMode } from "./infoMode";
 import { createIdleMonitor, initializeWakeConsent, hasActivityWakeConsent } from "./idleMonitor";
 import { canShowReminder, desktopStateFor, labelFor, modeChange, speechFor } from "./modes";
 import { createFrameLoader, loadPack, type Pack } from "./pack";
+import { companionRenderer, companionSheet, withPomo } from "./pomo";
 import { createPetHover } from "./petHover";
 import { storedPetSize, type PetSize } from "./petSize";
 import { createPopupFocus } from "./popupFocus";
@@ -62,7 +63,7 @@ let companionHidden = false;
 // manifest and first frame, so loading it adds no extra round trip.
 const PACK_URL = "/packs/ryder/";
 let pack: Pack | null = null;
-const packReady = loadPack(PACK_URL).then((loaded) => (pack = loaded));
+const packReady = loadPack(PACK_URL).then((loaded) => (pack = withPomo(loaded)));
 
 const currentMode = (): Mode => mode;
 /** 遊戲中 applies: chosen, resting, and no cycle. */
@@ -396,6 +397,7 @@ const menu = createContextMenu({
       setMode,
       canSkipRest: () => desktopStateNow() === "rest" && desktopPlayer !== null && !reducedMotionQuery.matches,
       skipRest: () => desktopPlayer?.nextRest?.(),
+      previewPlane: () => desktopPlayer?.previewPlane?.(),
       canVaryGame: () => desktopStateNow() === "game" && desktopPlayer !== null && !reducedMotionQuery.matches,
       varyGame: () => desktopPlayer?.nextGameVariation?.(),
       following: () => follow.following(),
@@ -554,12 +556,15 @@ function drawPetFrame(frame: ImageBitmap): void {
 void packReady
   .then(async (loaded) => {
     // The app opens in rest, so its pose is the one to show first.
+    const sheet = companionSheet(loaded).catch(() => null);
     const frames = await loadDesktopFrames(loaded, createFrameLoader(loaded), (frame) => {
       if (desktopStateNow() === "rest" && !away.isTransitioning()) {
         drawPetFrame(frame);
       }
     }, "rest");
-    desktopPlayer = createDesktopPlayer(loaded, frames, drawPetFrame, {
+    const buddy = companionRenderer(loaded, frames, await sheet, petContext, drawPetFrame, () => reducedMotionQuery.matches);
+    desktopPlayer = createDesktopPlayer(loaded, frames, buddy.show, {
+      onStop: buddy.stop,
       reducedMotion: () => reducedMotionQuery.matches,
       onAwayReturned() {
         const done = deskReturned;

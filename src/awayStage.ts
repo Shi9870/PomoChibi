@@ -1,3 +1,4 @@
+import { cookingRounds } from "./pomo.ts";
 import { drawScene, loadScene, playScene, sceneNotes, sceneStillFrame, type AwayScene, type SheetArt } from "./awayScenes.ts";
 import { storedAwayMessage, storedNoticeTexts, type AwayProfileId } from "./awayProfile.ts";
 import { createFrameLoader, type Pack, type PackAction, type Rect } from "./pack.ts";
@@ -236,8 +237,8 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
     },
 
     /** Loads the art for a profile; the default storyboard is loaded once and kept. */
-    async load(profile: AwayProfileId): Promise<AwayScene | null> {
-      if (profile !== "default") return loadScene(await getPack(), profile);
+    async load(profile: AwayProfileId, firstBurnt = false): Promise<AwayScene | null> {
+      if (profile !== "default") return loadScene(await getPack(), profile, firstBurnt);
       try {
         storyReady ??= loadStory();
         await storyReady;
@@ -272,13 +273,21 @@ export function createAwayStage(elements: AwayStageElements, getPack: () => Prom
 
     /** Shows the away screen art: loops the active scene, or the pack's away-hold. */
     playHold(isShowing: () => boolean): void {
+      sheetArt = activeScene;
       if (reducedMotion()) {
         if (activeScene) showSceneFrame(sceneStillFrame(activeScene.id, activeScene.action));
         else if (hold.length > 0) showStep(hold[hold.length - 1]);
         return;
       }
-      if (activeScene) stopScene = playScene(activeScene.action, showSceneFrame);
-      else if (hold.length > 0) playSteps(hold, true, isShowing);
+      if (activeScene) {
+        const regular = activeScene;
+        const burnt = regular.burnt && { ...regular.burnt, text: regular.text };
+        const burn = cookingRounds(regular.firstBurnt);
+        stopScene = playScene(regular.action, (frame) => {
+          if (frame === 0 && burnt) sheetArt = burn() ? burnt : regular;
+          showSceneFrame(frame);
+        });
+      } else if (hold.length > 0) playSteps(hold, true, isShowing);
     },
 
     /** Starts the away screen art over, e.g. after the reduced-motion setting changed. */

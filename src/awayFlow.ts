@@ -84,7 +84,7 @@ export function createAwayFlow(deps: AwayFlowDeps) {
    * profile comes back when away ends.
    */
   async function begin(
-    options: { idleMs?: number; automatic?: boolean; preview?: AwayProfileId; followed?: FollowedAway } = {},
+    options: { idleMs?: number; automatic?: boolean; preview?: AwayProfileId; burn?: boolean; followed?: FollowedAway } = {},
   ): Promise<void> {
     const f = options.followed;
     if (deps.getMode() === "away" || active || preparing) return followedFailed(f);
@@ -96,7 +96,7 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     const profile = preview ?? selected;
     let loaded: AwayScene | null;
     try {
-      loaded = await stage.load(profile);
+      loaded = await stage.load(profile, options.burn);
     } catch {
       deps.speech.textContent = "暫離動畫載入失敗，請重新嘗試。";
       return followedFailed(f);

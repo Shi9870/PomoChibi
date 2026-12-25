@@ -45,7 +45,7 @@ export type SheetArt = {
    */
   sign?: { text: string; weight: string; family: string };
 };
-export type AwayScene = SheetArt & { id: SceneId };
+export type AwayScene = SheetArt & { id: SceneId; burnt?: SheetArt; firstBurnt?: boolean };
 
 export function sceneAction(pack: Pack, id: SceneId): PackAction | undefined {
   return pack.actions[`away-hold@${id}`];
@@ -98,9 +98,21 @@ export async function loadSheetArt(pack: Pack, action: PackAction): Promise<Shee
   return { ...art, notices: paperMasks(art) };
 }
 
-export async function loadScene(pack: Pack, id: SceneId): Promise<AwayScene> {
+export async function loadScene(pack: Pack, id: SceneId, firstBurnt = false): Promise<AwayScene> {
   const action = sceneAction(pack, id);
   if (!action?.sheet) throw new PackError([`素材包沒有 away-hold@${id} 的 Sprite Sheet`]);
+  const alternate = pack.actions["cooking-pomo-burn"];
+  if (id === "cooking" && action.sheet.path === pack.actions["cooking-pomo"]?.sheet?.path &&
+      alternate?.sheet && alternate.frameMs.length === action.frameMs.length &&
+      alternate.frameMs.every((ms, i) => ms === action.frameMs[i])) {
+    // Both sheets use the same blank notice and clock. A missing variation
+    // should never prevent an ordinary cooking scene.
+    const [regular, burnt] = await Promise.all([
+      loadSheetArt(pack, action),
+      loadSheetArt(pack, { ...alternate, notice: action.notice }).catch(() => undefined),
+    ]);
+    return { id, ...regular, burnt, firstBurnt };
+  }
   return { id, ...await loadSheetArt(pack, action) };
 }
 
