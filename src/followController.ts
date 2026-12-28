@@ -42,7 +42,7 @@ export type FollowControllerDeps = {
   /** Reminders may show now (a break), or must wait (anything else, or hidden). */
   allowReminders(allowed: boolean): void;
   /** The full-screen scene of this away. */
-  showAway(scene: AwayProfileId): void;
+  showAway(scene: AwayProfileId, useSavedSign: boolean): void;
   /** Puts the full-screen scene away, without a return (the pet stays away on the desktop). */
   closeAway(): void;
   /** Plays the return on the full-screen scene, then puts it away; resolves when the pet is back. */
@@ -128,7 +128,7 @@ export function createFollowController(deps: FollowControllerDeps) {
         deps.allowReminders(false);
         // Kept current under the away screen, for the desktop once it is put away.
         countdown();
-        deps.showAway(effect.scene);
+        deps.showAway(effect.scene, view.state?.away?.reason === "other");
         break;
       case "away-collapse":
       case "close-away":

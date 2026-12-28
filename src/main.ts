@@ -200,8 +200,13 @@ const follow = createFollowController({
     if (allowed) reminders.showPending();
     else reminders.pauseVisible();
   },
-  showAway(profile) {
-    void away.beginFollowed({ profile, sign: FOLLOW_AWAY_SIGN, hint: FOLLOW_AWAY_HINT, onDismiss: () => follow.collapse() });
+  showAway(profile, useSavedSign) {
+    void away.beginFollowed({
+      profile,
+      sign: useSavedSign ? storedAwayMessage() : FOLLOW_AWAY_SIGN,
+      hint: FOLLOW_AWAY_HINT,
+      onDismiss: () => follow.collapse(),
+    });
   },
   closeAway: () => void away.close(),
   returnOnScreen: () => away.returnFollowed(),

@@ -79,8 +79,8 @@ test("values this build does not know fall back to neutral ones", () => {
   assert.equal(at(msg("aiWait")).phase, "idle");
   assert.equal(at(msg(7)).phase, "idle");
   // An unknown or missing away reason: the neutral sign.
-  assert.deepEqual(at(awayMsg("garden")).away, { reason: "other", timeUp: false });
-  assert.deepEqual(at(msg("away")).away, { reason: "other", timeUp: false });
+  assert.deepEqual(at(awayMsg("garden")).away, { reason: null, timeUp: false });
+  assert.deepEqual(at(msg("away")).away, { reason: null, timeUp: false });
   assert.deepEqual(at(msg("away", { away: { reason: "meal", timeUp: "yes" } })).away, { reason: "meal", timeUp: false });
   // Away details only belong to away.
   assert.equal(at(msg("focus", { away: { reason: "meal", timeUp: false } })).away, null);
@@ -134,11 +134,12 @@ test("each state has its look, label, countdown and reminder rule", () => {
   assert.equal(present(at(awayMsg("meal"))).speech, "", "the away screen has no speech");
 });
 
-test("away reasons pick scenes; cooking and the user's own sign are for the pet on its own", () => {
+test("away reasons pick scenes; only an explicit other reason can use the custom sign", () => {
   assert.equal(sceneFor("bathroom"), "toilet");
   assert.equal(sceneFor("shower"), "bathing");
   assert.equal(sceneFor("meal"), "eating");
   assert.equal(sceneFor("other"), "default");
+  assert.equal(at(awayMsg("other")).away.reason, "other");
   assert.equal(present(at(awayMsg("garden"))).scene, "default");
   for (const reason of ["bathroom", "shower", "meal", "other", "garden"]) {
     assert.notEqual(present(at(awayMsg(reason))).scene, "cooking");

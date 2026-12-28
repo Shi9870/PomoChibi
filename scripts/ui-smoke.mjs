@@ -541,9 +541,9 @@ async function runPage(call, port, name) {
   await check("turned off and saved", "q('#appearance-settings').open + '/' + localStorage.getItem('pomo-chibi.startup-intro.v1')", "false/off");
 
 
-  // The notice texts: their own page, from 暫離 › 修改告示文字…; the scenes are no longer in 設定.
+  // One editor, reachable from settings while following and directly from 暫離 › when standalone.
   await openSettings();
-  await check("設定 has no away page any more", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,外觀,番茄鐘整合,隱私,更新,清除所有資料,解除安裝");
+  await check("settings offers notices without allowing scene changes", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,暫離告示,外觀,番茄鐘整合,隱私,更新,清除所有資料,解除安裝");
   await escape();
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);
@@ -551,9 +551,15 @@ async function runPage(call, port, name) {
   await check("sign page", "q('#away-settings').open + '/' + q('#away-message-input').value + '/' + q('#away-message-count').textContent + '/' + q('#settings-home').open", "true/主人暫離中/5 / 20/false");
   await js("q('#away-message-input').value = '去倒水馬上回來'; q('#away-message-input').dispatchEvent(new Event('input')); q('#away-settings-form').requestSubmit()"); await sleep(300);
   await check("away message saved, the scene kept", "q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1') + '/' + q('#away-settings').open + '/' + q('#settings-home').open + '/' + lastIgnore()", "去倒水馬上回來/去倒水馬上回來/false/false/true");
-  await js("rightClick()"); await sleep(300);
-  await js("clickMenu('暫離 ›')"); await sleep(300);
-  await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
+  await openSettings("notices");
+  await check("settings reads the shortcut's sign", "q('#away-message-input').value", "去倒水馬上回來");
+  await js("q('#away-message-input').value = '不儲存'; q('#away-settings [data-settings-back]').click()");
+  await check("back returns to the notices button", "document.activeElement.dataset.settingsPage", "notices");
+  await js("q('[data-settings-page=notices]').click()"); await waitFor("q('#away-settings').open");
+  await check("back discarded edits", "q('#away-message-input').value", "去倒水馬上回來");
+  await escape();
+  await check("Esc from settings returns home", "q('#settings-home').open", true);
+  await js("q('[data-settings-page=notices]').click()"); await waitFor("q('#away-settings').open");
   await check("the other scenes' notices show the pack's text as the hint",
     "[...document.querySelectorAll('[data-notice-scene]')].map((i) => i.placeholder + '=' + i.value).join(',') + '/' + document.activeElement.id",
     "在洗澡非禮勿視=,吃飯中，等我一下=,煮飯中，馬上回來=,如廁中，馬上回來=/away-message-input");
@@ -570,6 +576,8 @@ async function runPage(call, port, name) {
   await js("[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '設定').dispatchEvent(new PointerEvent('pointerenter'))"); await sleep(200);
   await check("pointing at another item leaves the list open", "q('.context-submenu').hidden + '/' + q('#context-menu').hidden", "false/false");
   await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
+  await check("shortcut does not show a back button", "q('#away-settings [data-settings-back]').getClientRects().length", 0);
+  await check("shortcut reads the notice saved in settings", "q('#notice-input-eating').value", "吃拉麵中");
   await check("修改告示文字… opens the notice page", "q('#context-menu').hidden + '/' + q('#away-settings').open", "true/true");
   await escape();
   await check("Esc closes it, not back to a home page", "q('#away-settings').open + '/' + q('#settings-home').open", "false/false");
@@ -755,17 +763,30 @@ async function runPage(call, port, name) {
       "開始循環正在跟著番茄鐘,暫離 ›正在跟著番茄鐘");
     await check("following: no 狀態 menu", "menuButtons().includes('狀態 ›')", false);
     await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))"); await sleep(200);
+    await pomodoro("focus"); await sleep(300);
+    await openSettings("notices");
+    await check("following: notices remain editable in focus", "q('#away-settings').open && !q('#settings-home').open", true);
+    await js("q('#notice-input-eating').value = '🍅'.repeat(21); q('#notice-input-eating').dispatchEvent(new Event('input'))");
+    await check("notice limit counts characters, not UTF-16 units", "q('#notice-input-eating').value", "🍅".repeat(20));
+    await js("q('#away-message-input').value = '  '; q('#notice-input-eating').value = ''; q('#away-settings-form').requestSubmit()");
+    await check("blank entries restore defaults", "localStorage.getItem('pomo-chibi.away-message.v1') + '/' + localStorage.getItem('pomo-chibi.away-notices.v1')", "主人暫離中/null");
+    await openSettings("notices");
+    await js("q('#away-message-input').value = '<b>去取書</b>'; q('#notice-input-eating').value = '吃麵中'; q('#away-settings-form').requestSubmit()");
+    await check("following: saving leaves focus and the selected scene intact", "q('#state-name').textContent + '/' + q('#scene').dataset.mode + '/' + localStorage.getItem('pomo-chibi.away-profile.v1')", "專注中/focus/toilet");
     await pomodoro("longBreak", { remainingMs: 600_000 }); await sleep(300);
     await check("following: a long break", "q('#state-name').textContent + '/' + q('#scene').dataset.mode + '/' + q('#cycle-timer').textContent", "長休息/rest/10:00");
 
     // Away while following: the reason's scene full screen, put away by Esc.
     const awayFor = (reason, timeUp = false, extra = {}) => pomodoro("away", { away: { reason, timeUp }, remainingMs: 600_000, totalMs: 600_000, ...extra });
     const pet = "q('#state-name').textContent + '/' + q('#scene').dataset.mode + '/' + q('#pet-canvas').getAttribute('aria-label')";
+    await js("window.__fill = CanvasRenderingContext2D.prototype.fillText; window.__mealDrawn = false; CanvasRenderingContext2D.prototype.fillText = function(...args) { if (args[0] === '吃麵中') window.__mealDrawn = true; return window.__fill.apply(this, args); }");
     await awayFor("meal");
     await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
     await check("following: away shows the meal scene full screen, with how to put it away",
       "q('#scene').dataset.awayProfile + '/' + q('.away-hint').textContent", "eating/按右鍵或 Esc 收起畫面，再到番茄鐘按「我回來了」");
     await check("following: the scene is drawn", canvasDrawn("#away-story-frame", 1000), true);
+    await check("following: meal draws the saved notice", "window.__mealDrawn", true, 6000);
+    await js("CanvasRenderingContext2D.prototype.fillText = window.__fill; delete window.__fill");
     await key("a", "KeyA", 65); await sleep(300);
     await check("following: input does not end away", "q('#scene').dataset.mode", "away");
     await escape(); await sleep(800);
@@ -778,6 +799,13 @@ async function runPage(call, port, name) {
     await pomodoro("focus"); await sleep(300);
     await check("following: back, it waves first", pet, "暫離中/rest/揮手迎接主人回來的小精靈");
     await check("following: then focus", pet, "專注中/focus/專注閱讀中的小精靈", 4000);
+
+    // An explicit other reason uses the local sign as plain text, never HTML.
+    await awayFor("other");
+    await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
+    await check("following: custom sign rendered literally", "q('#away-story-message').textContent + '/' + q('#away-story-message').childElementCount", "<b>去取書</b>/0");
+    await pomodoro("focus");
+    await waitFor("q('#scene').dataset.mode === 'focus'", 6000);
 
     // Back while the scene is still full screen: its return plays there.
     await awayFor("bathroom");

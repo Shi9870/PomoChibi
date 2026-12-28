@@ -15,10 +15,8 @@ import type { Mode, ReminderId } from "./types";
 import { autoCheckEnabled, saveAutoCheck, statusText, type Updates, type UpdateState } from "./updates";
 import type { PanelSide } from "./windowManager";
 
-// The settings dialogs: a home page that opens one of the pages (cycle,
-// reminders, appearance, pomodoro app, privacy, update, clear all data, uninstall).
-// Leaving a page without saving (‹ 返回, 取消 or Esc) goes back to the home page; saving closes the settings. The
-// default sign's text has a page of its own, opened from the right-click menu.
+// Leaving a settings page without saving returns to the home page. Opening
+// the same notice editor directly from 暫離 › skips the home page both ways.
 // While a dialog is open the window takes keyboard focus; it gives focus back
 // when the settings close. Clicking another window, or outside the panel,
 // closes the settings without saving.
@@ -80,6 +78,7 @@ export function createSettings(deps: SettingsDeps) {
   // chosen from 暫離 › in the right-click menu, whose 修改告示文字… opens this
   // page on its own, at the chosen scene's text.
   const awayDialog = query<HTMLDialogElement>("#away-settings");
+  const awayBack = awayDialog.querySelector<HTMLButtonElement>("[data-settings-back]")!;
   const awayForm = query<HTMLFormElement>("#away-settings-form");
   const awayMessageInput = query<HTMLInputElement>("#away-message-input");
   const awayMessageCount = query<HTMLElement>("#away-message-count");
@@ -92,8 +91,9 @@ export function createSettings(deps: SettingsDeps) {
   const countOf = (input: HTMLInputElement): HTMLElement =>
     input === awayMessageInput ? awayMessageCount : input.parentElement!.querySelector<HTMLElement>(".notice-count")!;
 
-  function openAwaySign(): void {
+  function openAwaySign(fromSettings = false): void {
     closeContextMenu();
+    awayBack.hidden = !fromSettings;
     awayMessageInput.value = storedAwayMessage();
     const texts = storedNoticeTexts();
     const defaults = deps.noticeDefaults();
@@ -109,8 +109,6 @@ export function createSettings(deps: SettingsDeps) {
   for (const input of [awayMessageInput, ...noticeInputs.values()]) {
     input.addEventListener("input", () => updateCount(input, countOf(input)));
   }
-  query<HTMLButtonElement>("#away-settings-cancel").addEventListener("click", () => closeDialog(awayDialog));
-  awayDialog.addEventListener("close", releaseFocus);
   awayForm.addEventListener("submit", (event) => {
     event.preventDefault();
     saveAwayMessage(awayMessageInput.value);
@@ -420,6 +418,7 @@ export function createSettings(deps: SettingsDeps) {
   const pages: Record<string, () => void> = {
     cycle: openCycle,
     reminders: openReminders,
+    notices: () => openAwaySign(true),
     appearance: openAppearance,
     pomodoro: openPomodoro,
     privacy: openPrivacy,
@@ -438,6 +437,7 @@ export function createSettings(deps: SettingsDeps) {
   // opens from the page's close event, after the page has really closed.
   const pageDialogs: Record<string, { dialog: HTMLDialogElement; cancel: string }> = {
     cycle: { dialog: cycleDialog, cancel: "#cycle-settings-cancel" },
+    notices: { dialog: awayDialog, cancel: "#away-settings-cancel" },
     reminders: { dialog: reminderDialog, cancel: "#reminder-settings-cancel" },
     appearance: { dialog: appearanceDialog, cancel: "#appearance-settings-cancel" },
     pomodoro: { dialog: pomodoroDialog, cancel: "#pomodoro-settings-cancel" },
@@ -449,8 +449,11 @@ export function createSettings(deps: SettingsDeps) {
   let returningFrom: string | null = null;
 
   for (const [page, { dialog, cancel }] of Object.entries(pageDialogs)) {
+    const rememberOrigin = (): void => {
+      returningFrom = dialog === awayDialog && awayBack.hidden ? null : page;
+    };
     const back = (): void => {
-      returningFrom = page;
+      rememberOrigin();
       if (dialog.open) dialog.close();
     };
     for (const button of dialog.querySelectorAll<HTMLButtonElement>("[data-settings-back]")) {
@@ -459,9 +462,7 @@ export function createSettings(deps: SettingsDeps) {
     query<HTMLButtonElement>(cancel).addEventListener("click", back);
     // Esc. The dialog still closes by itself (Chromium may not let it be
     // stopped); the close event below then shows the home page.
-    dialog.addEventListener("cancel", () => {
-      returningFrom = page;
-    });
+    dialog.addEventListener("cancel", rememberOrigin);
     dialog.addEventListener("close", () => {
       const from = returningFrom;
       returningFrom = null;
@@ -520,8 +521,8 @@ export function createSettings(deps: SettingsDeps) {
       closeContextMenu();
       showHome();
     },
-    /** 設定 › 暫離 › 修改牌子文字…: the default sign's text, on its own page. */
-    openAwaySign,
+    /** Direct shortcut in 暫離 › 修改告示文字… */
+    openAwaySign: () => openAwaySign(),
     /** The link or this run changed: an open 番茄鐘整合 page shows it. */
     pomodoroChanged(): void {
       if (pomodoroDialog.open) renderPomodoro();

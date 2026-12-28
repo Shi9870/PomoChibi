@@ -40,7 +40,7 @@ export type PomodoroState = {
   remainingMs: number | null;
   totalMs: number;
   /** Set exactly when the phase is away. */
-  away: { reason: AwayReason; timeUp: boolean } | null;
+  away: { reason: AwayReason | null; timeUp: boolean } | null;
   idlePaused: boolean;
   /** When the message came (Date.now()), to count down between messages. */
   receivedAt: number;
@@ -55,7 +55,7 @@ const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFi
  * Reads a state message. Not a state message at all: null (ignored). A state
  * this build does not know (a newer pomodoro app) counts as idle, so the pet
  * rests rather than keep showing something that has ended; an unknown away
- * reason counts as other.
+ * reason must stay distinct from an explicit "other" (the custom sign).
  */
 export function parseState(raw: unknown, receivedAt: number): PomodoroState | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
@@ -66,7 +66,7 @@ export function parseState(raw: unknown, receivedAt: number): PomodoroState | nu
   if (phase === "away") {
     const a = typeof m.away === "object" && m.away !== null ? (m.away as Record<string, unknown>) : {};
     away = {
-      reason: REASONS.includes(a.reason as AwayReason) ? (a.reason as AwayReason) : "other",
+      reason: REASONS.includes(a.reason as AwayReason) ? (a.reason as AwayReason) : null,
       timeUp: a.timeUp === true,
     };
   }
@@ -148,7 +148,7 @@ export function present(state: PomodoroState): Presentation {
       // Rests without the game; the hint is said once (it only changes on a switch).
       return rest("short", "休息結束", "休息結束了，回番茄鐘按開始。", false);
     case "away": {
-      const away = state.away ?? { reason: "other", timeUp: false };
+      const away = state.away ?? { reason: null, timeUp: false };
       return {
         pet: "away",
         rest: null,
@@ -184,13 +184,14 @@ export function followDesktopState(p: Presentation, activeReminders: readonly Re
   return p.rest === "short" ? "rest-short" : p.rest === "long" ? "rest-long" : "rest";
 }
 
-/** Cooking is for the pet on its own; a reason that says nothing gets the neutral sign. */
-export function sceneFor(reason: AwayReason): AwayProfileId {
+/** Cooking is only available in standalone mode. */
+export function sceneFor(reason: AwayReason | null): AwayProfileId {
+  if (reason === null) return "default";
   const scenes: Record<AwayReason, AwayProfileId> = { bathroom: "toilet", shower: "bathing", meal: "eating", other: "default" };
   return scenes[reason] ?? "default";
 }
 
-/** The default scene's sign while following: never the user's own text, which belongs to the pet on its own. */
+/** Missing or unknown reasons never reveal the user's sign. */
 export const FOLLOW_AWAY_SIGN = DEFAULT_AWAY_MESSAGE;
 /** Under the full-screen scene while following. */
 export const FOLLOW_AWAY_HINT = "按右鍵或 Esc 收起畫面，再到番茄鐘按「我回來了」";

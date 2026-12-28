@@ -28,7 +28,7 @@ function setup(t) {
     render: (p) => calls.push(`render:${p.label}`),
     setCountdown: (text) => calls.push(`countdown:${text}`),
     allowReminders: (allowed) => calls.push(`reminders:${allowed}`),
-    showAway: (scene) => calls.push(`show-away:${scene}`),
+    showAway: (scene, saved) => calls.push(`show-away:${scene}${saved ? ":saved" : ""}`),
     closeAway: () => calls.push("close-away"),
     returnOnScreen: returning("return-on-screen"),
     returnOnDesk: returning("return-on-desk"),
@@ -126,6 +126,21 @@ function focusing(t) {
   return s;
 }
 
+test("only explicit other uses the local sign; unknown and missing reasons stay neutral", (t) => {
+  for (const [message, sign] of [
+    [awayMsg("other"), "default:saved"],
+    [awayMsg("unknown"), "default"],
+    [msg("away"), "default"],
+    [awayMsg("meal"), "eating"],
+    [awayMsg("shower"), "bathing"],
+    [awayMsg("bathroom"), "toilet"],
+  ]) {
+    const { controller, take } = focusing(t);
+    controller.state(message);
+    assert.ok(take().includes("show-away:" + sign));
+  }
+});
+
 test("away opens the reason's scene full screen; the desktop waits underneath", (t) => {
   const { controller, take, tick } = focusing(t);
   controller.state(awayMsg("meal"));
@@ -173,7 +188,7 @@ test("hidden and shown again, the desktop shows the latest away", (t) => {
   const { controller, take } = focusing(t);
   controller.state(awayMsg("other"));
   controller.setHidden(true);
-  assert.deepEqual(take(), ["reminders:false", "countdown:10:00", "show-away:default", "close-away", "reminders:false"]);
+  assert.deepEqual(take(), ["reminders:false", "countdown:10:00", "show-away:default:saved", "close-away", "reminders:false"]);
   controller.state(awayMsg("other", true, { remainingMs: 0 }));
   assert.deepEqual(take(), []);
   controller.setHidden(false);

@@ -107,8 +107,8 @@ export function createAwayFlow(deps: AwayFlowDeps) {
     if (dropped()) return;
     if (deps.getMode() === "away" || active || preparing || selected !== stage.profile()) return followedFailed(f);
     if (preview) stage.applyProfile(preview, options.automatic ? AUTOMATIC_AWAY_MESSAGE : f?.sign);
-    // Followed: the scene's own notice, never the user's text for the pet on its own.
-    stage.setScene(loaded, f === undefined);
+    // Named scenes share local notices. Automatic away only ever loads the neutral sign.
+    stage.setScene(loaded);
     // Use the effective scene, including neutral automatic away and one-off previews.
     void deps.returnAnimation.prepare(profile);
     deps.closeContextMenu();

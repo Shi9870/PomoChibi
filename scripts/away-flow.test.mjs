@@ -371,19 +371,19 @@ const keydown = (listeners, key) => {
   return event;
 };
 
-test("followed away: the reason's scene with its own notice, the fixed sign and hint, no wake on input", async () => {
+test("followed away: the local scene notice, supplied sign and hint, no wake on input", async () => {
   const { away, state, hint, listeners, followed } = followedFixture({ profile: "cooking" });
   await away.beginFollowed(followed("eating"));
   assert.equal(state.mode, "away");
   assert.equal(away.holdsFollowed(), true);
-  assert.equal(state.ownText, false, "the pack's notice, not the user's own");
+  assert.equal(state.ownText, true, "use the same local notice as standalone away");
   assert.equal(hint.textContent, "按右鍵或 Esc 收起畫面");
   assert.deepEqual([...listeners.keys()], ["keydown"], "input does not bring the user back");
   assert.equal(state.prepared, "eating");
 
   const sign = followedFixture({ profile: "eating" });
-  await sign.away.beginFollowed(sign.followed("default"));
-  assert.equal(sign.state.sign, "主人暫離中", "never the user's own sign");
+  await sign.away.beginFollowed({ ...sign.followed("default"), sign: "去取書" });
+  assert.equal(sign.state.sign, "去取書");
   await sign.away.close();
   assert.equal(sign.scene.dataset.awayProfile, "eating", "the saved scene comes back");
 });
