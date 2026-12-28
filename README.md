@@ -1,6 +1,6 @@
 # PomoChibi 桌面小精靈
 
-PomoChibi 是 Windows 11 的像素桌面夥伴。讀書時，Ryder 會坐在桌前陪你。休息時，他會打遊戲、摺紙飛機，或提醒你起來走走。可以離線使用，也可以只讓角色待在桌角。
+PomoChibi 是 Windows 11 的像素桌面夥伴。讀書時，Ryder 會坐在桌前，波姆趴在他頭上打盹。休息時，波姆會咬住紙飛機飛走，讓 Ryder 在後面追。牠也會跟著喝水、伸懶腰和起身走動。可以離線使用，也可以只讓角色待在桌角。
 
 ![專注讀書](public/packs/ryder/focus/00.png) ![休息時玩遊戲](public/packs/ryder/rest-game/00.png) ![喝水提醒](public/packs/ryder/drink/21.png) ![起身走動](public/packs/ryder/walk-loop/14.png)
 
@@ -8,7 +8,7 @@ PomoChibi 是 Windows 11 的像素桌面夥伴。讀書時，Ryder 會坐在桌�
 
 ## 第一次使用
 
-目前是 **0.1.0-beta.1 測試版**，以 GitHub 預先發行版提供，尚未正式發佈。執行 `PomoChibi_版本_x64-setup.exe` 安裝，之後從開始功能表開啟；之後的新版可在「設定 → 更新」安裝。需要 Windows 11 x64 和 WebView2 Runtime。
+這個分支的版本是 **0.1.0-beta.2**。已公開的測試版請到 [GitHub 預先發行版](https://github.com/Shi9870/PomoChibi/releases) 下載。執行 `PomoChibi_版本_x64-setup.exe` 安裝，之後從開始功能表開啟；之後的新版可在「設定 → 更新」安裝。需要 Windows 11 x64 和 WebView2 Runtime。
 
 1. **擺好角色**　拖曳到喜歡的位置。所有操作都在角色身上的右鍵選單。
 2. **開始專注**　右鍵選「開始循環」，先專注 50 分鐘，再休息 10 分鐘，自動交替。再按右鍵選「停止循環」回到休息。時長在「設定 → 專注／休息循環」調整。
@@ -69,13 +69,18 @@ npx tauri build --config '{"identifier":"com.pomochibi.installtest","productName
 # 一般版本。以下測試使用這次打包產生的範本
 npx tauri build
 .\scripts\test-installer.ps1
+
+# 選用。以已安裝的舊版執行檔測試升級，路徑依實際安裝位置調整
+.\scripts\test-installer.ps1 -PreviousExe "$env:LOCALAPPDATA\Programs\PomoChibi\pomo-chibi.exe"
 ```
+
+提供 `-PreviousExe` 時，腳本只會複製舊版執行檔，使用本次的安裝範本建立兩個測試套件，核對升級前後的版本、設定和新版檔案雜湊。它不會啟動小精靈或修改既有安裝。
 
 測試腳本用隨機名稱建立暫時的安裝目錄、開始功能表捷徑、登錄項目與測試資料。無介面移除 `/S` 會保留一般設定，只有明確加上 `/DELETEAPPDATA` 才刪除。更新用的 `/UPDATE` 保留整份資料。
 
 ## 發佈新版
 
-1. 在 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 改成同一個版本號（測試版用 `0.1.0-beta.2` 這種格式），並更新 `CHANGELOG.md`。`npm test` 會檢查三處一致。
+1. 在 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 和對應的 `package-lock.json`、`src-tauri/Cargo.lock` 使用同一個版本號（測試版用 `0.1.0-beta.2` 這種格式），並更新 `CHANGELOG.md`。`npm test` 會檢查上述版本是否一致。
 2. 依上方步驟打包。
 3. 在 GitHub 建立標籤為 `v版本號` 的 Release（測試版勾選 **Set as a pre-release**），上傳 `PomoChibi_版本_x64-setup.exe`，檔名不要改。
 4. 把要顯示在「設定 → 更新」的說明寫進文字檔，執行 `node scripts/make-latest-json.mjs 說明檔.txt`，產生 `latest.json`。

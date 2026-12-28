@@ -1,6 +1,6 @@
 # PomoChibi 變更記錄
 
-## 尚未發布
+## 0.1.0-beta.2 · Windows 11 測試版
 
 ### 波姆與 Ryder
 
