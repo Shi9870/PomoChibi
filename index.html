@@ -125,6 +125,7 @@
         <form id="privacy-settings-form">
           <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
           <h2 id="privacy-settings-title">隱私設定</h2>
+          <button type="button" id="jump-playback">前往播放相關隱私 ↓</button>
           <label class="consent-option" for="activity-wake-consent">
             <input id="activity-wake-consent" type="checkbox" />
             <span>自動暫離與喚回</span>
@@ -134,6 +135,18 @@
           <p class="privacy-explanation">透明區域的點擊穿透另需即時判斷游標位置，不受此開關影響。小精靈不記錄按鍵內容、滑鼠軌跡或使用中的程式。</p>
           <label for="activity-idle-threshold">閒置多久後自動暫離（分鐘，1–240）</label>
           <input id="activity-idle-threshold" type="number" min="1" max="240" step="1" placeholder="請自行設定" required disabled />
+          <fieldset id="playback-group">
+            <legend>播放相關隱私</legend>
+            <p class="privacy-explanation">目前只儲存你的選擇，不會讀取播放器。手動使用「聽音樂中」不用授權。</p>
+            <label class="consent-option"><input id="playback-all" type="checkbox" />全部同意（以下兩項）</label>
+            <label class="consent-option"><input id="playback-status" type="checkbox" aria-describedby="playback-status-note" />讀取播放狀態</label>
+            <p class="privacy-explanation" id="playback-status-note">讓波姆依播放器、媒體類型和播放或暫停狀態切換動畫。瀏覽器自動切換另行選用，影片也可能被當成音樂。</p>
+            <label class="consent-option"><input id="playback-details" type="checkbox" aria-describedby="playback-details-note" />讀取歌曲資訊</label>
+            <p class="privacy-explanation" id="playback-details-note">辨認來源播放器，在唱片封面下顯示歌名與演出者。也可能顯示影片標題，分享螢幕時別人會看見。</p>
+            <p class="privacy-explanation">只在本機使用，不錄音、不保存播放紀錄，也不傳給番茄鐘。取消勾選並儲存即可撤回。</p>
+            <p id="playback-session-only" class="privacy-explanation" hidden>無法確認安裝狀態，這次選擇只保留到關閉程式。</p>
+          </fieldset>
+          <p id="privacy-error" role="alert" hidden>部分選擇未能儲存，請重新開啟設定確認並再試一次。</p>
           <div class="dialog-actions">
             <button type="button" id="privacy-settings-cancel">取消</button>
             <button type="submit" class="primary-action">儲存</button>

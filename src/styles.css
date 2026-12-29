@@ -133,6 +133,14 @@ button { font: inherit; color: inherit; }
 .clear-data-list { margin: 0 0 12px; padding-left: 20px; color: #52475a; line-height: 1.6; }
 .consent-option { display: flex !important; align-items: center; gap: 9px; font-weight: 700; }
 .consent-option input { width: 16px; height: 16px; margin: 0; accent-color: #51405b; }
+#jump-playback { margin: 0 0 12px; padding: 5px 9px; border: 1px solid #d5cbd8; border-radius: 8px; color: #51405b; background: transparent; cursor: pointer; font-size: 13px; }
+#playback-group { scroll-margin-top: 36px; min-width: 0; margin: 18px 0 0; padding: 10px 12px; border: 1px solid #d6c9d6; border-radius: 12px; }
+#playback-group legend { padding: 0 5px; font-size: 16px; font-weight: bold; }
+#playback-group .consent-option { margin: 10px 0 4px; }
+#playback-group .privacy-explanation { margin: 4px 0 10px; line-height: 1.5; }
+#playback-group label:first-of-type { padding-bottom: 10px; border-bottom: 1px solid #e3d8e0; }
+#playback-group input { flex: 0 0 16px; }
+#privacy-error { color: #962e30; }
 .privacy-explanation { margin: 12px 0 16px; color: #52475a; font-size: 13px; }
 
 .scene[data-mode="away"] .desktop-stage { display: none; }

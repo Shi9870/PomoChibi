@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 /// <reference path="./env.d.ts" />
+import { createPlaybackConsent } from "./playbackConsent";
 import { createVinyl } from "./vinyl";
 import type { RestActivity } from "./contextMenu";
 import { createPetDrag } from "./petDrag";
@@ -330,7 +331,10 @@ const updates = createUpdates({
   notify: (text) => showNotice(text),
 });
 
+const generation = (window as Window & { pomoConsentGeneration?: number | null }).pomoConsentGeneration ?? null;
+const playbackConsent = createPlaybackConsent(localStorage, generation);
 const settings = createSettings({
+  playbackConsent,
   popupFocus,
   closeContextMenu: () => menu.close(),
   getMode: currentMode,
@@ -418,6 +422,7 @@ const menu = createContextMenu({
 // 設定 › 清除所有資料. Empty the page's storage at once, then let the native
 // side delete WebView2's files (which can keep old values on disk) and restart.
 async function clearAllData(): Promise<void> {
+  playbackConsent.save({ status: false, details: false });
   localStorage.clear();
   try {
     // A release build restarts here and never returns; a dev build only marks
@@ -719,7 +724,7 @@ async function start(): Promise<void> {
     scene.dataset.intro = "loading";
     intro.preload();
   }
-  initializeWakeConsent((window as Window & { pomoConsentGeneration?: number | null }).pomoConsentGeneration ?? null);
+  initializeWakeConsent(generation);
   idle.loadThreshold();
   renderMode("rest");
   cycle.loadSettings();

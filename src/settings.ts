@@ -9,6 +9,7 @@ import { hasActivityWakeConsent, type IdleMonitor } from "./idleMonitor";
 import { infoModeNotes, parseInfoMode, saveInfoMode, storedInfoMode, type InfoMode } from "./infoMode";
 import { parsePetSize, savePetSize, storedPetSize, type PetSize } from "./petSize";
 import { introEnabled, saveIntroEnabled } from "./startupIntro";
+import type { createPlaybackConsent } from "./playbackConsent";
 import type { PopupFocus } from "./popupFocus";
 import type { Reminders } from "./reminders";
 import type { Mode, ReminderId } from "./types";
@@ -30,6 +31,7 @@ export type SettingsDeps = {
   stage: Pick<AwayStage, "applyProfile">;
   away: Pick<AwayFlow, "setWakeListeners">;
   idle: IdleMonitor;
+  playbackConsent: ReturnType<typeof createPlaybackConsent>;
   updates: Updates;
   /** The opening animation: 預覽 plays it where the pet is. */
   intro: { play(): Promise<void> };
@@ -123,24 +125,59 @@ export function createSettings(deps: SettingsDeps) {
   const consentInput = query<HTMLInputElement>("#activity-wake-consent");
   const thresholdInput = query<HTMLInputElement>("#activity-idle-threshold");
 
+  const playbackAll = query<HTMLInputElement>("#playback-all");
+  const playbackStatus = query<HTMLInputElement>("#playback-status");
+  const playbackDetails = query<HTMLInputElement>("#playback-details");
+  const privacyError = query<HTMLElement>("#privacy-error");
+  query<HTMLElement>("#playback-session-only").hidden = deps.playbackConsent.persistent;
+
+  function syncPlaybackAll(): void {
+    playbackAll.checked = playbackStatus.checked && playbackDetails.checked;
+    playbackAll.indeterminate = playbackStatus.checked !== playbackDetails.checked;
+  }
+
+  playbackAll.addEventListener("change", () => {
+    playbackStatus.checked = playbackDetails.checked = playbackAll.checked;
+    syncPlaybackAll();
+  });
+  playbackStatus.addEventListener("change", syncPlaybackAll);
+  playbackDetails.addEventListener("change", syncPlaybackAll);
+  query<HTMLButtonElement>("#jump-playback").addEventListener("click", () => {
+    query<HTMLElement>("#playback-group").scrollIntoView({ block: "start" });
+    playbackAll.focus({ preventScroll: true });
+  });
+
   function updateThresholdInput(): void {
     thresholdInput.disabled = !consentInput.checked;
   }
 
   function openPrivacy(): void {
     closeContextMenu();
+    privacyError.hidden = true;
+    const saved = deps.playbackConsent.read();
+    playbackStatus.checked = saved.status;
+    playbackDetails.checked = saved.details;
+    syncPlaybackAll();
     consentInput.checked = hasActivityWakeConsent();
     const thresholdMinutes = idle.thresholdMinutes();
     thresholdInput.value = thresholdMinutes === null ? "" : String(thresholdMinutes);
     updateThresholdInput();
     showDialog(privacyDialog, () => consentInput);
+    privacyDialog.scrollTop = 0;
   }
 
   consentInput.addEventListener("change", updateThresholdInput);
   privacyForm.addEventListener("submit", (event) => {
     event.preventDefault();
     if (!privacyForm.reportValidity()) return;
-    idle.saveSettings(consentInput.checked, Number(thresholdInput.value));
+    try {
+      idle.saveSettings(consentInput.checked, Number(thresholdInput.value));
+      deps.playbackConsent.save({ status: playbackStatus.checked, details: playbackDetails.checked });
+    } catch {
+      privacyError.hidden = false;
+      privacyError.scrollIntoView({ block: "nearest" });
+      return;
+    }
     if (deps.getMode() === "away") deps.away.setWakeListeners(consentInput.checked);
     closeDialog(privacyDialog);
   });

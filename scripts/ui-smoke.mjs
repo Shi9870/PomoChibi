@@ -39,6 +39,7 @@ function build(outDir, development) {
 // time is whatever the test puts in window.__idleMs.
 const TAURI_STUB = `<script>
 // How the app was started (lib.rs): the test sets it for the next load.
+window.pomoConsentGeneration = 0;
 window.pomoLaunch = sessionStorage.getItem("__launch") || undefined;
 window.pomoStartedByPomodoro = sessionStorage.getItem("__withPomodoro") === "1";
 window.__TAURI_INTERNALS__ = {
@@ -433,6 +434,34 @@ async function runPage(call, port, name) {
   await check("no 狀態 during a cycle", "menuButtons().includes('狀態 ›')", false);
   await js("clickMenu(menuButtons()[0])"); await sleep(300);
   await check("after the cycle it is plain rest again", "q('#state-name').textContent", "休息中");
+
+  // Playback consent is independent of idle monitoring, including "select all".
+  const selections = "[q('#playback-all').checked,q('#playback-all').indeterminate,q('#playback-status').checked,q('#playback-details').checked,q('#activity-wake-consent').checked]";
+  const grants = "localStorage.getItem('pomo-chibi.playback-consent.v1')";
+  await openSettings("privacy");
+  await check("playback starts off", selections, [false,false,false,false,false]);
+  await js("q('#jump-playback').click();q('#playback-all').click()");
+  await check("playback select all leaves idle alone", selections, [true,false,true,true,false]);
+  await js("q('#playback-details').click()");
+  await check("playback shows a mixed choice", selections, [false,true,true,false,false]);
+  await check("playback edits wait for Save", grants, null);
+  await js("q('#privacy-settings-form').requestSubmit()"); await sleep(300);
+  await check("playback status alone saved", grants, "0:status");
+  await openSettings("privacy");
+  await check("playback selection restored", selections, [false,true,true,false,false]);
+  await js("q('#playback-all').click();q('#privacy-settings-cancel').click()");
+  await waitFor("q('#settings-home').open");
+  await check("cancelling playback edits keeps saved consent", grants, "0:status");
+  await js("q('[data-settings-page=privacy]').click()"); await waitFor("q('#privacy-settings').open");
+  await check("cancel discards unsaved playback edits", selections, [false,true,true,false,false]);
+  await js("q('#playback-details').click();q('#playback-status').click();q('#privacy-settings-form').requestSubmit()"); await sleep(300);
+  await check("playback details alone saved", grants, "0:details");
+  await openSettings("privacy");
+  await js("q('#playback-all').click();q('#privacy-settings-form').requestSubmit()"); await sleep(300);
+  await check("both playback choices saved", grants, "0:both");
+  await openSettings("privacy");
+  await js("q('#playback-all').click();q('#privacy-settings-form').requestSubmit()"); await sleep(300);
+  await check("revoking both removes the playback grant", grants, null);
 
   // Settings navigation.
   await openSettings();
@@ -1030,11 +1059,13 @@ async function runPage(call, port, name) {
   }
   await js("window.__update = null; q('#update-auto-check').click(); q('#update-settings-form').requestSubmit()"); await sleep(300);
   await check("saving turns the startup check off and closes the settings", "q('#update-settings').open + '/' + q('#settings-home').open + '/' + localStorage.getItem('pomo-chibi.update-check.v1')", "false/false/off");
+  await js("localStorage.setItem('pomo-chibi.playback-consent.v1', '0:both')");
   await openSettings();
   await js("q('[data-settings-page=clear-data]').click()"); await sleep(400);
   await check("clear dialog opens on cancel", "q('#clear-data').open + '/' + (document.activeElement && document.activeElement.id)", "true/clear-data-cancel");
   await check("clear dialog takes all input", "lastIgnore()", false);
   await js("q('#clear-data-cancel').click()"); await sleep(300);
+  await check("cancel keeps playback consent", grants, "0:both");
   await check("cancel keeps the data and goes back to home", "q('#clear-data').open + '/' + q('#settings-home').open + '/' + (localStorage.length > 0)", "false/true/true");
   await js("q('[data-settings-page=clear-data]').click()"); await sleep(400);
   await js("localStorage.setItem('pomo-chibi.pet-size.v1', '160'); localStorage.setItem('pomo-chibi.info-mode.v1', 'minimal')");
@@ -1042,6 +1073,7 @@ async function runPage(call, port, name) {
   await js(PAGE_HELPERS);
   await check("clearing returns the pet to the standard size", "q('#pet-canvas').getBoundingClientRect().width + '/' + localStorage.getItem('pomo-chibi.pet-size.v1')", "128/null");
   await check("clearing returns to 計時", "q('#scene').dataset.info + '/' + localStorage.getItem('pomo-chibi.info-mode.v1')", "timer/null");
+  await check("clearing removes playback consent", grants, null);
   await check("clearing removes the notices of your own", "localStorage.getItem('pomo-chibi.away-notices.v1')", null);
   await check("confirm asks to clear, then the page starts over", "sessionStorage.getItem('__cleared') + '/' + q('#scene').dataset.mode + '/' + q('#clear-data').open + '/' + q('#away-message').textContent + '/' + localStorage.getItem('pomo-chibi.away-message.v1')", "1/rest/false/主人暫離中/null");
   await js("localStorage.clear()");
