@@ -99,6 +99,7 @@ fn foreground_window(window: tauri::WebviewWindow) -> Result<(i64, bool), String
 /// no mouse events, so a background thread reports the cursor instead.
 struct ClickThrough(Arc<AtomicBool>);
 
+mod playback;
 mod pomodoro;
 
 /// Following the pomodoro app: the switch, and the link's latest status for a
@@ -524,6 +525,7 @@ pub fn run() {
         .manage(ClickThrough(click_through.clone()))
         .manage(Following::default())
         .invoke_handler(tauri::generate_handler![
+            playback::playing_music,
             get_idle_duration_ms,
             display_required,
             set_click_through,

@@ -137,13 +137,21 @@
           <input id="activity-idle-threshold" type="number" min="1" max="240" step="1" placeholder="請自行設定" required disabled />
           <fieldset id="playback-group">
             <legend>播放相關隱私</legend>
-            <p class="privacy-explanation">目前只儲存你的選擇，不會讀取播放器。手動使用「聽音樂中」不用授權。</p>
+            <p class="privacy-explanation">手動使用「聽音樂中」不用授權。</p>
             <label class="consent-option"><input id="playback-all" type="checkbox" />全部同意（以下兩項）</label>
             <label class="consent-option"><input id="playback-status" type="checkbox" aria-describedby="playback-status-note" />讀取播放狀態</label>
             <p class="privacy-explanation" id="playback-status-note">讓波姆依播放器、媒體類型和播放或暫停狀態切換動畫。瀏覽器自動切換另行選用，影片也可能被當成音樂。</p>
             <label class="consent-option"><input id="playback-details" type="checkbox" aria-describedby="playback-details-note" />讀取歌曲資訊</label>
-            <p class="privacy-explanation" id="playback-details-note">辨認來源播放器，在唱片封面下顯示歌名與演出者。也可能顯示影片標題，分享螢幕時別人會看見。</p>
+            <p class="privacy-explanation" id="playback-details-note">目前只記住此選擇，尚未讀取歌名。未來可在唱片封面下顯示歌名與演出者。也可能顯示影片標題，分享螢幕時別人會看見。</p>
             <p class="privacy-explanation">只在本機使用，不錄音、不保存播放紀錄，也不傳給番茄鐘。取消勾選並儲存即可撤回。</p>
+            <div id="playback-options" hidden>
+              <p>自動切換</p>
+              <p class="privacy-explanation">一般休息時，Spotify 桌面版連續播放音樂 3 秒，波姆就會變成唱片。</p>
+              <label class="consent-option"><input id="playback-browsers" type="checkbox" />也偵測瀏覽器（選用）</label>
+              <p class="privacy-explanation">包含其他網站。一般影片也可能觸發，這項不會隨「全部同意」開啟。</p>
+              <label for="playback-delay">暫停多久後回到休息（秒，1–300）</label>
+              <input id="playback-delay" type="number" min="1" max="300" required disabled />
+            </div>
             <p id="playback-session-only" class="privacy-explanation" hidden>無法確認安裝狀態，這次選擇只保留到關閉程式。</p>
           </fieldset>
           <p id="privacy-error" role="alert" hidden>部分選擇未能儲存，請重新開啟設定確認並再試一次。</p>

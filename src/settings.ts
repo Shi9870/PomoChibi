@@ -31,6 +31,7 @@ export type SettingsDeps = {
   stage: Pick<AwayStage, "applyProfile">;
   away: Pick<AwayFlow, "setWakeListeners">;
   idle: IdleMonitor;
+  syncMusic(): void;
   playbackConsent: ReturnType<typeof createPlaybackConsent>;
   updates: Updates;
   /** The opening animation: 預覽 plays it where the pet is. */
@@ -128,10 +129,13 @@ export function createSettings(deps: SettingsDeps) {
   const playbackAll = query<HTMLInputElement>("#playback-all");
   const playbackStatus = query<HTMLInputElement>("#playback-status");
   const playbackDetails = query<HTMLInputElement>("#playback-details");
+  const browsers = query<HTMLInputElement>("#playback-browsers");
+  const delay = query<HTMLInputElement>("#playback-delay");
   const privacyError = query<HTMLElement>("#privacy-error");
   query<HTMLElement>("#playback-session-only").hidden = deps.playbackConsent.persistent;
 
   function syncPlaybackAll(): void {
+    query<HTMLElement>("#playback-options").hidden = delay.disabled = !playbackStatus.checked;
     playbackAll.checked = playbackStatus.checked && playbackDetails.checked;
     playbackAll.indeterminate = playbackStatus.checked !== playbackDetails.checked;
   }
@@ -155,6 +159,9 @@ export function createSettings(deps: SettingsDeps) {
     closeContextMenu();
     privacyError.hidden = true;
     const saved = deps.playbackConsent.read();
+    const options = deps.playbackConsent.options();
+    browsers.checked = options?.browsers ?? false;
+    delay.value = String(options?.pauseSeconds ?? 30);
     playbackStatus.checked = saved.status;
     playbackDetails.checked = saved.details;
     syncPlaybackAll();
@@ -172,7 +179,9 @@ export function createSettings(deps: SettingsDeps) {
     if (!privacyForm.reportValidity()) return;
     try {
       idle.saveSettings(consentInput.checked, Number(thresholdInput.value));
-      deps.playbackConsent.save({ status: playbackStatus.checked, details: playbackDetails.checked });
+      deps.playbackConsent.save({ status: playbackStatus.checked, details: playbackDetails.checked },
+        { browsers: browsers.checked, pauseSeconds: Number(delay.value) });
+      deps.syncMusic();
     } catch {
       privacyError.hidden = false;
       privacyError.scrollIntoView({ block: "nearest" });

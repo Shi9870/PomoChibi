@@ -54,6 +54,7 @@ window.__TAURI_INTERNALS__ = {
       "plugin:window|outer_size": { width: 320, height: 280 }, "plugin:window|scale_factor": 1,
       "plugin:window|is_visible": true, get_idle_duration_ms: window.__idleMs || 0,
       // Whether a program keeps the display on (a video playing on screen).
+      playing_music: window.__playing === "browser" && !args?.browsers ? null : window.__playing ?? null,
       display_required: !!window.__displayRequired,
       // What the update server announces: nothing unless the test sets one.
       "plugin:updater|check": window.__update || null,
@@ -441,6 +442,7 @@ async function runPage(call, port, name) {
   await openSettings("privacy");
   await check("playback starts off", selections, [false,false,false,false,false]);
   await js("q('#jump-playback').click();q('#playback-all').click()");
+  await check("browser excluded from select all", "q('#playback-browsers').checked", false);
   await check("playback select all leaves idle alone", selections, [true,false,true,true,false]);
   await js("q('#playback-details').click()");
   await check("playback shows a mixed choice", selections, [false,true,true,false,false]);
@@ -462,6 +464,33 @@ async function runPage(call, port, name) {
   await openSettings("privacy");
   await js("q('#playback-all').click();q('#privacy-settings-form').requestSubmit()"); await sleep(300);
   await check("revoking both removes the playback grant", grants, null);
+
+  await js("window.__playing='spotify'");
+  await openSettings("privacy");
+  await js("q('#playback-status').click();q('#playback-delay').value='2';q('#privacy-settings-form').requestSubmit()");
+  await check("playback waits before switching", "q('#state-name').textContent", "休息中");
+  await check("playback switches to vinyl", "q('#state-name').textContent", "聽音樂中", 6500);
+  await js("rightClick()"); await waitFor("!q('#context-menu').hidden");
+  await js("clickMenu('開始循環')"); await sleep(500);
+  const pollCount = "window.__cmds.filter(c=>c==='playing_music').length";
+  const beforeFocus = await js(pollCount);
+  await sleep(1500);
+  await check("playback polling stops for focus", pollCount, beforeFocus);
+  await check("focus hides automatic vinyl", "q('.vinyl-art').hidden", true);
+  await js("rightClick()"); await waitFor("!q('#context-menu').hidden");
+  await js("clickMenu(menuButtons()[0])");
+  await check("playback rechecks after cycle", "q('#state-name').textContent", "聽音樂中", 6500);
+  await js("window.__playing='browser'");
+  await check("playback ignores browser by default", "q('#state-name').textContent", "休息中", 5500);
+  await openSettings("privacy");
+  await check("playback delay saved", "q('#playback-delay').value", "2");
+  await js("q('#playback-browsers').click();q('#privacy-settings-form').requestSubmit()");
+  await check("playback browser opt in", "q('#state-name').textContent", "聽音樂中", 6500);
+  await openSettings("privacy");
+  await js("q('#playback-status').click();q('#privacy-settings-form').requestSubmit()");
+  await check("playback revocation restores rest", "q('#state-name').textContent", "休息中");
+  await js("window.__playing=null");
+  await sleep(900);
 
   // Settings navigation.
   await openSettings();

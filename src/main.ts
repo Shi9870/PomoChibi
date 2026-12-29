@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 /// <reference path="./env.d.ts" />
+import { createMusicMonitor } from "./musicMonitor";
 import { createPlaybackConsent } from "./playbackConsent";
 import { createVinyl } from "./vinyl";
 import type { RestActivity } from "./contextMenu";
@@ -333,7 +334,21 @@ const updates = createUpdates({
 
 const generation = (window as Window & { pomoConsentGeneration?: number | null }).pomoConsentGeneration ?? null;
 const playbackConsent = createPlaybackConsent(localStorage, generation);
+let monitoringReady = false;
+const musicMonitor = createMusicMonitor({
+  options: () => monitoringReady && !companionHidden && !follow.following() && !cycle.isActive()
+    && mode === "rest" && chosenActivity === "rest" ? playbackConsent.options() : null,
+  query: (browsers) => invoke("playing_music", { browsers }),
+  now: () => performance.now(),
+  changed: () => {
+    if (restActivity() !== null) renderMode(mode);
+  },
+});
 const settings = createSettings({
+  syncMusic() {
+    if (!playbackConsent.read().status) musicMonitor.clearOverride();
+    musicMonitor.sync();
+  },
   playbackConsent,
   popupFocus,
   closeContextMenu: () => menu.close(),
@@ -423,6 +438,8 @@ const menu = createContextMenu({
 // side delete WebView2's files (which can keep old values on disk) and restart.
 async function clearAllData(): Promise<void> {
   playbackConsent.save({ status: false, details: false });
+  musicMonitor.manual(false);
+  musicMonitor.sync();
   localStorage.clear();
   try {
     // A release build restarts here and never returns; a dev build only marks
@@ -514,11 +531,12 @@ function toggleCycle(): void {
 /** 狀態 ›: what the pet does while resting outside a cycle; null during one. */
 function restActivity(): RestActivity | null {
   if (follow.following() || cycle.isActive() || mode !== "rest") return null;
-  return chosenActivity;
+  return musicMonitor.active() ? "music" : chosenActivity;
 }
 
 function chooseRestActivity(activity: RestActivity): void {
   if (restActivity() === null) return;
+  musicMonitor.manual(activity === "rest");
   chosenActivity = activity;
   renderMode(mode);
 }
@@ -533,6 +551,7 @@ function desktopStateNow(): DesktopState {
 }
 
 function updateDesktopAnimation(): void {
+  musicMonitor.sync();
   const state = desktopStateNow();
   if (!companionHidden && state === "rest" && restActivity() === "music") {
     petDrag.cancel();
@@ -744,6 +763,8 @@ async function start(): Promise<void> {
   follow.link(await invoke<string>("pomodoro_link_status").catch(() => "off"));
   pomodoroRun.link(follow.status());
   sendFollow(pomodoroRun.follows(storedFollow()));
+  monitoringReady = true;
+  musicMonitor.sync();
   window.setTimeout(() => void updates.checkAtStartup(), STARTUP_CHECK_DELAY_MS);
   await appWindow.watchMonitors();
 }
