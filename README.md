@@ -8,7 +8,7 @@ PomoChibi 是 Windows 11 的像素桌面夥伴。讀書時，Ryder 會坐在桌�
 
 ## 第一次使用
 
-這個分支的版本是 **0.1.0-beta.2**。已公開的測試版請到 [GitHub 預先發行版](https://github.com/Shi9870/PomoChibi/releases) 下載。執行 `PomoChibi_版本_x64-setup.exe` 安裝，之後從開始功能表開啟；之後的新版可在「設定 → 更新」安裝。需要 Windows 11 x64 和 WebView2 Runtime。
+PomoChibi **0.1.0** 適用於 Windows 11 x64，需要 WebView2 Runtime。從 [GitHub 發布頁](https://github.com/Shi9870/PomoChibi/releases) 下載 `PomoChibi_0.1.0_x64-setup.exe`，安裝後從開始功能表開啟。已安裝 Beta 2 的使用者可從「設定 → 更新」升級，不用先移除舊版。
 
 1. **擺好角色**　拖曳到喜歡的位置。所有操作都在角色身上的右鍵選單。
 2. **開始專注**　右鍵選「開始循環」，先專注 50 分鐘，再休息 10 分鐘，自動交替。再按右鍵選「停止循環」回到休息。時長在「設定 → 專注／休息循環」調整。
