@@ -1,3 +1,4 @@
+import { createClickArt } from "./clickArt.js";
 import { createDragArt } from "./dragArt.js";
 import { isPomoPixel } from "./dragHit.ts";
 
@@ -9,6 +10,7 @@ export function createPetDrag(
   beginMove: () => Promise<Move>,
   refresh: () => void,
   blocked: () => boolean,
+  pose: () => "rest" | "focus" | null,
 ) {
   const canvas = document.createElement("canvas");
   canvas.width = 288;
@@ -20,6 +22,9 @@ export function createPetDrag(
   const ctx = canvas.getContext("2d", { alpha: true, willReadFrequently: true })!;
   let idle: ImageBitmap | undefined;
   let active: { cancel: () => void; held: boolean } | undefined;
+  let sprites: [ImageBitmap, ImageBitmap] | undefined;
+  let previousTap: { kind: number; time: number; mode: string } | undefined;
+
   function begin(e: PointerEvent) {
     if (!idle || blocked() || !e.isPrimary || e.button !== 0) return false;
     const regrabbing = !canvas.hidden;
@@ -72,6 +77,7 @@ export function createPetDrag(
       cancelAnimationFrame(raf);
       if (pet.hasPointerCapture(id)) pet.releasePointerCapture(id);
       delete scene.dataset.grab;
+      delete scene.dataset.reaction;
       canvas.hidden = true;
       refresh();
     }
@@ -136,6 +142,7 @@ export function createPetDrag(
       if (!dragged) {
         if (Math.hypot(dx, dy) < 3) return;
         dragged = true;
+        previousTap = undefined;
         scene.dataset.grab = kind === 1 ? "ryder" : "pomo";
         canvas.hidden = false;
         if (kind === 1)
@@ -157,12 +164,36 @@ export function createPetDrag(
       }
       if (!raf) frame(performance.now());
     }
+    const initialPose = pose();
+    function react() {
+      if (!sprites || !initialPose || initialPose !== pose() || blocked()) return cancel();
+      const start = performance.now();
+      const multi = previousTap?.kind === kind && previousTap.mode === initialPose && start - previousTap.time < 500;
+      previousTap = multi ? undefined : { kind, mode: initialPose, time: start };
+      const focus = initialPose === "focus";
+      const draw = createClickArt(ctx, sprites[0], sprites[1], focus, kind, multi, Math.max(-1, Math.min(1, (px - 64) / 32)));
+      scene.dataset.reaction = focus ? (kind === 1 ? "shh" : "roll")
+        : kind === 1 ? (multi ? "scratch" : "wave") : (multi ? "puff" : "bounce");
+      canvas.style.width = 288 * scale + "px";
+      canvas.style.height = 294 * scale + "px";
+      canvas.style.left = bounds.left - 80 * scale + "px";
+      canvas.style.top = bounds.top - 83 * scale + "px";
+      canvas.hidden = false;
+      function animate(now: number) {
+        if (active !== session) return;
+        if (blocked() || initialPose !== pose() || !draw(Math.max(0, now - start) / 1000)) return cancel();
+        refresh();
+        raf = requestAnimationFrame(animate);
+      }
+      animate(start);
+    }
     function release(ev: PointerEvent) {
       if (ev.pointerId !== id || !session.held) return;
       if (ev.type === "pointerup") update(ev);
       session.held = false;
       if (!dragged) {
-        cancel();
+        if (ev.type === "pointerup") react();
+        else cancel();
         return;
       }
       art.drop();
@@ -187,6 +218,9 @@ export function createPetDrag(
     canvas,
     ready: (sprite: ImageBitmap) => {
       idle = sprite;
+    },
+    clickReady: (rest: ImageBitmap, focus: ImageBitmap) => {
+      sprites = [rest, focus];
     },
     holding: () => !!active?.held,
     cancel: () => active?.cancel(),

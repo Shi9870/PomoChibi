@@ -172,3 +172,5 @@ button { font: inherit; color: inherit; }
 .drag-art { position: absolute; cursor: grab; touch-action: none; image-rendering: pixelated; }
 .scene[data-grab] :is(.pet-art, .speech, .status-label) { opacity: 0; transition: none; pointer-events: none; }
 .scene[data-grab] .pet-art { cursor: grabbing; }
+.scene[data-reaction] .pet-art { opacity: 0; pointer-events: none; }
+.scene[data-reaction] .drag-art { filter: drop-shadow(0 5px 0 rgba(53, 38, 58, .12)); }

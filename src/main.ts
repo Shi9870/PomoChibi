@@ -569,7 +569,14 @@ void packReady
         drawPetFrame(frame);
       }
     }, "rest");
-    if (loaded.name === "Ryder OC" && loaded.frameSize === 128) petDrag.ready(frames.idle[0]);
+    if (loaded.name === "Ryder OC" && loaded.frameSize === 128) {
+      petDrag.ready(frames.idle[0]);
+      // The regular focus clip already includes Pomo. Use the solo reference
+      // for reactions so the sleeping companion can roll independently.
+      if (frames.rest?.[0]) void createFrameLoader(loaded)("focus/00.png")
+        .then((study) => petDrag.clickReady(frames.rest[0], study))
+        .catch(() => console.warn("Click poses unavailable"));
+    }
     const buddy = companionRenderer(loaded, frames, await sheet, petContext, drawPetFrame, () => reducedMotionQuery.matches);
     desktopPlayer = createDesktopPlayer(loaded, frames, buddy.show, {
       onStop: buddy.stop,
@@ -636,6 +643,11 @@ const petDrag = createPetDrag(
   scene, petCanvas, petContext, appWindow.beginPetMove, () => clickThrough.refresh(),
   () => companionHidden || mode === "away" || away.isTransitioning() || reducedMotionQuery.matches ||
     !contextMenuElement.hidden || scene.hasAttribute("data-outro") || !!document.querySelector("dialog[open]"),
+  () => {
+    const state = desktopStateNow();
+    if (state === "focus") return "focus";
+    return state === "rest" || state === "rest-short" || state === "rest-long" ? "rest" : null;
+  },
 );
 
 // While the pet is dragged, Windows moves the window and the page may see the
