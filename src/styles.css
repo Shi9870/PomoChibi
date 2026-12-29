@@ -167,3 +167,8 @@ button { font: inherit; color: inherit; }
   .desktop-stage { padding-bottom: 70px; }
   .pet-art { width: var(--pet-size, 128px); height: var(--pet-size, 128px); }
 }
+
+/* The normal player continues on its own clock underneath the gesture. */
+.drag-art { position: absolute; cursor: grab; touch-action: none; image-rendering: pixelated; }
+.scene[data-grab] :is(.pet-art, .speech, .status-label) { opacity: 0; transition: none; pointer-events: none; }
+.scene[data-grab] .pet-art { cursor: grabbing; }

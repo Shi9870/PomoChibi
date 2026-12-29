@@ -294,7 +294,26 @@ async function runPage(call, port, name) {
   const solid = JSON.parse(await js("JSON.stringify(petPoint(true))"));
   await js(`setCursor(${JSON.stringify(solid)})`);
   await mouse("mouseMoved", solid); await mouse("mousePressed", solid); await mouse("mouseReleased", solid);
-  await check("pet pixel starts a drag", "(window.__cmds || []).includes('plugin:window|start_dragging')", true);
+  await check("click alone leaves the resting pose intact", "q('.drag-art').hidden", true);
+  const dragTo = async (x,y) => call("Input.dispatchMouseEvent", {type:"mouseMoved",x,y,buttons:1,button:"left"});
+  const beforePull = await js("window.__geometry.length");
+  const buddy = await js("(()=>{const b=q('#pet-canvas').getBoundingClientRect();return {x:b.x+21,y:b.y+116}})()");
+  await mouse("mouseMoved",buddy);await mouse("mousePressed",buddy);
+  await dragTo(buddy.x+88,buddy.y-90);
+  await check("Pomo stretches without moving the desktop", "q('#scene').dataset.grab + '/' + (alphaCount(q('.drag-art'))>500)", "pomo/true");
+  await mouse("mouseReleased",{x:buddy.x+88,y:buddy.y-90});
+  await check("Pomo returns and normal animation resumes", "q('.drag-art').hidden",true,2000);
+  await check("only the companion stretched", "window.__geometry.length", beforePull);
+  await mouse("mouseMoved",solid);await mouse("mousePressed",solid);
+  await dragTo(solid.x+20,solid.y-5);
+  await check("Ryder grabs the window", "q('#scene').dataset.grab + '/' + lastIgnore()", "ryder/false");
+  await sleep(220);
+  for(let i=1;i<=5;i++){await dragTo(solid.x+20,solid.y-5-12*i);await sleep(16)}
+  await mouse("mouseReleased",{x:solid.x+20,y:solid.y-65});
+  await check("upward throw opens Pomo's canopy", "q('.drag-art').dataset.canopy", "open",1500);
+  await check("landing restores the desktop", "q('.drag-art').hidden && !q('#scene').dataset.grab",true,4000);
+  await check("Ryder moved the desktop window", "window.__geometry.slice(" + beforePull + ").some(g=>g.startsWith('set_position'))",true);
+
   await js("setCursor({ x: 5, y: 5 })");
   await mouse("mouseMoved", { x: 5, y: 5 }); await sleep(300);
   await check("empty corner lets clicks through", "lastIgnore()", true);

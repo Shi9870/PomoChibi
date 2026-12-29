@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 /// <reference path="./env.d.ts" />
+import { createPetDrag } from "./petDrag";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { check as checkForUpdate } from "@tauri-apps/plugin-updater";
@@ -366,6 +367,7 @@ const menu = createContextMenu({
   appWindow: {
     ...appWindow,
     async hide() {
+      petDrag.cancel();
       await appWindow.hide();
       companionHidden = true;
       follow.setHidden(true);
@@ -567,6 +569,7 @@ void packReady
         drawPetFrame(frame);
       }
     }, "rest");
+    if (loaded.name === "Ryder OC" && loaded.frameSize === 128) petDrag.ready(frames.idle[0]);
     const buddy = companionRenderer(loaded, frames, await sheet, petContext, drawPetFrame, () => reducedMotionQuery.matches);
     desktopPlayer = createDesktopPlayer(loaded, frames, buddy.show, {
       onStop: buddy.stop,
@@ -593,16 +596,17 @@ const SOLID_ELEMENTS = ".status-label, .speech, .context-menu, dialog, .startup-
 const PET_MARGIN_PX = 2;
 
 function petPixelAt(x: number, y: number): boolean {
-  const rect = petCanvas.getBoundingClientRect();
+  const canvas = petDrag.canvas.hidden ? petCanvas : petDrag.canvas;
+  const rect = canvas.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return false;
-  const px = Math.floor((x - rect.left) * petCanvas.width / rect.width);
-  const py = Math.floor((y - rect.top) * petCanvas.height / rect.height);
+  const px = Math.floor((x - rect.left) * canvas.width / rect.width);
+  const py = Math.floor((y - rect.top) * canvas.height / rect.height);
   const left = Math.max(0, px - PET_MARGIN_PX);
   const top = Math.max(0, py - PET_MARGIN_PX);
-  const right = Math.min(petCanvas.width, px + PET_MARGIN_PX + 1);
-  const bottom = Math.min(petCanvas.height, py + PET_MARGIN_PX + 1);
+  const right = Math.min(canvas.width, px + PET_MARGIN_PX + 1);
+  const bottom = Math.min(canvas.height, py + PET_MARGIN_PX + 1);
   if (right <= left || bottom <= top) return false;
-  const { data } = petContext.getImageData(left, top, right - left, bottom - top);
+  const { data } = canvas.getContext("2d")!.getImageData(left, top, right - left, bottom - top);
   for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
   return false;
 }
@@ -611,12 +615,12 @@ function hitTest({ x, y }: Point): Hit {
   if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return null;
   const element = document.elementFromPoint(x, y);
   if (!element) return null;
-  if (element === petCanvas) return petPixelAt(x, y) ? "pet" : null;
+  if (element === petCanvas || element === petDrag.canvas) return petPixelAt(x, y) ? "pet" : null;
   return element.closest(SOLID_ELEMENTS) ? "ui" : null;
 }
 
 const clickThrough = createClickThrough({
-  capturesAll: () => mode === "away" || away.isTransitioning() || !contextMenuElement.hidden ||
+  capturesAll: () => petDrag.holding() || mode === "away" || away.isTransitioning() || !contextMenuElement.hidden ||
     document.querySelector("dialog[open]") !== null,
   hitTest,
   setClickThrough: (enabled) => invoke("set_click_through", { enabled }),
@@ -627,6 +631,12 @@ void listen<[number, number]>("cursor-over-window", ({ payload: [x, y] }) => {
   const scale = window.devicePixelRatio || 1;
   clickThrough.cursor({ x: x / scale, y: y / scale });
 });
+
+const petDrag = createPetDrag(
+  scene, petCanvas, petContext, appWindow.beginPetMove, () => clickThrough.refresh(),
+  () => companionHidden || mode === "away" || away.isTransitioning() || reducedMotionQuery.matches ||
+    !contextMenuElement.hidden || scene.hasAttribute("data-outro") || !!document.querySelector("dialog[open]"),
+);
 
 // While the pet is dragged, Windows moves the window and the page may see the
 // pointer leave; keep taking input until the pointer moves again.
@@ -652,14 +662,17 @@ new MutationObserver(() => {
 // Hidden text lets clicks through once it has faded out.
 scene.addEventListener("transitionend", () => clickThrough.refresh());
 
-petCanvas.addEventListener("pointerdown", (event) => {
+function startPetDrag(event: PointerEvent) {
   if (event.button !== 0 || mode === "away") return;
   // A click on the transparent surroundings of the pet would have gone through.
   if (!petPixelAt(event.clientX, event.clientY)) return;
   event.preventDefault();
+  if (petDrag.begin(event)) return;
   dragging = true;
   void appWindow.startDragging();
-});
+}
+petCanvas.addEventListener("pointerdown", startPetDrag);
+petDrag.canvas.addEventListener("pointerdown", startPetDrag);
 
 async function start(): Promise<void> {
   // Started by hand, at sign-in or after clearing all data: open with the

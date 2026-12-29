@@ -410,3 +410,23 @@ test("the hidden startup window is still shown if placement fails", async (t) =>
   assert.equal(win.calls.at(-1)[0], "show");
   assert.deepEqual(win.moves, []);
 });
+
+test("drag deltas scale from the original position and stop on away transition", async (t) => {
+  const win = fixture(t);
+  window.devicePixelRatio = 1.5;
+  win.position = { x: 200, y: 200 };
+  const drag = await win.manager.beginPetMove();
+  await drag(30, 50);
+  await drag(40, 60);
+  assert.deepEqual(win.position, { x: 260, y: 290 });
+  win.mode = "transition";
+  await drag(80, 90);
+  assert.equal(win.moves.length, 2);
+});
+
+test("dragging near an edge keeps a grip without jumping to the center", async (t) => {
+  const win = fixture(t);
+  const drag = await win.manager.beginPetMove();
+  await drag(-210, 230);
+  assert.deepEqual(win.position, { x: -192, y: 230 });
+});

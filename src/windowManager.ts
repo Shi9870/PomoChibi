@@ -306,6 +306,24 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
     return { ...visible, windowWidth: width, windowHeight: height };
   }
 
+  // A drag is scoped to one desktop gesture. Use the same physical
+  // coordinates as onMoved and constrain the pet, not the transparent window.
+  async function beginPetMove() {
+    const [origin, monitors, primary] = await Promise.all([
+      appWindow.outerPosition(), availableMonitors(), primaryMonitor(),
+    ]);
+    const scale = window.devicePixelRatio || 1;
+    const rect = getDragBounds();
+    return async (dx: number, dy: number) => {
+      if (getMode() !== "desktop") return;
+      const next = new PhysicalPosition(origin.x + Math.round(dx * scale), origin.y + Math.round(dy * scale));
+      const bounded = primary && monitors.length
+        ? reachablePosition(next, rect, monitors, primary, windowSize, scale)
+        : next;
+      await appWindow.setPosition(bounded);
+    };
+  }
+
   async function hide(): Promise<void> {
     await appWindow.setFocusable(false);
     await appWindow.hide();
@@ -326,6 +344,7 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
     isVisible: () => appWindow.isVisible(),
     setFocusable: (value: boolean) => appWindow.setFocusable(value),
     focus: () => appWindow.setFocus(),
+    beginPetMove,
     startDragging: () => appWindow.startDragging(),
     close: () => appWindow.close(),
   };
