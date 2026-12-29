@@ -1,15 +1,15 @@
 {
-  "version": "0.1.0-beta.2",
-  "notes": "波姆加入桌面陪伴、紙飛機追逐、喝水、走動、伸懶腰，以及五種暫離情境和回程。\n可選擇跟隨 Study Assistant 番茄鐘，同步專注、休息、暫停與離開。獨立使用仍可照常操作。\n跟隨時也能到「設定 → 暫離告示」修改文字。吃飯、洗澡、如廁會顯示對應的告示，「其他」使用自訂預設牌。自動暫離和原因不明時不顯示自訂文字。\n右鍵選單改為點擊展開，靠近螢幕邊緣時可按「返回」切回主選單。",
-  "pub_date": "2026-12-28T11:53:05Z",
+  "version": "0.1.0",
+  "notes": "PomoChibi 首個正式版。從 Beta 2 升級，功能和操作方式維持不變，原有設定和暫離告示會保留。",
+  "pub_date": "2026-12-29T15:05:38Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTVjRYRnZlRnN0d01rY3RGaTlvMEZ5dEliSGx2STZtd3hadUhKdFNkMm1YbEVNSFBOUkg3MTg3LzdvWXhrdmRyYkN0bUQ5TjBPTHNXUDJOMFphOVJNdWc3eTBXaFM1emdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDU4MDk1CWZpbGU6UG9tb0NoaWJpXzAuMS4wLWJldGEuMl94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYmV0YS4yCndKcnQxQ0oydld6MERXTGZ2MTVpRHF3YVhlblNpcnRlTWhkWlFCbXQ2aWFxM2IwY3VIeExPTERxL0hLMkMvakc2YTJsQlpTdkxaOVEweEtkenFTV0NBPT0K",
-      "url": "https://github.com/Shi9870/PomoChibi/releases/download/v0.1.0-beta.2/PomoChibi_0.1.0-beta.2_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTVjRYRnZlRnN0d0k0c2pPRE1IanI5VmtSamsxR1IyVjJIRXk5aUFLOG9OOHNNZnFkc1JxRUw3YXpoMVFJcHdEMlk0U0x5OW9mWFU3TUJjQ3UrWDBxN29BbmQ2cmxmQndnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTU1OTI1CWZpbGU6UG9tb0NoaWJpXzAuMS4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjEuMAppcUZub1d5VWw1cG9FanpvSmd5T1crQUVmRlJtTEg4Q1JteHhidVk2MEp4ZlBhZW83RFNDWCthOFNvOURWeFJYd0t3cGt6QUJod09FNHZzVURMajZEdz09Cg==",
+      "url": "https://github.com/Shi9870/PomoChibi/releases/download/v0.1.0/PomoChibi_0.1.0_x64-setup.exe"
     },
     "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTVjRYRnZlRnN0d01rY3RGaTlvMEZ5dEliSGx2STZtd3hadUhKdFNkMm1YbEVNSFBOUkg3MTg3LzdvWXhrdmRyYkN0bUQ5TjBPTHNXUDJOMFphOVJNdWc3eTBXaFM1emdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDU4MDk1CWZpbGU6UG9tb0NoaWJpXzAuMS4wLWJldGEuMl94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYmV0YS4yCndKcnQxQ0oydld6MERXTGZ2MTVpRHF3YVhlblNpcnRlTWhkWlFCbXQ2aWFxM2IwY3VIeExPTERxL0hLMkMvakc2YTJsQlpTdkxaOVEweEtkenFTV0NBPT0K",
-      "url": "https://github.com/Shi9870/PomoChibi/releases/download/v0.1.0-beta.2/PomoChibi_0.1.0-beta.2_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTVjRYRnZlRnN0d0k0c2pPRE1IanI5VmtSamsxR1IyVjJIRXk5aUFLOG9OOHNNZnFkc1JxRUw3YXpoMVFJcHdEMlk0U0x5OW9mWFU3TUJjQ3UrWDBxN29BbmQ2cmxmQndnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTU1OTI1CWZpbGU6UG9tb0NoaWJpXzAuMS4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjEuMAppcUZub1d5VWw1cG9FanpvSmd5T1crQUVmRlJtTEg4Q1JteHhidVk2MEp4ZlBhZW83RFNDWCthOFNvOURWeFJYd0t3cGt6QUJod09FNHZzVURMajZEdz09Cg==",
+      "url": "https://github.com/Shi9870/PomoChibi/releases/download/v0.1.0/PomoChibi_0.1.0_x64-setup.exe"
     }
   }
 }
