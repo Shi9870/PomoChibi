@@ -126,6 +126,9 @@ function edgePath() {
 async function launchEdge() {
   const profile = join(work, "edge-profile");
   const edge = spawn(edgePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+    // Keep the isolated renderer running even if Edge opens another tab.
+    "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding", "--disable-features=CalculateNativeWinOcclusion",
     "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
   const portFile = join(profile, "DevToolsActivePort");
   for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
@@ -266,6 +269,8 @@ async function runPage(call, port, name) {
   const canvasDrawn = (selector, min) => `alphaCount(q('${selector}')) > ${min}`;
 
   console.log(`== ${name}`);
+  // Hidden tabs can defer dialog close events and stall settings navigation.
+  await call("Page.bringToFront");
   await call("Page.navigate", { url: `http://127.0.0.1:${port}/index.html` });
   await sleep(2000);
   await js(PAGE_HELPERS);
