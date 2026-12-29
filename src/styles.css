@@ -169,6 +169,7 @@ button { font: inherit; color: inherit; }
 }
 
 /* The normal player continues on its own clock underneath the gesture. */
+.vinyl-art { height: var(--pet-size, 128px); width: auto; aspect-ratio: 224 / 128; cursor: grab; touch-action: none; image-rendering: pixelated; }
 .drag-art { position: absolute; cursor: grab; touch-action: none; image-rendering: pixelated; }
 .scene[data-grab] :is(.pet-art, .speech, .status-label) { opacity: 0; transition: none; pointer-events: none; }
 .scene[data-grab] .pet-art { cursor: grabbing; }

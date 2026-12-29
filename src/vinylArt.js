@@ -1,0 +1,316 @@
+// Dusk sleeve and Pomo share the 128 px sprite grid. Only the record
+// rotates. Project the grooves and face onto the ellipse before rasterizing.
+export function createVinylArt(canvas) {
+  const g = canvas.getContext("2d", { willReadFrequently: true }),
+    sprite = document.createElement("canvas"),
+    c = sprite.getContext("2d"),
+    sky = document.createElement("canvas");
+  sprite.width = sprite.height = 128;
+  sky.width = 256;
+  sky.height = 156;
+  const bg = sky.getContext("2d");
+  const { round: R, floor, sin, cos, hypot, atan2, PI, min, max, exp, abs } = Math,
+    tau = 2 * PI;
+  const clamp = (x, a = 0, b = 1) => max(a, min(x, b)),
+    mix = (a, b, u) => a + (b - a) * u,
+    smooth = (u) => ((u = clamp(u)), u * u * (3 - 2 * u)),
+    step = (a, b, x) => smooth((x - a) / (b - a));
+  const ink = "#1c1b29",
+    rim = "#ffeacc",
+    coral = "#ff8152",
+    lemon = "#ffcd75",
+    mint = "#87e0cf";
+  function rect(ctx, x, y, w, h, k) {
+    ctx.fillStyle = k;
+    ctx.fillRect(R(x), R(y), R(w), R(h));
+  }
+  function oval(ctx, x, y, w, h, k) {
+    w = R(w);
+    h = R(h);
+    for (let i = -h; i <= h; i++) {
+      let d = R(w * Math.sqrt(max(0, 1 - (i / (h + 0.35)) ** 2)));
+      rect(ctx, x - d, y + i, 2 * d + 1, 1, k);
+    }
+  }
+  const box = (...a) => rect(c, ...a),
+    dot = (...a) => oval(c, ...a);
+  function star(ctx, x, y, k, r = 2) {
+    rect(ctx, x - r, y, 2 * r + 1, 1, k);
+    rect(ctx, x, y - r, 1, 2 * r + 1, k);
+  }
+  function skyline() {
+    let grad = bg.createLinearGradient(0, 0, 0, 140);
+    ["#594c83", "#ae688e", "#fb987d", "#ffcd88"].forEach((col, i) => grad.addColorStop(i / 3, col));
+    bg.fillStyle = grad;
+    bg.fillRect(0, 0, 256, 156);
+    let seed = 72;
+    const rand = (n) => (seed = (seed * 16807) % 2147483647) % n;
+    for (let i = 0; i < 42; i++) {
+      let x = rand(256),
+        y = rand(55);
+      if (i % 9) rect(bg, x, y, 1, 1, "#ffccaf");
+      else star(bg, x, y, "#ffe5bd", 1);
+    }
+    oval(bg, 43, 70, 21, 21, "#ffdda0");
+    oval(bg, 43, 70, 19, 19, "#ffefb5");
+    for (let [x, y] of [
+      [4, 55],
+      [39, 79],
+      [188, 56],
+      [224, 32],
+      [86, 18],
+    ]) {
+      for (let [a, b, w] of [
+        [-25, 0, 52],
+        [-14, -3, 31],
+        [-8, -5, 13],
+        [-33, 3, 11],
+      ])
+        rect(bg, x + a, y + b, w, 3, y > 40 ? "#ffbc99" : "#ca81a1");
+    }
+    for (let layer = 0; layer < 3; layer++) {
+      for (let x = -3; x < 256;) {
+        let w = 8 + rand(14),
+          y = 103 + layer * 11 - rand(22) + R(11 * sin((x / 256) * PI));
+        let color = ["#c37488", "#855576", "#493d63"][layer];
+        rect(bg, x, y, w, 156 - y, color);
+        if (rand(2)) {
+          rect(bg, x + 2, y - 3, w - 6, 3, color);
+          rect(bg, x + 4, y - 8, 1, 7, color);
+        }
+        for (let i = x + 2; i < x + w - 2; i += 4)
+          for (let j = y + 4; j < 143; j += 6)
+            if (!rand(3)) rect(bg, i, j, 2, 3, layer === 2 ? "#fdaa76" : "#ffb386");
+        x += w + 1;
+      }
+    }
+    rect(bg, 0, 134, 256, 22, "#39304e");
+    rect(bg, 0, 134, 256, 2, "#ffb278");
+    rect(bg, 0, 136, 256, 3, "#9b5665");
+    rect(bg, 0, 139, 256, 2, "#302940");
+    for (let x of [6, 244]) {
+      rect(bg, x, 129, 9, 5, "#2e2743");
+      rect(bg, x - 1, 127, 11, 2, "#413357");
+      for (let i = -2; i <= 2; i++) {
+        let l = 9 + rand(12);
+        for (let y = 0; y < l; y++) rect(bg, x + 3 + i * y * 0.29, 127 - y, 2, 1, "#312a49");
+        oval(bg, x + 4 + i * l * 0.29, 127 - l, 2, 4, "#312a49");
+      }
+    }
+  }
+  skyline();
+  const art = document.createElement("canvas");
+  art.width = 288;
+  art.height = 192;
+  const a = art.getContext("2d");
+  a.imageSmoothingEnabled = false;
+  function block(x, y, w, h, k) {
+    rect(a, x, y, w, h, k);
+  }
+
+  block(47, 44, 114, 114, "#161321");
+  block(44, 40, 114, 114, "#a75b5d");
+  block(43, 38, 114, 114, rim);
+  block(45, 40, 110, 110, ink);
+  a.drawImage(sky, 0, 0, 132, 132, 46, 41, 108, 108);
+  block(48, 41, 1, 108, "#ffb683");
+  block(50, 41, 1, 108, "#33213b");
+  const glyph = {
+    D: ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+    U: ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+    S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+    K: ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+  };
+  for (let [n, ch] of [..."DUSK"].entries())
+    glyph[ch].forEach((row, j) =>
+      [...row].forEach((v, i) => {
+        if (v === "1") block(57 + n * 12 + 2 * i, 50 + j * 2, 2, 2, rim);
+      }),
+    );
+  block(57, 68, 31, 1, lemon);
+  block(90, 68, 3, 1, lemon);
+  for (let [x, y] of [
+    [135, 55],
+    [114, 86],
+    [65, 75],
+    [102, 103],
+  ])
+    star(a, x, y, rim, 1);
+  block(51, 134, 103, 15, "#2b223e");
+  block(51, 134, 103, 1, coral);
+  for (let j = 0; j < 21; j++)
+    block(58 + j * 2, 138, 1 + (j % 2), 3 + ((j * 13) % 5), j % 3 ? rim : "#e79488");
+  for (let i = 0; i < 3; i++) oval(a, 128 + 9 * i, 142, 3, 3, [lemon, coral, mint][i]);
+
+  let arm = [],
+    notes = [],
+    time = 0,
+    blink = 1.18,
+    nextNote = 4.2;
+  const duration = 3.45;
+  function faceClosed() {
+    return time - blink >= 0 && time - blink < 0.14;
+  }
+  function note(x, y, k, kind) {
+    x = R(x);
+    y = R(y);
+    box(x + 2, y - 7, 1, 8, k);
+    dot(x, y, 2, 1, k);
+    if (kind === 0) box(x - 1, y, 2, 1, "#91577b");
+    if (kind === 2) {
+      box(x + 3, y - 6, 2, 2, k);
+      box(x + 5, y - 5, 1, 3, k);
+    }
+  }
+
+  return function draw(p, angle, dt) {
+    time += dt;
+    if (time > blink + 0.15) blink = time + 3 + Math.random() * 5;
+
+    if (p === duration && dt > 0 && time > nextNote) {
+      let n = {
+        x: 85,
+        y: 47,
+        phase: Math.random() * 3,
+        start: time,
+        color: rim,
+        kind: floor(Math.random() * 3),
+      };
+      notes.push(n);
+      if (Math.random() < 0.42)
+        notes.push({ ...n, x: 96, y: 43, start: time + 0.42, color: lemon, kind: (n.kind + 1) % 3 });
+      nextNote = time + 5 + Math.random() * 7;
+    }
+    notes = notes.filter((n) => time - n.start < 2.6);
+
+    c.clearRect(0, 0, 128, 128);
+    const charge = step(0.24, 0.74, p) - step(0.77, 1.05, p),
+      flight = sin(PI * clamp((p - 0.73) / 1.21)),
+      squish = sin(PI * clamp((p - 1.77) / 0.56)),
+      disc = step(1.19, 2.14, p),
+      reach = step(1.82, 2.81, p),
+      drop = step(2.84, 3.37, p);
+    let x = 64,
+      y = R(mix(88, 69, disc) - flight * 32 + charge * 6 + squish * 6 + sin(time * 2.35) * (1 - disc));
+    const w = R(mix(23, 48, disc) + charge * 6 + squish * 4 - 4 * flight),
+      h = R(mix(17, 30, disc) - 6 * charge - 5 * squish + flight * 5),
+      thick = R(5 * disc);
+    let closed = faceClosed() || charge > 0.65 || squish > 0.76,
+      show = step(1.64, 2.25, p);
+
+    // A flexible tail grows from the back rim. Its tip descends independently.
+    arm = [];
+    const A = [x + (0.74 + 0.16 * reach) * w, y - (0.52 - 0.31 * reach) * h],
+      B = [mix(x + w + 8, 137, reach), y - 15 - 8 * reach],
+      C = [mix(x + w + 6, 111, reach), mix(y - 17, 2, reach)],
+      D = [mix(x + w + 11, 96, reach), mix(y - 12 + sin(time * 4) * 3, 44 + drop * 18, reach)];
+    for (let i = 0; i <= 60; i++) {
+      const u = i / 60,
+        v = 1 - u,
+        point = [0, 1].map((j) =>
+          R(A[j] * v ** 3 + 3 * B[j] * v * v * u + 3 * C[j] * v * u * u + D[j] * u ** 3),
+        );
+      arm.push([...point, R(mix(5, 2.5, reach) + 2 * u ** 7 + 1.6 * v ** 5)]);
+    }
+    function tail(from, to) {
+      for (let j of [1, 0])
+        for (let i = from; i <= to; i++) {
+          const [a, b, r] = arm[i];
+          dot(a, b, r + j, r + j, j ? rim : ink);
+        }
+    }
+    tail(0, 60);
+    dot(x, y + thick, w + 1, h + 1, rim);
+    dot(x, y, w + 1, h + 1, rim);
+    dot(x, y + thick, w, h, ink);
+    if (thick > 2) {
+      dot(x, y + thick - 2, w, h, "#4e425f");
+      dot(x, y + thick - 3, w, h, "#29243c");
+    }
+    dot(x, y, w, h, ink);
+    const ca = cos(angle),
+      sa = sin(angle),
+      ratio = h / w;
+    if (show > 0) {
+      const radius = R(w * show);
+      for (let j = -h; j <= h; j++)
+        for (let i = -w; i <= w; i++) {
+          let z = j / ratio,
+            r = hypot(i, z);
+          if (r > radius - 0.45) continue;
+          let a = atan2(z, i),
+            phi = a - angle,
+            shine = max(0, cos(2 * a + 1.57)) ** 6,
+            gloss = max(0, cos(2 * phi - 0.55)) ** 12;
+          let k = ink;
+          if (r > 19) {
+            let groove = floor((r + 1.1 * sin(phi)) % 4) === 0;
+            let light = shine * 0.78 + gloss * 0.43;
+            k =
+              light > 0.79
+                ? groove
+                  ? "#9c8296"
+                  : "#645572"
+                : light > 0.52
+                  ? groove
+                    ? "#756582"
+                    : "#473f5d"
+                  : light > 0.24
+                    ? groove
+                      ? "#554963"
+                      : "#322f48"
+                    : groove
+                      ? "#3a354e"
+                      : ink;
+            if (r > w - 2) k = "#1c1b29";
+            if (r > 39 && r < 43 && cos(phi * 3) > 0.992) k = "#ba8c80";
+          } else if (r > 17) k = coral;
+          else if (r > 15.5) k = lemon;
+          box(x + i, y + j, 1, 1, k);
+        }
+    }
+    if (disc < 0.75) {
+      box(x - 12, y - h + 4, 7, 2, "#49496a");
+      box(x - 15, y - h + 6, 3, 2, "#49496a");
+    }
+    // Project the eyes and mouth onto the disc, with no interpolated edges.
+    const scale = mix(1, ratio, disc),
+      size = 1 - 0.12 * disc;
+    for (let j = -12; j <= 12; j++)
+      for (let i = -15; i <= 15; i++) {
+        let u = R((i * ca + (j / scale) * sa) / size),
+          v = R((-i * sa + (j / scale) * ca) / size);
+        let k = null;
+        if (closed ? abs(abs(u) - 7) <= 3 && v === -1 : abs(abs(u) - 7) <= 1 && v >= -5 && v <= 1) k = rim;
+        if (abs(abs(u) - 10) < 2 && v === 3) k = "#ef8d83";
+        if ((abs(u) <= 2 && (v === 4 || v === 5)) || (abs(u) === 3 && (v === 3 || v === 4))) k = coral;
+        if (k) box(x + i, y + j, 1, 1, k);
+      }
+    if (reach > 0.08) {
+      tail(16, 60);
+      for (let i = 11; i <= 16; i++) dot(arm[i][0], arm[i][1], arm[i][2], arm[i][2], ink);
+      let [ex, ey] = arm[60];
+      if (reach > 0.55) {
+        box(ex - 4, ey + 2, 3, 6, rim);
+        box(ex - 3, ey + 3, 1, 4, ink);
+        box(ex - 5, ey + 7, 3, 2, coral);
+        box(ex - 3, ey - 2, 7, 4, lemon);
+        box(ex - 3, ey, 7, 2, coral);
+        box(ex - 1, ey - 1, 3, 1, rim);
+      }
+    }
+    if (p > 3.32 && p < 3.45) star(c, 86, 66, rim, 2);
+    for (let n of notes) {
+      let t = (time - n.start) / 2.6;
+      if (t < 0 || t >= 1) continue;
+      c.globalAlpha = step(0, 0.1, t) * (1 - step(0.7, 1, t));
+      note(n.x + 7 * sin(t * 4 + n.phase), n.y - 36 * t, n.color, n.kind);
+      c.globalAlpha = 1;
+    }
+
+    g.clearRect(0, 0, 224, 128);
+    g.drawImage(sprite, R(94 + 98 * step(0.24, 2.38, p)) - 96, 1);
+    g.drawImage(art, -32, -32);
+    return arm;
+  };
+}

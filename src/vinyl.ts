@@ -1,0 +1,186 @@
+import { createVinylArt } from "./vinylArt.js";
+
+const DURATION = 3.45;
+const TAU = 2 * Math.PI;
+const SPEED = TAU / 5;
+type Grip = {
+  id: number;
+  spin: boolean;
+  x: number;
+  y: number;
+  last: number;
+  phi: number | null;
+};
+
+export function createVinyl(
+  pet: HTMLCanvasElement,
+  refresh: () => void,
+  startMove: () => void,
+  reduced: () => boolean,
+  afterExit: () => void,
+) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 224;
+  canvas.height = 128;
+  canvas.className = "vinyl-art";
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", "聽音樂中的波姆，撥動外圈旋轉，拖曳中央或尾巴移動");
+  canvas.hidden = true;
+  pet.after(canvas);
+  let draw: ReturnType<typeof createVinylArt> | undefined;
+  let tail: [number, number, number][] = [];
+  let progress = 0,
+    angle = 0,
+    speed = 0,
+    previous = 0,
+    raf = 0;
+  let leaving = false;
+  let grip: Grip | null = null;
+
+  function release() {
+    const held = grip;
+    grip = null;
+    if (held && canvas.hasPointerCapture(held.id)) canvas.releasePointerCapture(held.id);
+    canvas.style.cursor = "grab";
+    if (held) refresh();
+  }
+
+  function hide() {
+    cancelAnimationFrame(raf);
+    release();
+    canvas.hidden = true;
+    pet.hidden = false;
+    leaving = false;
+    draw = undefined;
+    refresh();
+  }
+
+  function frame(now: number) {
+    const dt = Math.min(0.09, (now - previous) / 1000);
+    // Keep pixel art at 24–30 fps, but follow a user's hand at display speed.
+    if (!grip && dt < 0.032) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    previous = now;
+    if (leaving) {
+      progress -= dt;
+      if (progress <= 0) {
+        hide();
+        afterExit();
+        return;
+      }
+      angle *= Math.exp(-dt * 6);
+    } else {
+      progress = Math.min(DURATION, progress + dt);
+      if (grip?.spin) {
+        if (now - grip.last > 85) speed *= Math.exp(-dt * 22);
+      } else {
+        const ramp = Math.max(0, (progress - 3.08) / (DURATION - 3.08));
+        const target = SPEED * ramp * ramp * (3 - 2 * ramp);
+        speed = target + (speed - target) * Math.exp(-dt * (Math.abs(speed) > 2 ? 1.8 : 3.1));
+        angle = (angle + speed * dt) % TAU;
+      }
+    }
+    tail = draw!(progress, angle, dt);
+    refresh();
+    raf = requestAnimationFrame(frame);
+  }
+
+  function show() {
+    cancelAnimationFrame(raf);
+    if (canvas.hidden) {
+      progress = angle = speed = 0;
+      draw = createVinylArt(canvas);
+    }
+    leaving = false;
+    pet.hidden = true;
+    canvas.hidden = false;
+    if (reduced()) {
+      release();
+      progress = DURATION;
+      angle = speed = 0;
+      draw = createVinylArt(canvas);
+    }
+    tail = draw!(progress, angle, 0);
+    refresh();
+    previous = performance.now();
+    if (!reduced()) raf = requestAnimationFrame(frame);
+  }
+
+  function stop(animate: boolean) {
+    if (canvas.hidden) return false;
+    if (!animate || reduced() || !progress) {
+      hide();
+      return false;
+    }
+    release();
+    leaving = true;
+    speed = 0;
+    angle = Math.atan2(Math.sin(angle), Math.cos(angle));
+    return true;
+  }
+
+  // Undo the perspective projection before measuring the angle of the pointer.
+  function point(e: PointerEvent) {
+    const rect = canvas.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) * canvas.width) / rect.width;
+    const y = ((e.clientY - rect.top) * canvas.height) / rect.height;
+    const u = x - 160,
+      v = ((y - 70) * 48) / 30;
+    const radius = Math.hypot(u, v);
+    const stylus = tail.some(([a, b, r], i) => i > 10 && Math.hypot(x - 96 - a, y - 1 - b) < r + 4);
+    return {
+      phi: radius < 8 ? null : Math.atan2(v, u),
+      spin:
+        !reduced() &&
+        progress === DURATION &&
+        !stylus &&
+        x >= 125 &&
+        radius > 19 &&
+        radius <= (v > 0 ? 56 : 49),
+    };
+  }
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary || e.button !== 0 || grip || leaving) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.floor(((e.clientX - rect.left) * canvas.width) / rect.width);
+    const y = Math.floor(((e.clientY - rect.top) * canvas.height) / rect.height);
+    if (!canvas.getContext("2d")!.getImageData(x, y, 1, 1).data[3]) return;
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    grip = { ...point(e), id: e.pointerId, x: e.screenX, y: e.screenY, last: performance.now() };
+    if (grip.spin) speed = 0;
+    canvas.style.cursor = "grabbing";
+    refresh();
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!grip || grip.id !== e.pointerId) return;
+    if (!grip.spin) {
+      if (Math.hypot(e.screenX - grip.x, e.screenY - grip.y) >= 3) {
+        release();
+        startMove();
+      }
+      return;
+    }
+    const { phi } = point(e),
+      now = performance.now();
+    if (phi !== null && grip.phi !== null) {
+      const delta = phi - grip.phi;
+      const arc = Math.atan2(Math.sin(delta), Math.cos(delta));
+      angle += arc;
+      speed = speed * 0.45 + 0.55 * Math.max(-13, Math.min(13, (arc * 1000) / Math.max(6, now - grip.last)));
+    } else speed = 0;
+    grip.phi = phi;
+    grip.last = now;
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+    canvas.addEventListener(type, (e) => {
+      if (grip?.id !== e.pointerId) return;
+      if (grip.spin && (type !== "pointerup" || performance.now() - grip.last > 115)) speed = 0;
+      release();
+    });
+  }
+  window.addEventListener("blur", release);
+  return { canvas, show, stop, holding: () => grip !== null };
+}

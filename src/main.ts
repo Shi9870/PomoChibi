@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 /// <reference path="./env.d.ts" />
+import { createVinyl } from "./vinyl";
+import type { RestActivity } from "./contextMenu";
 import { createPetDrag } from "./petDrag";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -48,12 +50,12 @@ const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)")
 const intro = createStartupIntro({
   scene,
   image: document.querySelector<HTMLImageElement>("#startup-intro")!,
-  petRect: () => petCanvas.getBoundingClientRect(),
+  petRect: () => visiblePet().getBoundingClientRect(),
 });
 
 let mode: Mode = "rest";
-// 狀態 › 遊戲中, chosen outside a cycle. Starting a cycle puts it aside.
-let gameChosen = false;
+// A manual rest activity survives away, but not a cycle or following.
+let chosenActivity: RestActivity = "rest";
 let desktopPlayer: DesktopPlayer | null = null;
 // Following: ends the wait for the wave on coming back (desktopPet's away-return).
 let deskReturned: (() => void) | null = null;
@@ -68,7 +70,8 @@ const packReady = loadPack(PACK_URL).then((loaded) => (pack = withPomo(loaded)))
 
 const currentMode = (): Mode => mode;
 /** 遊戲中 applies: chosen, resting, and no cycle. */
-const gaming = (): boolean => gameChosen && mode === "rest" && !cycle.isActive();
+const gaming = (): boolean => chosenActivity === "game" && mode === "rest" && !cycle.isActive();
+const musicSpeech = () => reducedMotionQuery.matches ? "一起聽音樂吧。" : "沿著唱片外圈撥一撥。";
 const FOCUS_END_SPEECH = "專注時間到，休息一下。";
 
 // How much shows around the pet (infoMode.ts). Some text shows for a while
@@ -109,7 +112,7 @@ const readDisplayRequired = (): Promise<boolean> => invoke<boolean>("display_req
 const appWindow = createWindowManager(() => {
   if (mode === "away") return "away";
   return away.isTransitioning() ? "transition" : "desktop";
-}, () => petCanvas.getBoundingClientRect());
+}, () => visiblePet().getBoundingClientRect());
 
 const cycle = createCycle({
   timer: cycleTimer,
@@ -130,7 +133,7 @@ const reminders = createReminders({
   canShow: () => follow.following()
     ? (follow.presentation()?.reminders ?? false) && !companionHidden && mode !== "away"
     : canShowReminder(mode, away.isTransitioning(), cycle.isActive()),
-  idleSpeech: () => follow.presentation()?.speech ?? speechFor(mode, null, gaming()),
+  idleSpeech: () => follow.presentation()?.speech ?? (restActivity() === "music" ? musicSpeech() : speechFor(mode, null, gaming())),
   onChange: updateDesktopAnimation,
   // Asked right after the reminder starts playing: any props the pet is
   // still putting away delay its action.
@@ -188,7 +191,7 @@ const follow = createFollowController({
     menu.close();
     // The pet's own away ends at once, without its return.
     void away.close();
-    gameChosen = false;
+    chosenActivity = "rest";
     // Stopped for good: following ends with the pet resting, not counting on.
     cycle.stop();
   },
@@ -240,7 +243,7 @@ function sendFollow(on: boolean): void {
 const outro = createExitOutro({
   scene,
   image: document.querySelector<HTMLImageElement>("#exit-outro")!,
-  petRect: () => petCanvas.getBoundingClientRect(),
+  petRect: () => visiblePet().getBoundingClientRect(),
   fetch: (url) => fetch(url),
   setTimeout: (fn, ms) => window.setTimeout(fn, ms),
 });
@@ -402,7 +405,7 @@ const menu = createContextMenu({
       away,
       getMode: currentMode,
       setMode,
-      canSkipRest: () => desktopStateNow() === "rest" && desktopPlayer !== null && !reducedMotionQuery.matches,
+      canSkipRest: () => desktopStateNow() === "rest" && restActivity() !== "music" && desktopPlayer !== null && !reducedMotionQuery.matches,
       skipRest: () => desktopPlayer?.nextRest?.(),
       previewRest: (id) => desktopPlayer?.previewRest?.(id),
       canVaryGame: () => desktopStateNow() === "game" && desktopPlayer !== null && !reducedMotionQuery.matches,
@@ -442,8 +445,9 @@ function renderMode(nextMode: Mode): void {
   }
   mode = nextMode;
   scene.dataset.mode = nextMode;
-  stateName.textContent = labelFor(nextMode, gaming());
-  speech.textContent = speechFor(nextMode, reminders.activeText(), gaming());
+  const music = restActivity() === "music";
+  stateName.textContent = music ? "聽音樂中" : labelFor(nextMode, gaming());
+  speech.textContent = music ? reminders.activeText() ?? musicSpeech() : speechFor(nextMode, reminders.activeText(), gaming());
   updateDesktopAnimation();
 }
 
@@ -497,20 +501,20 @@ function toggleCycle(): void {
   if (cycle.isActive()) {
     cycle.stop();
   } else {
-    gameChosen = false;
+    chosenActivity = "rest";
     cycle.start();
   }
 }
 
 /** 狀態 ›: what the pet does while resting outside a cycle; null during one. */
-function restActivity(): "rest" | "game" | null {
+function restActivity(): RestActivity | null {
   if (follow.following() || cycle.isActive() || mode !== "rest") return null;
-  return gameChosen ? "game" : "rest";
+  return chosenActivity;
 }
 
-function chooseRestActivity(activity: "rest" | "game"): void {
+function chooseRestActivity(activity: RestActivity): void {
   if (restActivity() === null) return;
-  gameChosen = activity === "game";
+  chosenActivity = activity;
   renderMode(mode);
 }
 
@@ -525,6 +529,16 @@ function desktopStateNow(): DesktopState {
 
 function updateDesktopAnimation(): void {
   const state = desktopStateNow();
+  if (!companionHidden && state === "rest" && restActivity() === "music") {
+    petDrag.cancel();
+    desktopPlayer?.stop();
+    vinyl.show();
+    return;
+  }
+  // Manual changes can wait for the disc to slide back. Reminders, focus,
+  // away, hiding and following must take over immediately.
+  const tidy = !companionHidden && restActivity() !== null && (state === "rest" || state === "game");
+  if (vinyl.stop(tidy)) return;
   if (state !== "hidden") petCanvas.setAttribute("aria-label", stateLabels[state]);
   if (companionHidden) desktopPlayer?.stop();
   else desktopPlayer?.play(state);
@@ -540,6 +554,7 @@ reducedMotionQuery.addEventListener("change", () => {
     return;
   }
   desktopPlayer?.stop();
+  if (restActivity() === "music" && !reminders.activeText()) speech.textContent = musicSpeech();
   updateDesktopAnimation();
 });
 
@@ -603,7 +618,7 @@ const SOLID_ELEMENTS = ".status-label, .speech, .context-menu, dialog, .startup-
 const PET_MARGIN_PX = 2;
 
 function petPixelAt(x: number, y: number): boolean {
-  const canvas = petDrag.canvas.hidden ? petCanvas : petDrag.canvas;
+  const canvas = petDrag.canvas.hidden ? visiblePet() : petDrag.canvas;
   const rect = canvas.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return false;
   const px = Math.floor((x - rect.left) * canvas.width / rect.width);
@@ -622,12 +637,12 @@ function hitTest({ x, y }: Point): Hit {
   if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return null;
   const element = document.elementFromPoint(x, y);
   if (!element) return null;
-  if (element === petCanvas || element === petDrag.canvas) return petPixelAt(x, y) ? "pet" : null;
+  if (element === visiblePet() || element === petDrag.canvas) return petPixelAt(x, y) ? "pet" : null;
   return element.closest(SOLID_ELEMENTS) ? "ui" : null;
 }
 
 const clickThrough = createClickThrough({
-  capturesAll: () => petDrag.holding() || mode === "away" || away.isTransitioning() || !contextMenuElement.hidden ||
+  capturesAll: () => vinyl.holding() || petDrag.holding() || mode === "away" || away.isTransitioning() || !contextMenuElement.hidden ||
     document.querySelector("dialog[open]") !== null,
   hitTest,
   setClickThrough: (enabled) => invoke("set_click_through", { enabled }),
@@ -653,6 +668,14 @@ const petDrag = createPetDrag(
 // While the pet is dragged, Windows moves the window and the page may see the
 // pointer leave; keep taking input until the pointer moves again.
 let dragging = false;
+function moveWindow() {
+  dragging = true;
+  void appWindow.startDragging();
+}
+const vinyl = createVinyl(petCanvas, () => clickThrough.refresh(), moveWindow, () => reducedMotionQuery.matches, updateDesktopAnimation);
+function visiblePet() {
+  return vinyl.canvas.hidden ? petCanvas : vinyl.canvas;
+}
 window.addEventListener("pointermove", (event) => {
   if (event.buttons === 0) dragging = false;
   clickThrough.pointer({ x: event.clientX, y: event.clientY });
@@ -680,8 +703,7 @@ function startPetDrag(event: PointerEvent) {
   if (!petPixelAt(event.clientX, event.clientY)) return;
   event.preventDefault();
   if (petDrag.begin(event)) return;
-  dragging = true;
-  void appWindow.startDragging();
+  moveWindow();
 }
 petCanvas.addEventListener("pointerdown", startPetDrag);
 petDrag.canvas.addEventListener("pointerdown", startPetDrag);

@@ -13,7 +13,8 @@ import type { createWindowManager } from "./windowManager";
 // nothing. The list goes beside the menu on whichever side has room; near a
 // screen edge, where neither has, it takes the menu's place with 「‹ 返回」 at
 // its top, so it never covers the menu's other items.
-const REST_ACTIVITIES = [["rest", "休息中"], ["game", "遊戲中"]] as const;
+const REST_ACTIVITIES = [["rest", "休息中"], ["game", "遊戲中"], ["music", "聽音樂中"]] as const;
+export type RestActivity = (typeof REST_ACTIVITIES)[number][0];
 type WindowManager = ReturnType<typeof createWindowManager>;
 export type MenuArea = Awaited<ReturnType<WindowManager["visibleDesktop"]>>;
 
@@ -29,8 +30,8 @@ export type ContextMenuDeps = {
   cycleItem(): { label: string; detail?: string };
   toggleCycle(): void;
   /** 狀態 ›: what the pet does while resting; null hides the item (during a cycle). */
-  restActivity(): "rest" | "game" | null;
-  chooseRestActivity(activity: "rest" | "game"): void;
+  restActivity(): RestActivity | null;
+  chooseRestActivity(activity: RestActivity): void;
   awayProfile(): AwayProfileId;
   /** Saves the scene and goes away with it. */
   chooseAway(profile: AwayProfileId): void;
