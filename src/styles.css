@@ -87,6 +87,9 @@ button { font: inherit; color: inherit; }
 .appearance-dialog .privacy-explanation { margin: 0 0 8px; }
 .scene[data-panel-side="below"] .appearance-dialog { margin: auto auto 8px; }
 .appearance-dialog::backdrop { background: transparent; }
+#music-settings h2 { margin-bottom: 16px; }
+#music-settings .cover-row { margin: 14px 0 10px; }
+#music-settings .privacy-explanation { margin: 10px 0 18px; line-height: 1.6; }
 .sleeve-settings { border: 0; margin: 0 0 8px; padding: 0; min-width: 0; }
 .sleeve-settings legend { color: #52475a; padding: 0; margin-bottom: 5px; }
 .cover-row { display: grid; grid-template-columns: auto minmax(0,1fr) 60px; align-items: center; gap: 5px 8px; }

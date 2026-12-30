@@ -41,6 +41,7 @@ export type ContextMenuDeps = {
   hasWakeConsent(): boolean;
   /** Why the cycle and away items are off (following the pomodoro app), or null. */
   blockedReason?(): string | null;
+  openMusic(): void;
   openSettings(): void;
   /** Developer builds add a submenu of test actions. */
   devMenu?: { label: string; open(menu: ContextMenu, event: MouseEvent, area: MenuArea): void };
@@ -247,6 +248,7 @@ export function createContextMenu(deps: ContextMenuDeps) {
     if (deps.restActivity() !== null) addSubmenuItem("狀態 ›", "狀態", fillRestActivities);
     if (blocked) detail(addButton("暫離 ›", () => undefined, true), blocked);
     else addSubmenuItem("暫離 ›", "暫離情境", fillAwayScenes);
+    if (deps.restActivity() === "music") addButton("音樂與唱片", deps.openMusic);
     addButton("設定", deps.openSettings);
     const devMenu = deps.devMenu;
     if (devMenu) addButton(devMenu.label, () => devMenu.open(menu, event, visible));

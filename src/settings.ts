@@ -375,6 +375,8 @@ export function createSettings(deps: SettingsDeps) {
   const PANEL_GAP = 8;
   let panel: { height: number; side: PanelSide } | undefined;
 
+  const musicDialog = query<HTMLDialogElement>("#music-settings");
+  const musicForm = query<HTMLFormElement>("#music-settings-form");
   const coverScene = query<HTMLSelectElement>("#cover-scene");
   const cover = query<HTMLSelectElement>("#city-cover");
   const sample = query<HTMLCanvasElement>("#city-sample").getContext("2d")!;
@@ -400,29 +402,49 @@ export function createSettings(deps: SettingsDeps) {
   cover.addEventListener("change", previewCover);
   coverScene.addEventListener("change", previewCover);
 
+  function openMusic(): void {
+    closeContextMenu();
+    coverScene.value = storedCoverScene();
+    cover.value = storedCover();
+    previewCover();
+    showDialog(musicDialog, () => coverScene);
+    void fitPreviewPanel(musicDialog);
+  }
+
+  musicDialog.addEventListener("close", () => {
+    window.clearInterval(sampleClock);
+    deps.applyCover(storedCover(), storedCoverScene());
+    void deps.layoutPet(storedPetSize());
+  });
+  musicForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveCoverScene(parseCoverScene(coverScene.value));
+    saveCover(parseCover(cover.value));
+    returningFrom = "music";
+    closeDialog(musicDialog);
+  });
+
   function openAppearance(): void {
     closeContextMenu();
     const stored = storedPetSize();
     for (const input of sizeInputs) input.checked = Number(input.value) === stored;
     const info = storedInfoMode();
     for (const input of infoInputs) input.checked = input.value === info;
-    coverScene.value = storedCoverScene();
-    cover.value = storedCover();
-    previewCover();
     introInput.checked = introEnabled();
     updateInfoNote();
     showDialog(appearanceDialog, () => sizeInputs.find((input) => input.checked) ?? null);
-    void fitAppearance();
+    void fitPreviewPanel(appearanceDialog);
   }
 
-  async function fitAppearance(): Promise<void> {
+  async function fitPreviewPanel(dialog: HTMLDialogElement): Promise<void> {
     // The panel may initially be squeezed to a scrolling box.
-    const borders = appearanceDialog.offsetHeight - appearanceDialog.clientHeight;
-    const height = appearanceDialog.scrollHeight + borders + 2 * PANEL_GAP;
+    const borders = dialog.offsetHeight - dialog.clientHeight;
+    const height = dialog.scrollHeight + borders + 2 * PANEL_GAP;
     const side = await deps.panelSide(height);
-    if (!appearanceDialog.open) return;
-    panel = { height, side };
-    await deps.layoutPet(selectedSize(), panel);
+    if (!dialog.open) return;
+    const placement = { height, side };
+    if (dialog === appearanceDialog) panel = placement;
+    await deps.layoutPet(dialog === appearanceDialog ? selectedSize() : storedPetSize(), placement);
   }
 
   for (const input of sizeInputs) {
@@ -437,15 +459,11 @@ export function createSettings(deps: SettingsDeps) {
   // Saved or not, show what is saved and give the room back.
   appearanceDialog.addEventListener("close", () => {
     panel = undefined;
-    window.clearInterval(sampleClock);
-    deps.applyCover(storedCover(), storedCoverScene());
     deps.applyInfoMode(storedInfoMode());
     void deps.layoutPet(storedPetSize());
   });
   appearanceForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    saveCoverScene(parseCoverScene(coverScene.value));
-    saveCover(parseCover(cover.value));
     savePetSize(selectedSize());
     saveInfoMode(selectedInfo());
     saveIntroEnabled(introInput.checked);
@@ -501,6 +519,7 @@ export function createSettings(deps: SettingsDeps) {
     reminders: openReminders,
     notices: () => openAwaySign(true),
     appearance: openAppearance,
+    music: openMusic,
     pomodoro: openPomodoro,
     privacy: openPrivacy,
     update: openUpdate,
@@ -521,6 +540,7 @@ export function createSettings(deps: SettingsDeps) {
     notices: { dialog: awayDialog, cancel: "#away-settings-cancel" },
     reminders: { dialog: reminderDialog, cancel: "#reminder-settings-cancel" },
     appearance: { dialog: appearanceDialog, cancel: "#appearance-settings-cancel" },
+    music: { dialog: musicDialog, cancel: "#music-settings-cancel" },
     pomodoro: { dialog: pomodoroDialog, cancel: "#pomodoro-settings-cancel" },
     privacy: { dialog: privacyDialog, cancel: "#privacy-settings-cancel" },
     update: { dialog: updateDialog, cancel: "#update-settings-cancel" },
@@ -598,6 +618,7 @@ export function createSettings(deps: SettingsDeps) {
   }
 
   return {
+    openMusic,
     openHome(): void {
       closeContextMenu();
       showHome();

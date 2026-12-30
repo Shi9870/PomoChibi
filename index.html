@@ -224,24 +224,10 @@
         </form>
       </dialog>
 
-      <dialog id="appearance-settings" class="settings-dialog appearance-dialog" aria-labelledby="appearance-settings-title">
-        <form id="appearance-settings-form">
+      <dialog id="music-settings" class="settings-dialog appearance-dialog" aria-labelledby="music-settings-title">
+        <form id="music-settings-form">
           <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
-          <h2 id="appearance-settings-title">外觀</h2>
-          <fieldset class="size-options">
-            <legend>角色大小</legend>
-            <label class="size-option"><input type="radio" name="pet-size" value="96" /><span>小</span></label>
-            <label class="size-option"><input type="radio" name="pet-size" value="128" /><span>標準</span></label>
-            <label class="size-option"><input type="radio" name="pet-size" value="160" /><span>大</span></label>
-          </fieldset>
-          <fieldset class="size-options">
-            <legend>平時顯示</legend>
-            <label class="size-option"><input type="radio" name="info-mode" value="minimal" /><span>極簡</span></label>
-            <label class="size-option"><input type="radio" name="info-mode" value="timer" /><span>計時</span></label>
-            <label class="size-option"><input type="radio" name="info-mode" value="full" /><span>完整</span></label>
-          </fieldset>
-          <p id="info-mode-note" class="privacy-explanation" aria-live="polite"></p>
-          <p class="privacy-explanation">提醒與專注結束一律會跳出文字。</p>
+          <h2 id="music-settings-title">音樂與唱片</h2>
           <fieldset class="sleeve-settings">
             <legend>唱片封面</legend>
             <div class="cover-row">
@@ -268,12 +254,38 @@
               <canvas id="city-sample" width="120" height="120" aria-hidden="true"></canvas>
             </div>
           </fieldset>
+          <p class="privacy-explanation">切換時會立即預覽，儲存後才生效。</p>
+          <div class="dialog-actions">
+            <button type="button" id="music-settings-cancel">取消</button>
+            <button type="submit" class="primary-action">儲存</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="appearance-settings" class="settings-dialog appearance-dialog" aria-labelledby="appearance-settings-title">
+        <form id="appearance-settings-form">
+          <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
+          <h2 id="appearance-settings-title">外觀</h2>
+          <fieldset class="size-options">
+            <legend>角色大小</legend>
+            <label class="size-option"><input type="radio" name="pet-size" value="96" /><span>小</span></label>
+            <label class="size-option"><input type="radio" name="pet-size" value="128" /><span>標準</span></label>
+            <label class="size-option"><input type="radio" name="pet-size" value="160" /><span>大</span></label>
+          </fieldset>
+          <fieldset class="size-options">
+            <legend>平時顯示</legend>
+            <label class="size-option"><input type="radio" name="info-mode" value="minimal" /><span>極簡</span></label>
+            <label class="size-option"><input type="radio" name="info-mode" value="timer" /><span>計時</span></label>
+            <label class="size-option"><input type="radio" name="info-mode" value="full" /><span>完整</span></label>
+          </fieldset>
+          <p id="info-mode-note" class="privacy-explanation" aria-live="polite"></p>
+          <p class="privacy-explanation">提醒與專注結束一律會跳出文字。</p>
           <div class="intro-row">
             <label class="consent-option" for="startup-intro-enabled">
               <input id="startup-intro-enabled" type="checkbox" checked />
               <span>播放啟動動畫</span>
             </label>
-            <button type="button" id="startup-intro-preview">預覽</button>
+            <button type="button" id="startup-intro-preview">試播開場</button>
           </div>
           <div class="dialog-actions">
             <button type="button" id="appearance-settings-cancel">取消</button>
@@ -336,6 +348,7 @@
           <button type="button" data-settings-page="reminders">提醒</button>
           <button type="button" data-settings-page="notices">暫離告示</button>
           <button type="button" data-settings-page="appearance">外觀</button>
+          <button type="button" data-settings-page="music">音樂與唱片</button>
           <button type="button" data-settings-page="pomodoro">番茄鐘整合</button>
           <button type="button" data-settings-page="privacy">隱私</button>
           <button type="button" data-settings-page="update">更新</button>

@@ -419,6 +419,7 @@ const menu = createContextMenu({
     if (pack) drawSceneThumbnail(pack, profile, canvas).catch((error: unknown) => console.error("Scene picture failed to load", error));
   },
   hasWakeConsent: hasActivityWakeConsent,
+  openMusic: settings.openMusic,
   openSettings: () => settings.openHome(),
   devMenu: import.meta.env.DEV
     ? createDevMenu({

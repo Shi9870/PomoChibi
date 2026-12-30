@@ -434,7 +434,11 @@ async function runPage(call, port, name) {
   const pickScene = scene => js(`q('#cover-scene').value='${scene}';q('#cover-scene').dispatchEvent(new Event('change'))`);
   const pickCover = choice => js(`q('#city-cover').value='${choice}';q('#city-cover').dispatchEvent(new Event('change'))`);
   const skyPixel = "q('.vinyl-art').getContext('2d').getImageData(25,14,1,1).data.join(',')";
-  await openSettings("appearance"); await sleep(350);
+  await js("rightClick()"); await waitFor("!q('#context-menu').hidden");
+  await check("vinyl has music shortcut", "menuButtons().includes('音樂與唱片')", true);
+  await js("clickMenu('音樂與唱片')"); await sleep(350);
+  await check("shortcut opens the separate music panel", "q('#music-settings').open && !q('#appearance-settings').open && q('#context-menu').hidden", true);
+  await check("only one album preview", "document.querySelectorAll('#music-settings canvas').length", 1);
   await check("city follows local time by default", "q('#city-cover').value", "auto");
   const originalSky = await js(skyPixel);
   const skies = new Set();
@@ -468,8 +472,14 @@ async function runPage(call, port, name) {
   }
   await check("18 different landscapes", String(landscapes.size), 18);
   await check("scene preview not persisted", sceneKey, null);
-  await js("q('#appearance-settings-cancel').click()"); await sleep(400);
+  await js("q('#music-settings-cancel').click()"); await sleep(400);
   await check("city preview cancelled", skyPixel, originalSky);
+  await check("cancel focuses music on home", "document.activeElement.dataset.settingsPage", "music");
+  await js("q('[data-settings-page=music]').click()"); await waitFor("q('#music-settings').open");
+  await pickScene("forest"); await pickCover("night");
+  await escape(); await waitFor("q('#settings-home').open");
+  await check("Esc restores the previous sleeve", skyPixel, originalSky);
+  await check("Esc discards music edits", sceneKey, null);
   await js("q('#settings-home-close').click()"); await sleep(350);
   // Only change the isolated page's clock, never Windows.
   await js("window.realHours = Date.prototype.getHours; Date.prototype.getHours = () => window.testHour");
@@ -707,6 +717,7 @@ async function runPage(call, port, name) {
   await js("window.__pos = { x: 100, y: 600 }");
   await openSettings("appearance"); await sleep(300);
   const opened = await followWindow();
+  await check("appearance has no cover fields", "q('#appearance-settings #cover-scene') === null && q('#startup-intro-preview').textContent === '試播開場'", true);
   await check("appearance page, standard chosen, window grown for the panel", "q('#appearance-settings').open + '/' + sizeChoices() + '/' + (innerHeight > 400)", "true/小,標準*,大/true");
   await check("the panel sits above the pet", panelClear, "8/true");
   await check("the pet's feet have not moved", "petFloor()", floor);
@@ -774,24 +785,28 @@ async function runPage(call, port, name) {
   await followWindow();
   await check("back to standard", "q('#pet-canvas').getBoundingClientRect().width + '/' + petFloor() + '/' + innerHeight", `128/${floor}/280`);
 
-  await openSettings("appearance"); await sleep(350);
+  await openSettings("music"); await sleep(350);
   await pickCover("night");
-  await js("q('#appearance-settings-form').requestSubmit()"); await sleep(400);
+  await js("q('#music-settings-form').requestSubmit()"); await waitFor("q('#settings-home').open");
+  await js("q('#settings-home-close').click()"); await sleep(400);
   await check("fixed cover saved", coverKey, "night");
-  await openSettings("appearance"); await sleep(350);
+  await openSettings("music"); await sleep(350);
   await check("fixed cover restored", "q('#city-cover').value", "night");
   await pickScene("camp");
-  await js("q('#appearance-settings-form').requestSubmit()"); await sleep(400);
+  await js("q('#music-settings-form').requestSubmit()"); await waitFor("q('#settings-home').open");
+  await js("q('#settings-home-close').click()"); await sleep(400);
   await check("camp saved independently", sceneKey + " + '/' + " + coverKey, "camp/night");
-  await openSettings("appearance"); await sleep(350);
+  await openSettings("music"); await sleep(350);
   await check("scene restored", "q('#cover-scene').value", "camp");
   await pickCover("auto");
-  await js("q('#appearance-settings-form').requestSubmit()"); await sleep(400);
+  await js("q('#music-settings-form').requestSubmit()"); await waitFor("q('#settings-home').open");
+  await js("q('#settings-home-close').click()"); await sleep(400);
   await check("return to local time", coverKey, null);
   await check("local time preserves camp", sceneKey, "camp");
-  await openSettings("appearance"); await sleep(350);
+  await openSettings("music"); await sleep(350);
   await pickScene("city");
-  await js("q('#appearance-settings-form').requestSubmit()"); await sleep(400);
+  await js("q('#music-settings-form').requestSubmit()"); await waitFor("q('#settings-home').open");
+  await js("q('#settings-home-close').click()"); await sleep(400);
   await check("back to default city", sceneKey, null);
 
   // 平時顯示: 計時 by default; 極簡 and 完整 tried on the pet, saved or put back.
@@ -849,7 +864,7 @@ async function runPage(call, port, name) {
 
   // One editor, reachable from settings while following and directly from 暫離 › when standalone.
   await openSettings();
-  await check("settings offers notices without allowing scene changes", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,暫離告示,外觀,番茄鐘整合,隱私,更新,清除所有資料,解除安裝");
+  await check("settings offers notices without allowing scene changes", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,暫離告示,外觀,音樂與唱片,番茄鐘整合,隱私,更新,清除所有資料,解除安裝");
   await escape();
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);
