@@ -145,10 +145,20 @@ export async function loadDesktopFrames<T>(
     return frame;
   }));
   const others = desktopActionIds(pack).filter((id) => id !== firstId);
-  const entries = await Promise.all(others.map(async (id) =>
-    [id, await Promise.all(pack.actions[id].frames.map(load))] as const,
-  ));
-  return { ...Object.fromEntries(entries), [firstId]: first };
+  const frames: DesktopFrames<T> = { [firstId]: first };
+  const pending = others.flatMap(id => {
+    frames[id] = [];
+    return pack.actions[id].frames.map((ref, index) => ({ id, ref, index }));
+  });
+  // Leave the renderer time to display the intro between batches.
+  const batchSize = 8;
+  for (let i = 0; i < pending.length; i += batchSize) {
+    await new Promise(resolve => setTimeout(resolve, 12));
+    await Promise.all(pending.slice(i, i + batchSize).map(async ({ id, ref, index }) => {
+      frames[id][index] = await load(ref);
+    }));
+  }
+  return frames;
 }
 
 export const MIN_REMINDER_MS = 8000;

@@ -226,6 +226,19 @@ test("the first pose can be the rest pose, for an app that opens in rest", async
   assert.deepEqual(loaded.rest.map((image) => image.path), frames.rest);
 });
 
+test("background frames load in bounded batches and keep their order", async () => {
+  let active = 0, peak = 0, visible = false;
+  const result = await loadDesktopFrames(pack, async (path) => {
+    if (!visible) return path;
+    peak = Math.max(peak, ++active);
+    await Promise.resolve();
+    active--;
+    return path;
+  }, () => { visible = true; });
+  assert.equal(peak, 8);
+  assert.deepEqual(result.rest, frames.rest);
+});
+
 test("a late background load failure does not erase the first pose", async () => {
   const seen = [];
   await assert.rejects(loadDesktopFrames(pack, async (path) => {
