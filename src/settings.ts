@@ -1,5 +1,5 @@
-import { coverPhase, parseCover, saveCover, storedCover, type Cover } from "./cityCover";
-import { createCitySleeve } from "./vinylArt.js";
+import { parseCoverScene, storedCoverScene, saveCoverScene, type CoverScene, coverPhase, parseCover, saveCover, storedCover, type Cover } from "./cityCover";
+import { createSleeve } from "./vinylArt.js";
 import type { AwayFlow } from "./awayFlow";
 import { AWAY_MESSAGE_MAX_LENGTH, limitAwayMessage, saveAwayMessage, saveNoticeTexts, SCENE_IDS, storedAwayMessage, storedAwayProfile, storedNoticeTexts } from "./awayProfile";
 import type { SceneId } from "./awayScenes";
@@ -50,7 +50,7 @@ export type SettingsDeps = {
   panelSide(height: number): Promise<PanelSide>;
   /** Shows as much around the pet as an info mode does. */
   applyInfoMode(mode: InfoMode): void;
-  applyCover(choice: Cover): void;
+  applyCover(choice: Cover, scene: CoverScene): void;
   /** The pack's own notice text of each scene, shown when the user has none. */
   noticeDefaults(): Partial<Record<SceneId, string>>;
   /** 番茄鐘整合: the saved switch, the link now, and how this run goes along. */
@@ -375,25 +375,30 @@ export function createSettings(deps: SettingsDeps) {
   const PANEL_GAP = 8;
   let panel: { height: number; side: PanelSide } | undefined;
 
+  const coverScene = query<HTMLSelectElement>("#cover-scene");
   const cover = query<HTMLSelectElement>("#city-cover");
   const sample = query<HTMLCanvasElement>("#city-sample").getContext("2d")!;
   let sampleClock = 0;
   let samplePhase = -1;
+  let sampleScene: CoverScene | undefined;
   function refreshSample() {
     const phase = coverPhase(parseCover(cover.value), new Date().getHours());
-    if (samplePhase === phase) return;
+    const scene = parseCoverScene(coverScene.value);
+    if (samplePhase === phase && sampleScene === scene) return;
+    sampleScene = scene;
     samplePhase = phase;
     sample.clearRect(0, 0, 120, 120);
-    sample.drawImage(createCitySleeve(phase), 40, 36, 120, 120, 0, 0, 120, 120);
+    sample.drawImage(createSleeve(phase, scene).art, 40, 36, 120, 120, 0, 0, 120, 120);
   }
   function previewCover() {
     const choice = parseCover(cover.value);
     refreshSample();
     window.clearInterval(sampleClock);
     if (choice === "auto") sampleClock = window.setInterval(refreshSample, 10000);
-    deps.applyCover(choice);
+    deps.applyCover(choice, parseCoverScene(coverScene.value));
   }
   cover.addEventListener("change", previewCover);
+  coverScene.addEventListener("change", previewCover);
 
   function openAppearance(): void {
     closeContextMenu();
@@ -401,6 +406,7 @@ export function createSettings(deps: SettingsDeps) {
     for (const input of sizeInputs) input.checked = Number(input.value) === stored;
     const info = storedInfoMode();
     for (const input of infoInputs) input.checked = input.value === info;
+    coverScene.value = storedCoverScene();
     cover.value = storedCover();
     previewCover();
     introInput.checked = introEnabled();
@@ -432,12 +438,13 @@ export function createSettings(deps: SettingsDeps) {
   appearanceDialog.addEventListener("close", () => {
     panel = undefined;
     window.clearInterval(sampleClock);
-    deps.applyCover(storedCover());
+    deps.applyCover(storedCover(), storedCoverScene());
     deps.applyInfoMode(storedInfoMode());
     void deps.layoutPet(storedPetSize());
   });
   appearanceForm.addEventListener("submit", (event) => {
     event.preventDefault();
+    saveCoverScene(parseCoverScene(coverScene.value));
     saveCover(parseCover(cover.value));
     savePetSize(selectedSize());
     saveInfoMode(selectedInfo());

@@ -1,3 +1,18 @@
+// Keep the original time preference independent of the scenery.
+const SCENE_KEY = "pomo-chibi.cover-scene.v1";
+export type CoverScene = "city" | "camp";
+
+export function parseCoverScene(value: string | null): CoverScene {
+  return value === "camp" ? "camp" : "city";
+}
+export function storedCoverScene(): CoverScene {
+  return parseCoverScene(localStorage.getItem(SCENE_KEY));
+}
+export function saveCoverScene(scene: CoverScene) {
+  if (scene === "city") localStorage.removeItem(SCENE_KEY);
+  else localStorage.setItem(SCENE_KEY, scene);
+}
+
 const KEY = "pomo-chibi.city-cover.v1";
 export const covers = ["morning", "noon", "dusk", "evening", "night", "dawn"] as const;
 export type Cover = "auto" | typeof covers[number];

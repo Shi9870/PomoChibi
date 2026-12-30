@@ -430,6 +430,8 @@ async function runPage(call, port, name) {
   await js("setCursor({x:5,y:5})");
   // City sleeve: change only the sleeve while the record is already out.
   const coverKey = "localStorage.getItem('pomo-chibi.city-cover.v1')";
+  const sceneKey = "localStorage.getItem('pomo-chibi.cover-scene.v1')";
+  const pickScene = scene => js(`q('#cover-scene').value='${scene}';q('#cover-scene').dispatchEvent(new Event('change'))`);
   const pickCover = choice => js(`q('#city-cover').value='${choice}';q('#city-cover').dispatchEvent(new Event('change'))`);
   const skyPixel = "q('.vinyl-art').getContext('2d').getImageData(25,14,1,1).data.join(',')";
   await openSettings("appearance"); await sleep(350);
@@ -443,6 +445,18 @@ async function runPage(call, port, name) {
   }
   await check("six distinct skies", String(skies.size), 6);
   await check("city preview not persisted", coverKey, null);
+  await pickScene("camp");
+  await check("switching scene preserves time", "q('#city-cover').value", "dawn");
+  const campSkies = new Set();
+  for (const id of ["morning", "noon", "dusk", "evening", "night", "dawn"]) {
+    await pickCover(id);
+    campSkies.add(await js(skyPixel));
+    await check(id + " camp matches thumbnail", skyPixel + " === q('#city-sample').getContext('2d').getImageData(17,10,1,1).data.join(',')", true);
+  }
+  await check("camp has six skies", String(campSkies.size), 6);
+  await pickCover("night");
+  await check("time changes preserve camp", "q('#cover-scene').value", "camp");
+  await check("scene preview not persisted", sceneKey, null);
   await js("q('#appearance-settings-cancel').click()"); await sleep(400);
   await check("city preview cancelled", skyPixel, originalSky);
   await js("q('#settings-home-close').click()"); await sleep(350);
@@ -755,9 +769,19 @@ async function runPage(call, port, name) {
   await check("fixed cover saved", coverKey, "night");
   await openSettings("appearance"); await sleep(350);
   await check("fixed cover restored", "q('#city-cover').value", "night");
+  await pickScene("camp");
+  await js("q('#appearance-settings-form').requestSubmit()"); await sleep(400);
+  await check("camp saved independently", sceneKey + " + '/' + " + coverKey, "camp/night");
+  await openSettings("appearance"); await sleep(350);
+  await check("scene restored", "q('#cover-scene').value", "camp");
   await pickCover("auto");
   await js("q('#appearance-settings-form').requestSubmit()"); await sleep(400);
   await check("return to local time", coverKey, null);
+  await check("local time preserves camp", sceneKey, "camp");
+  await openSettings("appearance"); await sleep(350);
+  await pickScene("city");
+  await js("q('#appearance-settings-form').requestSubmit()"); await sleep(400);
+  await check("back to default city", sceneKey, null);
 
   // 平時顯示: 計時 by default; 極簡 and 完整 tried on the pet, saved or put back.
   const awayFrom = async () => { await js("setCursor({ x: 5, y: 5 })"); await mouse("mouseMoved", { x: 5, y: 5 }); };

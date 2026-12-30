@@ -1,4 +1,4 @@
-// The city and the record share a pixel grid, but only the record animates.
+import { paintCamp } from "./campArt.js";
 const themes = [
   [["#538fcd","#86d8ec","#ffe8b1","#ffba84"], ["#88b6be","#487d98","#284963"], "#fff6dc", "#ffe1b3", "#26395e", "#ffd26a"],
   [["#1565b5","#30a7e4","#92e5ef","#f4f4cf"], ["#68b9cb","#367aa6","#24406c"], "#fffdf4", "#b5f3ff", "#fffad7", "#51dbc9"],
@@ -36,7 +36,7 @@ function star(ctx, x, y, k, r = 2) {
   rect(ctx, x, y - r, 1, 2 * r + 1, k);
 }
 
-export function createCitySleeve(phase) {
+export function createSleeve(phase, scene) {
   const [gradient, city, cloud, shade, type, accent] = themes[phase];
   const word = ["MORN", "NOON", "DUSK", "EVE", "LATE", "DAWN"][phase];
   const sky = document.createElement("canvas");
@@ -134,7 +134,9 @@ export function createCitySleeve(phase) {
       }
     }
   }
-  skyline();
+  const camp = scene === "camp";
+  const animate = camp ? paintCamp(sky, phase, {rect, oval, star, mix, step}, themes[phase]) : null;
+  if (!camp) skyline();
   const art = document.createElement("canvas");
   art.width = 288;
   art.height = 192;
@@ -148,7 +150,8 @@ export function createCitySleeve(phase) {
   block(44, 40, 114, 114, "#a75b5d");
   block(43, 38, 114, 114, rim);
   block(45, 40, 110, 110, ink);
-  a.drawImage(sky, 0, 0, 132, 132, 46, 41, 108, 108);
+  if (camp) a.drawImage(sky, 46, 41);
+  else a.drawImage(sky, 0, 0, 132, 132, 46, 41, 108, 108);
   block(48, 41, 1, 108, "#ffb683");
   block(50, 41, 1, 108, "#33213b");
   const glyph = {
@@ -181,13 +184,13 @@ export function createCitySleeve(phase) {
     [65, 75],
     [102, 103],
   ])
-    if (phase >= 2) star(a, x, y, rim, 1);
+    if (!camp && phase >= 2) star(a, x, y, rim, 1);
   block(51, 134, 103, 15, "#2b223e");
   block(51, 134, 103, 1, accent);
   for (let j = 0; j < 21; j++)
     block(58 + j * 2, 138, 1 + (j % 2), 3 + ((j * 13) % 5), j % 3 ? rim : "#e79488");
   for (let i = 0; i < 3; i++) oval(a, 128 + 9 * i, 142, 3, 3, [lemon, coral, mint][i]);
-  return art;
+  return { art, animate };
 }
 
 export function createVinylArt(canvas) {
@@ -219,7 +222,7 @@ export function createVinylArt(canvas) {
     }
   }
 
-  return function draw(p, angle, dt, lift, art) {
+  return function draw(p, angle, dt, lift, sleeve) {
     time += dt;
     if (time > blink + 0.15) blink = time + 3 + Math.random() * 5;
 
@@ -368,7 +371,8 @@ export function createVinylArt(canvas) {
 
     g.clearRect(0, 0, 224, 128);
     g.drawImage(sprite, R(94 + 98 * step(0.24, 2.38, p)) - 96, 1);
-    g.drawImage(art, -32, -32);
+    g.drawImage(sleeve.art, -32, -32);
+    sleeve.animate?.(g, lift === 1 ? 0 : dt);
     return arm;
   };
 }

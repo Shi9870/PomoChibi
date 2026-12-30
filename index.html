@@ -242,11 +242,18 @@
           </fieldset>
           <p id="info-mode-note" class="privacy-explanation" aria-live="polite"></p>
           <p class="privacy-explanation">提醒與專注結束一律會跳出文字。</p>
-          <div class="cover-row">
-            <label for="city-cover">唱片封面
+          <fieldset class="sleeve-settings">
+            <legend>唱片封面</legend>
+            <div class="cover-row">
+              <label for="cover-scene">場景</label>
+              <select id="cover-scene">
+                <option value="city">城市</option>
+                <option value="camp">湖畔露營</option>
+              </select>
+              <label for="city-cover">時間</label>
               <select id="city-cover">
                 <option value="auto">跟隨本機時間</option>
-                <optgroup label="固定封面">
+                <optgroup label="固定時段">
                   <option value="morning">早晨　06–11 時</option>
                   <option value="noon">中午　11–16 時</option>
                   <option value="dusk">黃昏　16–19 時</option>
@@ -255,9 +262,9 @@
                   <option value="dawn">凌晨　03–06 時</option>
                 </optgroup>
               </select>
-            </label>
-            <canvas id="city-sample" width="120" height="120" aria-hidden="true"></canvas>
-          </div>
+              <canvas id="city-sample" width="120" height="120" aria-hidden="true"></canvas>
+            </div>
+          </fieldset>
           <div class="intro-row">
             <label class="consent-option" for="startup-intro-enabled">
               <input id="startup-intro-enabled" type="checkbox" checked />

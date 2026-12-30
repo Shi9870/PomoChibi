@@ -1,5 +1,5 @@
-import { coverPhase, storedCover, type Cover } from "./cityCover";
-import { createCitySleeve, createVinylArt } from "./vinylArt.js";
+import { coverPhase, storedCover, storedCoverScene, type Cover, type CoverScene } from "./cityCover";
+import { createSleeve, createVinylArt } from "./vinylArt.js";
 
 const DURATION = 3.45;
 const TAU = 2 * Math.PI;
@@ -41,14 +41,15 @@ export function createVinyl(
   let grip: Grip | null = null;
   let choice = storedCover();
   let phase = -1;
-  let sleeve: HTMLCanvasElement;
+  let scene = storedCoverScene();
+  let sleeve: ReturnType<typeof createSleeve>;
   let clock = 0;
 
   // Update just the sleeve, including when reduced motion has stopped the RAF.
   function updateSleeve() {
     const next = coverPhase(choice, new Date().getHours());
     if (phase === next) return;
-    sleeve = createCitySleeve(next);
+    sleeve = createSleeve(next, scene);
     phase = next;
     if (draw && !canvas.hidden) {
       tail = draw(progress, angle, 0, lift, sleeve);
@@ -56,7 +57,9 @@ export function createVinyl(
     }
   }
 
-  function setCover(value: Cover) {
+  function setCover(value: Cover, nextScene: CoverScene = scene) {
+    if (scene !== nextScene) phase = -1;
+    scene = nextScene;
     choice = value;
     window.clearInterval(clock);
     if (canvas.hidden) return;
