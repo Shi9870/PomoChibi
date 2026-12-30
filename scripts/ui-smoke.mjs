@@ -63,7 +63,7 @@ window.__TAURI_INTERNALS__ = {
       foreground_window: window.__foreground || [1, true] };
     (window.__cmds = window.__cmds || []).push(cmd);
     if (cmd === "clear_all_data") sessionStorage.setItem("__cleared", "1");
-    if (cmd === "plugin:window|set_position" && window.__trackPos) window.__pos = args.value.Physical;
+    if (cmd === "plugin:window|set_position" && window.__trackPos) window.__pos = (args.value.toJSON?.() ?? args.value).Physical;
     if (cmd === "plugin:window|set_size" || cmd === "plugin:window|set_position") (window.__geometry = window.__geometry || []).push(cmd.split("|")[1] + " " + JSON.stringify(args.value));
     if (cmd === "uninstall" && window.__uninstallError) return Promise.reject(window.__uninstallError);
     if (cmd === "set_pomodoro_follow") window.__followSent = args.enabled;
@@ -374,6 +374,23 @@ async function runPage(call, port, name) {
   await check("upward throw opens Pomo's canopy", "q('.drag-art').dataset.canopy", "open",1500);
   await check("landing restores the desktop", "q('.drag-art').hidden && !q('#scene').dataset.grab",true,4000);
   await check("Ryder moved the desktop window", "window.__geometry.slice(" + beforePull + ").some(g=>g.startsWith('set_position'))",true);
+
+  // Start close enough to the top-left that a short throw crosses both edges.
+  await js("window.__pos={x:-80,y:-32};window.__trackPos=true");
+  const grabPoint = await js("petPoint(true)");
+  await mouse("mouseMoved",grabPoint); await mouse("mousePressed",grabPoint);
+  await dragTo(grabPoint.x-80,grabPoint.y-30);
+  await check("throw is bounded at the work area", "window.__pos.x + '/' + window.__pos.y", "-96/-48");
+  await mouse("mouseReleased",{x:grabPoint.x-80,y:grabPoint.y-30});
+  await check("landing stays reachable", "q('.drag-art').hidden && window.__pos.x>=-96 && window.__pos.y>=-48", true, 6000);
+  const again = await js("petPoint(true)");
+  const origin = await js("window.__pos");
+  await mouse("mouseMoved",again); await mouse("mousePressed",again);
+  await dragTo(again.x+35,again.y+20);
+  await check("can drag back from the corner", "window.__pos.x + '/' + window.__pos.y", (origin.x+35)+"/"+(origin.y+20));
+  await mouse("mouseReleased",{x:again.x+35,y:again.y+20});
+  await check("second landing", "q('.drag-art').hidden",true,4000);
+  await js("delete window.__trackPos;delete window.__pos");
 
   await js("setCursor({ x: 5, y: 5 })");
   await mouse("mouseMoved", { x: 5, y: 5 }); await sleep(300);

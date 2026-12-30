@@ -265,19 +265,19 @@ test("dragging to an edge survives saving, restart and return from full-screen a
   assert.deepEqual(reopened.position, edge);
 });
 
-test("a partly visible pet stays where placed at 125% and 150% scaling", async (t) => {
+test("a partly visible pet is fully recovered at 125% and 150% scaling", async (t) => {
   for (const scale of [1.25, 1.5]) {
     const saved = { x: 1920 - 144 * scale, y: -96 * scale };
     const win = fixture(t, JSON.stringify(saved), [screen(0, scale)]);
     await win.manager.initialize();
-    assert.deepEqual(win.moves, [saved]);
+    assert.deepEqual(win.moves, [{ x: 1920 - 224 * scale, y: -48 * scale }]);
   }
 });
 
-test("a sliver is nudged just enough to grab, including above the taskbar", async (t) => {
+test("a transparent sliver is corrected to the entire canvas, including above the taskbar", async (t) => {
   const win = fixture(t, JSON.stringify({ x: -220, y: 1000 }));
   await win.manager.initialize();
-  assert.deepEqual(win.position, { x: -192, y: 960 });
+  assert.deepEqual(win.position, { x: -96, y: 864 });
   await win.manager.watchMonitors();
   win.moves.length = 0;
   win.poll();
@@ -396,7 +396,8 @@ test("live DPI changes use the rendered canvas, not just the saved monitor scale
   win.position = { x: -240, y: 10 };
   await emit("tauri://scale-change", { size: { width: 480, height: 420 }, scaleFactor: 1.5 });
   await flush();
-  assert.deepEqual(win.position, { x: -240, y: 10 });
+  assert.deepEqual(win.position, { x: -144, y: 10 });
+  win.position = { x: -240, y: 10 };
   window.devicePixelRatio = 1;
   await emit("tauri://scale-change", { size: win.size, scaleFactor: 1 });
   await flush();
@@ -428,5 +429,41 @@ test("dragging near an edge keeps a grip without jumping to the center", async (
   const win = fixture(t);
   const drag = await win.manager.beginPetMove();
   await drag(-210, 230);
-  assert.deepEqual(win.position, { x: -192, y: 230 });
+  assert.deepEqual(win.position, { x: -96, y: 230 });
+});
+
+test("throws stop at all four corners, including overshoot and inertia", async (t) => {
+  for (const size of [96, 128, 160]) for (const scale of [1, 1.25, 1.5]) {
+    const win = fixture(t, null, [screen(0, scale)]);
+    window.devicePixelRatio = scale;
+    win.pet = { x: 160 - size / 2, y: 48, width: size, height: size };
+    win.position = { x: 500, y: 300 };
+    const drag = await win.manager.beginPetMove();
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      for (const distance of [3000, 3040]) {
+        assert.deepEqual(await drag(x * distance, y * distance), { x: -x, y: -y });
+        assert.deepEqual(win.position, {
+          x: x < 0 ? -win.pet.x * scale : 1920 - (win.pet.x + size) * scale,
+          y: y < 0 ? -48 * scale : 1040 - (48 + size) * scale,
+        });
+      }
+      const back = await win.manager.beginPetMove();
+      await back(-x * 10, -y * 10);
+      assert.ok(win.position.x + win.pet.x * scale > 0);
+      assert.ok(win.position.y + (48 + size) * scale < 1040);
+    }
+  }
+});
+
+test("taskbars at the top and left, missing monitors and a wide record", async (t) => {
+  const win = fixture(t);
+  win.monitors[0].workArea = { position: { x: 40, y: 24 }, size: { width: 1880, height: 1056 } };
+  win.pet = { x: 48, y: 48, width: 224, height: 128 };
+  const drag = await win.manager.beginPetMove();
+  await drag(-9000, -9000);
+  assert.deepEqual(win.position, { x: -8, y: -24 });
+  win.monitors = [];
+  const blocked = await win.manager.beginPetMove();
+  await blocked(-9000, -9000);
+  assert.deepEqual(win.position, { x: -8, y: -24 });
 });

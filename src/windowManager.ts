@@ -24,10 +24,8 @@ export type WindowPosition = PhysicalPosition;
 type WindowMode = "desktop" | "transition" | "away";
 
 type DragBounds = Pick<DOMRect, "x" | "y" | "width" | "height">;
-const MIN_GRAB_SIZE = 32;
-
-// Keep the transparent frame out of the hit test. Only a small part of the
-// draggable canvas needs to remain accessible above the taskbar.
+// The canvas may have entirely transparent borders. Keep it inside the work
+// area, allowing only the surrounding transparent window to hang outside.
 function reachablePosition(
   position: PhysicalPosition,
   pet: DragBounds,
@@ -35,30 +33,41 @@ function reachablePosition(
   primary: Monitor,
   windowSize: LogicalSize,
   liveScale?: number,
+  moving = false,
 ): PhysicalPosition {
   let nearest: PhysicalPosition | undefined;
   let distance = Infinity;
   for (const monitor of monitors) {
-    // When restoring, the window may still be on a different DPI display.
     const scale = liveScale ?? monitor.scaleFactor;
-    const left = position.x + Math.round(pet.x * scale);
-    const top = position.y + Math.round(pet.y * scale);
-    const right = position.x + Math.round((pet.x + pet.width) * scale);
-    const bottom = position.y + Math.round((pet.y + pet.height) * scale);
+    const left = position.x + Math.floor(pet.x * scale);
+    const top = position.y + Math.floor(pet.y * scale);
+    const right = position.x + Math.ceil((pet.x + pet.width) * scale);
+    const bottom = position.y + Math.ceil((pet.y + pet.height) * scale);
     const { x, y } = monitor.position;
-    if (right <= x || bottom <= y ||
-        left >= x + monitor.size.width || top >= y + monitor.size.height) continue;
+    // A fling can overshoot the entire monitor in one frame. Only restore
+    // to the centre when recovering a genuinely lost saved/display position.
+    if (!moving && (right <= x || bottom <= y ||
+        left >= x + monitor.size.width || top >= y + monitor.size.height)) continue;
 
     const area = monitor.workArea;
-    const grip = Math.round(MIN_GRAB_SIZE * scale);
-    const w = Math.min(grip, right - left, area.size.width);
-    const h = Math.min(grip, bottom - top, area.size.height);
-    const dx = Math.max(area.position.x + w - right,
-      Math.min(0, area.position.x + area.size.width - w - left));
-    const dy = Math.max(area.position.y + h - bottom,
-      Math.min(0, area.position.y + area.size.height - h - top));
-    if (dx === 0 && dy === 0) return position;
-    // At a seam prefer the monitor requiring the least movement.
+    let x0 = area.position.x, y0 = area.position.y;
+    let x1 = x0 + area.size.width, y1 = y0 + area.size.height;
+    // Cross a real seam freely, without treating gaps or taskbars as usable.
+    for (const { workArea: other } of monitors) {
+      const a = other.position.x, b = other.position.y;
+      const c = a + other.size.width, d = b + other.size.height;
+      if (top >= Math.max(y0, b) && bottom <= Math.min(y1, d)) {
+        if (c === x0) x0 = a;
+        if (a === x1) x1 = c;
+      }
+      if (left >= Math.max(x0, a) && right <= Math.min(x1, c)) {
+        if (d === y0) y0 = b;
+        if (b === y1) y1 = d;
+      }
+    }
+    const dx = Math.max(x0 - left, Math.min(0, x1 - right));
+    const dy = Math.max(y0 - top, Math.min(0, y1 - bottom));
+    if (!dx && !dy) return position;
     const delta = dx * dx + dy * dy;
     if (delta < distance) {
       nearest = new PhysicalPosition(position.x + dx, position.y + dy);
@@ -314,13 +323,15 @@ export function createWindowManager(getMode: () => WindowMode, getDragBounds: ()
     ]);
     const scale = window.devicePixelRatio || 1;
     const rect = getDragBounds();
+    const screens = monitors.length ? monitors : primary ? [primary] : [];
     return async (dx: number, dy: number) => {
       if (getMode() !== "desktop") return;
       const next = new PhysicalPosition(origin.x + Math.round(dx * scale), origin.y + Math.round(dy * scale));
-      const bounded = primary && monitors.length
-        ? reachablePosition(next, rect, monitors, primary, windowSize, scale)
-        : next;
+      const display = primary ?? screens[0];
+      if (!display || !rect.width || !rect.height) return;
+      const bounded = reachablePosition(next, rect, screens, display, windowSize, window.devicePixelRatio || scale, true);
       await appWindow.setPosition(bounded);
+      return { x: Math.sign(bounded.x - next.x), y: Math.sign(bounded.y - next.y) };
     };
   }
 

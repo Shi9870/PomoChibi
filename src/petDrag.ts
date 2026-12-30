@@ -2,7 +2,7 @@ import { createClickArt } from "./clickArt.js";
 import { createDragArt } from "./dragArt.js";
 import { isPomoPixel } from "./dragHit.ts";
 
-type Move = (x: number, y: number) => Promise<void>;
+type Move = (x: number, y: number) => Promise<{ x: number; y: number } | undefined>;
 export function createPetDrag(
   scene: HTMLElement,
   pet: HTMLCanvasElement,
@@ -70,7 +70,11 @@ export function createPetDrag(
       options = { signal: events.signal };
     const session = { held: true, cancel };
     active = session;
+    let wallX = 0, wallY = 0;
+    let bump: Animation | undefined;
+    let previousMove = [0, 0];
     function cancel() {
+      bump?.cancel();
       if (active !== session) return;
       active = undefined;
       events.abort();
@@ -89,7 +93,23 @@ export function createPetDrag(
         while (pending && active === session && !blocked()) {
           const next = pending;
           pending = undefined;
-          await move(...next);
+          const wall = await move(...next);
+          if (!wall || active !== session) return;
+          // Only a new impact gets a short visual recoil. Never move the
+          // window itself away from the user's chosen edge.
+          const x = wall.x !== wallX && Math.abs(next[0] - previousMove[0]) >= 5 ? wall.x : 0;
+          const y = wall.y !== wallY && Math.abs(next[1] - previousMove[1]) >= 5 ? wall.y : 0;
+          wallX = wall.x;
+          wallY = wall.y;
+          previousMove = next;
+          if (x || y) {
+            bump?.cancel();
+            bump = canvas.animate([
+              { transform: "translate(0, 0)" },
+              { transform: "translate(" + x * 5 + "px," + y * 5 + "px)", offset: 0.3 },
+              { transform: "translate(0, 0)" },
+            ], { duration: 155, easing: "ease-out" });
+          }
         }
       } catch {
         cancel();
