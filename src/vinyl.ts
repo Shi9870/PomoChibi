@@ -35,6 +35,8 @@ export function createVinyl(
     previous = 0,
     raf = 0;
   let leaving = false;
+  let paused = false;
+  let lift = 0;
   let grip: Grip | null = null;
 
   function release() {
@@ -73,23 +75,28 @@ export function createVinyl(
       angle *= Math.exp(-dt * 6);
     } else {
       progress = Math.min(DURATION, progress + dt);
+      // Lift quickly, then coast. On resume let the platter spin up before contact.
+      lift = paused ? Math.min(1, lift + dt / 0.48) : Math.max(0, lift - dt / 0.76);
       if (grip?.spin) {
         if (now - grip.last > 85) speed *= Math.exp(-dt * 22);
       } else {
         const ramp = Math.max(0, (progress - 3.08) / (DURATION - 3.08));
-        const target = SPEED * ramp * ramp * (3 - 2 * ramp);
+        const target = paused ? 0 : SPEED * ramp * ramp * (3 - 2 * ramp);
         speed = target + (speed - target) * Math.exp(-dt * (Math.abs(speed) > 2 ? 1.8 : 3.1));
+        if (paused && Math.abs(speed) < 0.01) speed = 0;
         angle = (angle + speed * dt) % TAU;
       }
     }
-    tail = draw!(progress, angle, dt);
+    tail = draw!(progress, angle, dt, lift);
     refresh();
     raf = requestAnimationFrame(frame);
   }
 
-  function show() {
+  function show(isPaused: boolean) {
+    paused = isPaused;
     cancelAnimationFrame(raf);
     if (canvas.hidden) {
+      lift = paused ? 1 : 0;
       progress = angle = speed = 0;
       draw = createVinylArt(canvas);
     }
@@ -98,11 +105,12 @@ export function createVinyl(
     canvas.hidden = false;
     if (reduced()) {
       release();
+      lift = paused ? 1 : 0;
       progress = DURATION;
       angle = speed = 0;
       draw = createVinylArt(canvas);
     }
-    tail = draw!(progress, angle, 0);
+    tail = draw!(progress, angle, 0, lift);
     refresh();
     previous = performance.now();
     if (!reduced()) raf = requestAnimationFrame(frame);

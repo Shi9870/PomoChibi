@@ -560,7 +560,7 @@ function updateDesktopAnimation(): void {
   if (!companionHidden && state === "rest" && restActivity() === "music") {
     petDrag.cancel();
     desktopPlayer?.stop();
-    vinyl.show();
+    vinyl.show(musicMonitor.paused());
     return;
   }
   // Manual changes can wait for the disc to slide back. Reminders, focus,

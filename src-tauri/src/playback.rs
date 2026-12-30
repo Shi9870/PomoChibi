@@ -27,7 +27,13 @@ fn source(id: &str, browsers: bool) -> Option<&'static str> {
 }
 
 #[cfg(windows)]
-fn playing(manager: &Manager, browsers: bool) -> Result<Option<(&'static str, Session)>, ()> {
+// A paused player is a fallback for the animation only. Never let a paused
+// Spotify session hide an opted-in browser that is still playing.
+fn select_music(
+    manager: &Manager,
+    browsers: bool,
+    include_paused: bool,
+) -> Result<Option<(&'static str, Session)>, ()> {
     let mut selected = None;
     for session in manager.GetSessions().map_err(|_| ())? {
         let Ok(id) = session.SourceAppUserModelId() else {
@@ -39,14 +45,21 @@ fn playing(manager: &Manager, browsers: bool) -> Result<Option<(&'static str, Se
         let Ok(info) = session.GetPlaybackInfo() else {
             continue;
         };
-        if info.PlaybackStatus().ok() == Some(Status::Playing)
-            && info.PlaybackType().and_then(|kind| kind.Value()).ok()
-                == Some(MediaPlaybackType::Music)
+        if info.PlaybackType().and_then(|kind| kind.Value()).ok() != Some(MediaPlaybackType::Music)
         {
-            selected = Some((kind, session));
-            if kind == "spotify" {
-                break;
+            continue;
+        }
+        match info.PlaybackStatus().ok() {
+            Some(Status::Playing) => {
+                selected = Some((kind, session));
+                if kind == "spotify" {
+                    break;
+                }
             }
+            Some(Status::Paused) if include_paused && selected.is_none() => {
+                selected = Some(("paused", session));
+            }
+            _ => {}
         }
     }
     Ok(selected)
@@ -63,7 +76,7 @@ pub async fn song_details(automatic: bool, browsers: bool) -> Option<(String, St
     {
         let manager = Manager::RequestAsync().ok()?.await.ok()?;
         let session = if automatic {
-            playing(&manager, browsers).ok()??.1
+            select_music(&manager, browsers, false).ok()??.1
         } else {
             // Details-only consent: no enumeration or playback status lookup.
             let current = manager.GetCurrentSession().ok()?;
@@ -99,7 +112,7 @@ pub async fn playing_music(browsers: bool) -> Result<Option<&'static str>, ()> {
             .map_err(|_| ())?
             .await
             .map_err(|_| ())?;
-        Ok(playing(&manager, browsers)?.map(|(kind, _)| kind))
+        Ok(select_music(&manager, browsers, true)?.map(|(kind, _)| kind))
     }
 }
 

@@ -70,6 +70,42 @@ test("browser needs its own opt-in, changing sources restarts qualification", as
   assert.equal(monitor.active(), true);
 });
 
+test("explicit pause lifts immediately only on a running disc and resume skips entry delay", async t => {
+  const { monitor, state, enable, tick, stop } = setup(t);
+  state.result = "paused";
+  await enable();
+  await tick(4);
+  assert.equal(monitor.active(), false);
+  assert.equal(monitor.paused(), false);
+  state.result = "spotify";
+  await tick(4);
+  state.result = "paused";
+  await tick(1);
+  assert.equal(monitor.active(), true);
+  assert.equal(monitor.paused(), true);
+  state.result = "spotify";
+  await tick(1);
+  assert.equal(monitor.paused(), false);
+  assert.equal(monitor.active(), true);
+  state.result = "paused";
+  await tick(1);
+  stop();
+  assert.equal(monitor.paused(), false);
+  assert.equal(monitor.active(), false);
+});
+
+test("a single missing sample between songs does not lift the needle", async t => {
+  const { monitor, state, enable, tick } = setup(t);
+  await enable();
+  await tick(3);
+  state.result = null;
+  await tick(1);
+  state.result = "spotify";
+  await tick(1);
+  assert.equal(monitor.paused(), false);
+  assert.equal(state.changes, 1);
+});
+
 test("a short track gap keeps the disc and 30 seconds of silence releases it", async t => {
   const { monitor, state, enable, tick } = setup(t);
   await enable();
@@ -77,9 +113,11 @@ test("a short track gap keeps the disc and 30 seconds of silence releases it", a
   state.result = null;
   await tick(30);
   assert.equal(monitor.active(), true);
+  assert.equal(monitor.paused(), true);
   state.result = "spotify";
   await tick(1);
-  assert.equal(state.changes, 1);
+  assert.equal(state.changes, 3); // start, lift, drop
+  assert.equal(monitor.paused(), false);
   state.result = null;
   await tick(31);
   assert.equal(monitor.active(), false);

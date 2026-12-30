@@ -493,6 +493,28 @@ async function runPage(call, port, name) {
   await js("window.__playing=null");
   await sleep(900);
 
+  // Automatic pause: inspect the coral tip and a patch of grooves away from the face.
+  await openSettings("privacy");
+  await js("window.__playing='spotify';q('#playback-status').click();q('#playback-delay').value='30';q('#privacy-settings-form').requestSubmit()");
+  const needleAt = (x,y) => `q('.vinyl-art').getContext('2d').getImageData(${x},${y},1,1).data.join(',')`;
+  const grooves = "q('.vinyl-art').getContext('2d').getImageData(128,59,12,20).data.join(',')";
+  await check("vinyl initial needle contact", needleAt(187,70), "255,129,82,255", 11000);
+  await sleep(900);
+  await js("window.__playing='paused'");
+  await check("vinyl lifts the tip", needleAt(197,45), "255,129,82,255", 3500);
+  await sleep(1600);
+  const stoppedGrooves = await js(grooves);
+  await sleep(400);
+  await check("vinyl grooves stop", grooves + " === " + JSON.stringify(stoppedGrooves), true, 0);
+  await js("window.__playing='spotify'");
+  await check("vinyl drops the tip without replaying entry", needleAt(187,70), "255,129,82,255", 3000);
+  const resumedGrooves = await js(grooves);
+  await sleep(400);
+  await check("vinyl grooves turn again", grooves + " !== " + JSON.stringify(resumedGrooves), true);
+  await openSettings("privacy");
+  await js("window.__playing=null;q('#playback-status').click();q('#privacy-settings-form').requestSubmit()");
+  await sleep(900);
+
   // Song card: exercise manual mode with details-only consent.
   await openSettings("privacy");
   await js("q('#playback-details').click();q('#privacy-settings-form').requestSubmit()");

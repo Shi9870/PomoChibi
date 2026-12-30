@@ -163,11 +163,11 @@ export function createVinylArt(canvas) {
     }
   }
 
-  return function draw(p, angle, dt) {
+  return function draw(p, angle, dt, lift = 0) {
     time += dt;
     if (time > blink + 0.15) blink = time + 3 + Math.random() * 5;
 
-    if (p === duration && dt > 0 && time > nextNote) {
+    if (p === duration && lift === 0 && dt > 0 && time > nextNote) {
       let n = {
         x: 85,
         y: 47,
@@ -189,7 +189,8 @@ export function createVinylArt(canvas) {
       squish = sin(PI * clamp((p - 1.77) / 0.56)),
       disc = step(1.19, 2.14, p),
       reach = step(1.82, 2.81, p),
-      drop = step(2.84, 3.37, p);
+      drop = step(2.84, 3.37, p),
+      raised = smooth(lift) * drop;
     let x = 64,
       y = R(mix(88, 69, disc) - flight * 32 + charge * 6 + squish * 6 + sin(time * 2.35) * (1 - disc));
     const w = R(mix(23, 48, disc) + charge * 6 + squish * 4 - 4 * flight),
@@ -201,9 +202,10 @@ export function createVinylArt(canvas) {
     // A flexible tail grows from the back rim. Its tip descends independently.
     arm = [];
     const A = [x + (0.74 + 0.16 * reach) * w, y - (0.52 - 0.31 * reach) * h],
-      B = [mix(x + w + 8, 137, reach), y - 15 - 8 * reach],
-      C = [mix(x + w + 6, 111, reach), mix(y - 17, 2, reach)],
-      D = [mix(x + w + 11, 96, reach), mix(y - 12 + sin(time * 4) * 3, 44 + drop * 18, reach)];
+      B = [mix(x + w + 8, 137, reach), y - 15 - 8 * reach - 5 * raised],
+      C = [mix(x + w + 6, 111, reach) - 7 * raised, mix(y - 17, 2, reach) - 10 * raised],
+      D = [mix(x + w + 11, 96, reach) + 10 * raised,
+        mix(y - 12 + sin(time * 4) * 3, 44 + drop * 18, reach) - 25 * raised];
     for (let i = 0; i <= 60; i++) {
       const u = i / 60,
         v = 1 - u,
