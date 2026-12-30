@@ -22,7 +22,7 @@ export type DesktopState =
   | "hidden";
 /** Loaded frames of each desktop action the pack has, by action id. */
 export type DesktopFrames<T> = Record<string, T[]>;
-export type RestPreview = "rest-plane" | "rest-stretch";
+export type RestPreview = "rest-plane" | "rest-stretch" | "game-duo" | "rest-nap";
 export type DesktopPlayer = {
   play(state: DesktopState): void;
   stop(): void;
@@ -53,7 +53,7 @@ export const GAME_VARIATION_MS = { min: 20_000, max: 60_000 };
 
 // The desktop actions of spec section 3. A pack only has to provide idle: a
 // missing action falls back to idle, except walk-start, which is skipped.
-const DESKTOP_ACTIONS = ["idle", "focus", "rest", "drink", "walk-start", "walk-loop"] as const;
+const DESKTOP_ACTIONS = ["rest-nap", "game-duo", "idle", "focus", "rest", "drink", "walk-start", "walk-loop"] as const;
 // Only while following, and optional: without paused the pet holds its first
 // focus frame; without away-desktop it stands (idle); without the overdue
 // look it keeps waiting; without the return it comes back at once.
@@ -312,6 +312,20 @@ export function createDesktopPlayer<T>(
     tick();
   }
 
+  // The joint game clip starts with the console already in hand. Keep the
+  // normal intro and outro so reminders can still put the props away.
+  function playGameDuo(): void {
+    const { start, end } = pack.actions[GAME_ACTION];
+    const intro = start ? steps(pack, frames, start) : [];
+    const outro = end ? steps(pack, frames, end) : [];
+    props = { intro, outro, ending: false };
+    playSteps([...intro, ...steps(pack, frames, "game-duo")], null, undefined, () => {
+      if (outro.length === 0) return nextRest();
+      if (props) props.ending = true;
+      playSteps(outro, null, undefined, nextRest);
+    });
+  }
+
   function nextRest(): void {
     if (reducedMotion()) {
       show(restIdle);
@@ -322,8 +336,10 @@ export function createDesktopPlayer<T>(
     const { start, end } = pack.actions[id];
     const intro = start ? steps(pack, frames, start) : [];
     const outro = end ? steps(pack, frames, end) : [];
-    const body = steps(pack, frames, id);
-    if (once) {
+    if (id === GAME_ACTION && hasArt("game-duo")) return playGameDuo();
+    const nap = state === "rest" && id === "rest" && hasArt("rest-nap");
+    const body = steps(pack, frames, nap ? "rest-nap" : id);
+    if (once || nap) {
       // Timer drift must not cut off the landing. Wait for both the rest
       // slot and the final frame before moving on.
       let waiting = true;
@@ -379,9 +395,11 @@ export function createDesktopPlayer<T>(
     const intro = startId ? steps(pack, frames, startId) : [];
     const outro = end ? steps(pack, frames, end) : [];
     const body = steps(pack, frames, GAME_ACTION);
-    const round = [...intro, ...body];
+    const duo = hasArt("game-duo") ? steps(pack, frames, "game-duo") : [];
+    const round = [...intro, ...duo, ...body];
+    const loopStart = intro.length + duo.length;
     props = { intro, outro, ending: false };
-    playSteps(round, intro.length, body[0].frame);
+    playSteps(round, loopStart, body[0].frame);
     if (reducedMotion()) return;
 
     const queueVariation = (): void => {
@@ -399,7 +417,7 @@ export function createDesktopPlayer<T>(
         props.varying = true;
         playSteps(steps(pack, frames, id), null, undefined, () => {
           if (props) props.varying = false;
-          playSteps(round, intro.length, body[0].frame, undefined, intro.length);
+          playSteps(round, loopStart, body[0].frame, undefined, loopStart);
           queueVariation();
         });
       };
@@ -502,6 +520,7 @@ export function createDesktopPlayer<T>(
       previewRest(id: RestPreview): void {
         if (state !== "rest" || reducedMotion() || !hasArt(id)) return;
         stop();
+        if (id === "game-duo" && hasArt(GAME_ACTION)) return playGameDuo();
         playSteps(steps(pack, frames, id), null, restIdle, nextRest);
       },
       nextGameVariation(): void {

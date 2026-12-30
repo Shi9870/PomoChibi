@@ -140,9 +140,11 @@ function setup(t, reduced = false, selected = pack) {
 
 test("single companion on the desk, joint frames replace it, hiding cancels both clocks", (t) => {
   const { player, draws, timers } = setup(t);
-  player.play("rest");
+  player.play("rest-long");
   assert.equal(draws.at(-1).companions, 1);
   assert.equal(timers.size, 3);
+  player.play("rest");
+  assert.deepEqual(draws.at(-1), { frame: frames["rest-nap"][0], companions: 0 });
   player.previewRest("rest-plane");
   assert.equal(draws.at(-1).frame, frames["rest-plane"][0]);
   assert.equal(draws.at(-1).companions, 0);
@@ -344,4 +346,47 @@ test("cooking preview survives resize, switches only after plating, and stops on
     stage.clear();
     assert.equal(pending, undefined);
   }
+});
+
+test("nap plays to the pop without a duplicate floor companion", (t) => {
+  const { player, draws, advance } = setup(t);
+  player.play("rest");
+  player.previewRest("rest-nap");
+  let time = 0;
+  for (const frame of frames["rest-nap"]) {
+    assert.deepEqual(draws.at(-1), { frame, companions: 0 });
+    time += advance();
+  }
+  assert.equal(time, 8124);
+  player.stop();
+});
+
+test("paired game keeps entry, celebration and exit on the same timeline", (t) => {
+  const { player, draws, advance } = setup(t);
+  player.play("rest");
+  player.nextRest();
+  for (let i = 0; i < 200 && draws.at(-1).frame !== frames["game-duo"][0]; i++) advance();
+  let time = 0;
+  for (const frame of frames["game-duo"]) {
+    assert.deepEqual(draws.at(-1), { frame, companions: 0 });
+    time += advance();
+  }
+  assert.equal(time, 9100);
+  assert.deepEqual(draws.at(-1), { frame: frames["rest-game-end"][0], companions: 1 });
+  player.stop();
+});
+
+test("a reminder during the joint game puts props away, while focus interrupts immediately", (t) => {
+  const { player, draws, advance } = setup(t);
+  player.play("rest");
+  player.previewRest("game-duo");
+  assert.equal(draws.at(-1).frame, frames["rest-game-start"][0]);
+  for (let i = 0; i < 200 && draws.at(-1).frame !== frames["game-duo"][0]; i++) advance();
+  assert.equal(draws.at(-1).frame, frames["game-duo"][0]);
+  player.play("water");
+  assert.equal(draws.at(-1).frame, frames["rest-game-end"][0]);
+  assert.ok(player.delayMs() > 0);
+  player.play("focus");
+  assert.equal(draws.at(-1).frame, frames.focus[0]);
+  player.stop();
 });

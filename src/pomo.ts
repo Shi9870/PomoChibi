@@ -6,7 +6,7 @@ import { loadSheet, type Pack, type PackAction } from "./pack.ts";
 export function withPomo(pack: Pack): Pack {
   if (!pack.actions["pomo-idle"]) return pack;
   const actions = { ...pack.actions };
-  for (const id of ["focus", "rest-plane", "rest-stretch", "drink", "walk-start", "walk-loop"]) {
+  for (const id of ["focus", "rest-nap", "game-duo", "rest-plane", "rest-stretch", "drink", "walk-start", "walk-loop"]) {
     if (actions[id + "-pomo"]) actions[id] = actions[id + "-pomo"];
   }
   // The side peeks play on opposite monitor edges. Rise, hold and return

@@ -67,6 +67,8 @@ export function createDevMenu(deps: DevMenuDeps) {
       item("遊戲變化動作", deps.varyGame, !deps.canVaryGame());
       const following = deps.following?.() ?? false;
       const restDisabled = following || !deps.canSkipRest();
+      item("波姆 · 打遊戲", () => deps.previewRest("game-duo"), restDisabled);
+      item("波姆 · 靠椅放空", () => deps.previewRest("rest-nap"), restDisabled);
       item("波姆 · 紙飛機", () => deps.previewRest("rest-plane"), restDisabled);
       item("波姆 · 伸懶腰", () => deps.previewRest("rest-stretch"), restDisabled);
       item("波姆 · 煎焦了", () => void away.begin({ preview: "cooking", burn: true }), following);

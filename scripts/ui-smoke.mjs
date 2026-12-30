@@ -1037,6 +1037,12 @@ async function runPage(call, port, name) {
     await check("burn preview exits", "q('#scene').dataset.mode", "focus", 5000);
     await devMenu("強制休息");
     await check("rest for plane preview", "q('#scene').dataset.mode", "rest");
+    await devMenu("波姆 · 靠椅放空");
+    await sleep(1800);
+    await check("Pomo naps on Ryder's lap", colorAt("pet-canvas", 61, 78), "28,27,41,255", 3000);
+    await devMenu("波姆 · 打遊戲");
+    await sleep(5100);
+    await check("Pomo sits on the armrest", colorAt("pet-canvas", 41, 90), "28,27,41,255", 4000);
     await devMenu("波姆 · 伸懶腰");
     await check("Pomo stretches alongside Ryder", colorAt("pet-canvas", 21, 100), "28,27,41,255", 4000);
     await devMenu("波姆 · 紙飛機");
