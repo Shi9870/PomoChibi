@@ -526,6 +526,7 @@ pub fn run() {
         .manage(Following::default())
         .invoke_handler(tauri::generate_handler![
             playback::playing_music,
+            playback::song_details,
             get_idle_duration_ms,
             display_required,
             set_click_through,

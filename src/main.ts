@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 /// <reference path="./env.d.ts" />
+import { createSongCard, createSongReader } from "./songInfo";
 import { createMusicMonitor } from "./musicMonitor";
 import { createPlaybackConsent } from "./playbackConsent";
 import { createVinyl } from "./vinyl";
@@ -348,6 +349,7 @@ const settings = createSettings({
   syncMusic() {
     if (!playbackConsent.read().status) musicMonitor.clearOverride();
     musicMonitor.sync();
+    syncSong();
   },
   playbackConsent,
   popupFocus,
@@ -440,6 +442,7 @@ async function clearAllData(): Promise<void> {
   playbackConsent.save({ status: false, details: false });
   musicMonitor.manual(false);
   musicMonitor.sync();
+  syncSong();
   localStorage.clear();
   try {
     // A release build restarts here and never returns; a dev build only marks
@@ -553,6 +556,7 @@ function desktopStateNow(): DesktopState {
 function updateDesktopAnimation(): void {
   musicMonitor.sync();
   const state = desktopStateNow();
+  syncSong();
   if (!companionHidden && state === "rest" && restActivity() === "music") {
     petDrag.cancel();
     desktopPlayer?.stop();
@@ -636,7 +640,7 @@ void packReady
 // Visible parts of the desktop window that take the mouse; everything else
 // lets clicks through to the programs underneath (see clickThrough.ts).
 // The opening animation takes a click anywhere on it: the click skips it.
-const SOLID_ELEMENTS = ".status-label, .speech, .context-menu, dialog, .startup-intro";
+const SOLID_ELEMENTS = "#song-info, .status-label, .speech, .context-menu, dialog, .startup-intro";
 // Count pixels this close to the pet as the pet, so gaps in its outline
 // (between hair spikes, say) do not let a click slip through.
 const PET_MARGIN_PX = 2;
@@ -697,6 +701,21 @@ function moveWindow() {
   void appWindow.startDragging();
 }
 const vinyl = createVinyl(petCanvas, () => clickThrough.refresh(), moveWindow, () => reducedMotionQuery.matches, updateDesktopAnimation);
+const songCard = document.querySelector<HTMLElement>("#song-info")!;
+const syncSong = createSongReader({
+  scope() {
+    if (companionHidden || restActivity() !== "music" || desktopStateNow() !== "rest"
+      || scene.hasAttribute("data-intro") || scene.dataset.notice === "true"
+      || (scene.dataset.hover !== "true" && !songCard.matches(":hover"))
+      || !playbackConsent.read().details) return null;
+    if (!musicMonitor.active()) return "manual";
+    const options = playbackConsent.options();
+    return options ? options.browsers ? "both" : "spotify" : null;
+  },
+  query: scope => invoke("song_details", { automatic: scope !== "manual", browsers: scope === "both" }),
+  show: createSongCard(vinyl.canvas, reducedMotionQuery),
+});
+songCard.addEventListener("pointerleave", () => queueMicrotask(syncSong));
 function visiblePet() {
   return vinyl.canvas.hidden ? petCanvas : vinyl.canvas;
 }
@@ -710,6 +729,7 @@ window.addEventListener("pointerout", (event) => {
 // Opening or closing the menu, a dialog or the away screen changes what takes input.
 // Going away ends the opening animation: the away screen needs the window.
 new MutationObserver(() => {
+  syncSong();
   if (intro.isActive() && (mode === "away" || away.isTransitioning())) intro.skip();
   clickThrough.refresh();
 }).observe(scene, {

@@ -1,7 +1,8 @@
-// Only return the matching source, never a title, URL, or raw application ID.
+// Status and title requests are separate. Never return raw application IDs.
 #[cfg(windows)]
 use windows::Media::{
     Control::{
+        GlobalSystemMediaTransportControlsSession as Session,
         GlobalSystemMediaTransportControlsSessionManager as Manager,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     },
@@ -25,6 +26,66 @@ fn source(id: &str, browsers: bool) -> Option<&'static str> {
     }
 }
 
+#[cfg(windows)]
+fn playing(manager: &Manager, browsers: bool) -> Result<Option<(&'static str, Session)>, ()> {
+    let mut selected = None;
+    for session in manager.GetSessions().map_err(|_| ())? {
+        let Ok(id) = session.SourceAppUserModelId() else {
+            continue;
+        };
+        let Some(kind) = source(&id.to_string_lossy(), browsers) else {
+            continue;
+        };
+        let Ok(info) = session.GetPlaybackInfo() else {
+            continue;
+        };
+        if info.PlaybackStatus().ok() == Some(Status::Playing)
+            && info.PlaybackType().and_then(|kind| kind.Value()).ok()
+                == Some(MediaPlaybackType::Music)
+        {
+            selected = Some((kind, session));
+            if kind == "spotify" {
+                break;
+            }
+        }
+    }
+    Ok(selected)
+}
+
+#[tauri::command]
+pub async fn song_details(automatic: bool, browsers: bool) -> Option<(String, String)> {
+    #[cfg(not(windows))]
+    {
+        let _ = (automatic, browsers);
+        None
+    }
+    #[cfg(windows)]
+    {
+        let manager = Manager::RequestAsync().ok()?.await.ok()?;
+        let session = if automatic {
+            playing(&manager, browsers).ok()??.1
+        } else {
+            // Details-only consent: no enumeration or playback status lookup.
+            let current = manager.GetCurrentSession().ok()?;
+            source(
+                &current.SourceAppUserModelId().ok()?.to_string_lossy(),
+                true,
+            )?;
+            current
+        };
+        let props = session.TryGetMediaPropertiesAsync().ok()?.await.ok()?;
+        let title = props.Title().ok()?.to_string_lossy();
+        let artist = props.Artist().unwrap_or_default().to_string_lossy();
+        if title.trim().is_empty() {
+            return None;
+        }
+        Some((
+            title.trim().chars().take(512).collect(),
+            artist.trim().chars().take(256).collect(),
+        ))
+    }
+}
+
 #[tauri::command]
 pub async fn playing_music(browsers: bool) -> Result<Option<&'static str>, ()> {
     #[cfg(not(windows))]
@@ -38,29 +99,7 @@ pub async fn playing_music(browsers: bool) -> Result<Option<&'static str>, ()> {
             .map_err(|_| ())?
             .await
             .map_err(|_| ())?;
-        let sessions = manager.GetSessions().map_err(|_| ())?;
-        let mut playing = None;
-        for session in sessions {
-            let Ok(id) = session.SourceAppUserModelId() else {
-                continue;
-            };
-            let Some(kind) = source(&id.to_string_lossy(), browsers) else {
-                continue;
-            };
-            let Ok(info) = session.GetPlaybackInfo() else {
-                continue;
-            };
-            if info.PlaybackStatus().ok() == Some(Status::Playing)
-                && info.PlaybackType().and_then(|kind| kind.Value()).ok()
-                    == Some(MediaPlaybackType::Music)
-            {
-                playing = Some(kind);
-                if kind == "spotify" {
-                    break;
-                }
-            }
-        }
-        Ok(playing)
+        Ok(playing(&manager, browsers)?.map(|(kind, _)| kind))
     }
 }
 

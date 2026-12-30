@@ -15,6 +15,10 @@
       <section class="desktop-stage" aria-label="桌面小精靈">
         <p id="status-label" class="status-label"><span id="state-name" aria-live="polite">休息中</span> <span id="cycle-timer" class="cycle-timer" aria-live="off" hidden></span></p>
         <canvas class="pet-art" id="pet-canvas" width="128" height="128" role="img" aria-label="休息中的小精靈"></canvas>
+        <div id="song-info" hidden>
+          <div class="song-clip"><span class="song-title" dir="auto"></span></div>
+          <div class="song-artist" dir="auto"></div>
+        </div>
         <p class="speech" id="speech">喝口水，伸展一下。</p>
       </section>
       <img id="startup-intro" class="startup-intro" alt="PomoChibi 啟動動畫" hidden />
@@ -142,7 +146,7 @@
             <label class="consent-option"><input id="playback-status" type="checkbox" aria-describedby="playback-status-note" />讀取播放狀態</label>
             <p class="privacy-explanation" id="playback-status-note">讓波姆依播放器、媒體類型和播放或暫停狀態切換動畫。瀏覽器自動切換另行選用，影片也可能被當成音樂。</p>
             <label class="consent-option"><input id="playback-details" type="checkbox" aria-describedby="playback-details-note" />讀取歌曲資訊</label>
-            <p class="privacy-explanation" id="playback-details-note">目前只記住此選擇，尚未讀取歌名。未來可在唱片封面下顯示歌名與演出者。也可能顯示影片標題，分享螢幕時別人會看見。</p>
+            <p class="privacy-explanation" id="playback-details-note">滑鼠移到唱片時顯示歌名和演出者。手動開啟時會讀取 Windows 選中的播放器，即使未開啟瀏覽器自動切換，也可能顯示影片標題。分享畫面時別人會看見。</p>
             <p class="privacy-explanation">只在本機使用，不錄音、不保存播放紀錄，也不傳給番茄鐘。取消勾選並儲存即可撤回。</p>
             <div id="playback-options" hidden>
               <p>自動切換</p>

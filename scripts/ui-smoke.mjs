@@ -54,6 +54,7 @@ window.__TAURI_INTERNALS__ = {
       "plugin:window|outer_size": { width: 320, height: 280 }, "plugin:window|scale_factor": 1,
       "plugin:window|is_visible": true, get_idle_duration_ms: window.__idleMs || 0,
       // Whether a program keeps the display on (a video playing on screen).
+      song_details: window.__song ?? null,
       playing_music: window.__playing === "browser" && !args?.browsers ? null : window.__playing ?? null,
       display_required: !!window.__displayRequired,
       // What the update server announces: nothing unless the test sets one.
@@ -491,6 +492,32 @@ async function runPage(call, port, name) {
   await check("playback revocation restores rest", "q('#state-name').textContent", "休息中");
   await js("window.__playing=null");
   await sleep(900);
+
+  // Song card: exercise manual mode with details-only consent.
+  await openSettings("privacy");
+  await js("q('#playback-details').click();q('#privacy-settings-form').requestSubmit()");
+  await sleep(350);
+  await js("window.__song=['<b>測試</b> 很長很長的虛構歌名 — Dusk at the lake','測試作者']");
+  const statusReads = await js("window.__cmds.filter(c=>c==='playing_music').length");
+  await selectActivity("聽音樂中");
+  await sleep(600);
+  await js("q('#scene').dataset.hover='true'");
+  await check("song title is plain text", "q('.song-title').textContent===window.__song[0] && !q('.song-title b')", true);
+  await check("song artist visible", "q('.song-artist').textContent", "測試作者");
+  await check("song long title scrolls", "q('.song-title').getAnimations().length", 1);
+  await call("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+  await check("song reduced motion", "q('.song-title').getAnimations().length", 0);
+  await call("Emulation.setEmulatedMedia",{features:[]});
+  await js("window.__song=['雨',''];q('#scene').dataset.hover='true'");
+  await check("song short title updates", "q('.song-title').textContent", "雨", 5000);
+  await check("song no scroll for short title", "q('.song-title').getAnimations().length", 0);
+  await check("song details alone never poll status", "window.__cmds.filter(c=>c==='playing_music').length", statusReads);
+  await openSettings("privacy");
+  await js("q('#playback-details').click();q('#privacy-settings-form').requestSubmit()");
+  await check("song revocation clears text", "q('#song-info').hidden && !q('.song-title').title && !q('.song-title').textContent", true);
+  await sleep(350);
+  await selectActivity("休息中");
+  await sleep(1200);
 
   // Settings navigation.
   await openSettings();

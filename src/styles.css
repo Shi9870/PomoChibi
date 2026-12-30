@@ -177,6 +177,21 @@ button { font: inherit; color: inherit; }
 }
 
 /* The normal player continues on its own clock underneath the gesture. */
+#song-info {
+  position: absolute; padding: 4px 6px; border-top: 2px solid #fe945d;
+  border-radius: 0 0 4px 4px; background: #fff0d4; color: #382935;
+  box-shadow: 0 3px 6px #110c202b; font-size: 13px; font-weight: bold;
+  animation: song-in .25s ease;
+}
+@keyframes song-in { from { opacity: 0; } }
+.song-clip, .song-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.song-title { display: block; width: max-content; }
+.song-artist { color: #735454; font-size: 11px; font-weight: normal; }
+.scene:has(#song-info:not([hidden])) .speech { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  #song-info { animation: none; }
+  .song-title { width: auto; overflow: hidden; text-overflow: ellipsis; }
+}
 .vinyl-art { height: var(--pet-size, 128px); width: auto; aspect-ratio: 224 / 128; cursor: grab; touch-action: none; image-rendering: pixelated; }
 .drag-art { position: absolute; cursor: grab; touch-action: none; image-rendering: pixelated; }
 .scene[data-grab] :is(.pet-art, .speech, .status-label) { opacity: 0; transition: none; pointer-events: none; }
