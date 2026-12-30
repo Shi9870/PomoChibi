@@ -1,0 +1,23 @@
+const KEY = "pomo-chibi.city-cover.v1";
+export const covers = ["morning", "noon", "dusk", "evening", "night", "dawn"] as const;
+export type Cover = "auto" | typeof covers[number];
+
+export function parseCover(raw: string | null): Cover {
+  return covers.find(id => id === raw) ?? "auto";
+}
+export function coverPhase(choice: Cover, hour: number): number {
+  if (choice !== "auto") return covers.indexOf(choice);
+  if (hour < 3) return 4;
+  if (hour < 6) return 5;
+  if (hour < 11) return 0;
+  if (hour < 16) return 1;
+  if (hour < 19) return 2;
+  return hour < 22 ? 3 : 4;
+}
+export function storedCover(): Cover {
+  return parseCover(localStorage.getItem(KEY));
+}
+export function saveCover(choice: Cover) {
+  if (choice === "auto") localStorage.removeItem(KEY);
+  else localStorage.setItem(KEY, choice);
+}

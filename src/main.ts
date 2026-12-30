@@ -369,6 +369,7 @@ const settings = createSettings({
   layoutPet,
   panelSide: (height) => appWindow.panelSide(height),
   applyInfoMode,
+  applyCover: choice => vinyl.setCover(choice),
   noticeDefaults: () => Object.fromEntries(SCENE_IDS.flatMap((id) => {
     const text = pack?.actions[`away-hold@${id}`]?.notice?.text;
     return text ? [[id, text]] : [];

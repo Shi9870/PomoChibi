@@ -428,6 +428,35 @@ async function runPage(call, port, name) {
   await call("Emulation.setEmulatedMedia",{features:[]});
   await mouse("mouseMoved",{x:5,y:5});
   await js("setCursor({x:5,y:5})");
+  // City sleeve: change only the sleeve while the record is already out.
+  const coverKey = "localStorage.getItem('pomo-chibi.city-cover.v1')";
+  const pickCover = choice => js(`q('#city-cover').value='${choice}';q('#city-cover').dispatchEvent(new Event('change'))`);
+  const skyPixel = "q('.vinyl-art').getContext('2d').getImageData(25,14,1,1).data.join(',')";
+  await openSettings("appearance"); await sleep(350);
+  await check("city follows local time by default", "q('#city-cover').value", "auto");
+  const originalSky = await js(skyPixel);
+  const skies = new Set();
+  for (const id of ["morning", "noon", "dusk", "evening", "night", "dawn"]) {
+    await pickCover(id);
+    skies.add(await js(skyPixel));
+    await check(id + " sleeve matches thumbnail", skyPixel + " === q('#city-sample').getContext('2d').getImageData(17,10,1,1).data.join(',')", true);
+  }
+  await check("six distinct skies", String(skies.size), 6);
+  await check("city preview not persisted", coverKey, null);
+  await js("q('#appearance-settings-cancel').click()"); await sleep(400);
+  await check("city preview cancelled", skyPixel, originalSky);
+  await js("q('#settings-home-close').click()"); await sleep(350);
+  // Only change the isolated page's clock, never Windows.
+  await js("window.realHours = Date.prototype.getHours; Date.prototype.getHours = () => window.testHour");
+  try {
+    await js("window.testHour = 22");
+    await check("automatic night while visible", skyPixel, [...skies][4], 12500);
+    await js("window.testHour = 6");
+    await check("automatic morning while visible", skyPixel, [...skies][0], 12500);
+  } finally {
+    await js("Date.prototype.getHours = window.realHours");
+  }
+
   // A cycle puts it aside: no 狀態 during one, and plain rest after it.
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('開始循環')"); await sleep(600);
@@ -719,6 +748,16 @@ async function runPage(call, port, name) {
   await js("document.querySelectorAll('.size-option')[1].click(); q('#appearance-settings-form').requestSubmit()"); await sleep(400);
   await followWindow();
   await check("back to standard", "q('#pet-canvas').getBoundingClientRect().width + '/' + petFloor() + '/' + innerHeight", `128/${floor}/280`);
+
+  await openSettings("appearance"); await sleep(350);
+  await pickCover("night");
+  await js("q('#appearance-settings-form').requestSubmit()"); await sleep(400);
+  await check("fixed cover saved", coverKey, "night");
+  await openSettings("appearance"); await sleep(350);
+  await check("fixed cover restored", "q('#city-cover').value", "night");
+  await pickCover("auto");
+  await js("q('#appearance-settings-form').requestSubmit()"); await sleep(400);
+  await check("return to local time", coverKey, null);
 
   // 平時顯示: 計時 by default; 極簡 and 完整 tried on the pet, saved or put back.
   const awayFrom = async () => { await js("setCursor({ x: 5, y: 5 })"); await mouse("mouseMoved", { x: 5, y: 5 }); };

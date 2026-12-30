@@ -87,6 +87,10 @@ button { font: inherit; color: inherit; }
 .appearance-dialog .privacy-explanation { margin: 0 0 8px; }
 .scene[data-panel-side="below"] .appearance-dialog { margin: auto auto 8px; }
 .appearance-dialog::backdrop { background: transparent; }
+.cover-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.appearance-dialog .cover-row label { flex: 1; min-width: 0; margin: 0; }
+#city-cover { display: block; width: 100%; padding: 6px; margin-top: 4px; background: white; border: 1px solid #c9bdce; border-radius: 8px; color: inherit; font: inherit; }
+#city-sample { width: 60px; height: 60px; image-rendering: pixelated; }
 .appearance-dialog h2 { margin-bottom: 8px; }
 .size-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 8px; padding: 0; border: 0; min-width: 0; }
 .size-options legend { margin-bottom: 7px; padding: 0; color: #52475a; }

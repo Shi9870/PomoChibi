@@ -1,4 +1,5 @@
-import { createVinylArt } from "./vinylArt.js";
+import { coverPhase, storedCover, type Cover } from "./cityCover";
+import { createCitySleeve, createVinylArt } from "./vinylArt.js";
 
 const DURATION = 3.45;
 const TAU = 2 * Math.PI;
@@ -38,6 +39,30 @@ export function createVinyl(
   let paused = false;
   let lift = 0;
   let grip: Grip | null = null;
+  let choice = storedCover();
+  let phase = -1;
+  let sleeve: HTMLCanvasElement;
+  let clock = 0;
+
+  // Update just the sleeve, including when reduced motion has stopped the RAF.
+  function updateSleeve() {
+    const next = coverPhase(choice, new Date().getHours());
+    if (phase === next) return;
+    sleeve = createCitySleeve(next);
+    phase = next;
+    if (draw && !canvas.hidden) {
+      tail = draw(progress, angle, 0, lift, sleeve);
+      refresh();
+    }
+  }
+
+  function setCover(value: Cover) {
+    choice = value;
+    window.clearInterval(clock);
+    if (canvas.hidden) return;
+    updateSleeve();
+    if (choice === "auto") clock = window.setInterval(updateSleeve, 10000);
+  }
 
   function release() {
     const held = grip;
@@ -48,6 +73,7 @@ export function createVinyl(
   }
 
   function hide() {
+    window.clearInterval(clock);
     cancelAnimationFrame(raf);
     release();
     canvas.hidden = true;
@@ -87,7 +113,7 @@ export function createVinyl(
         angle = (angle + speed * dt) % TAU;
       }
     }
-    tail = draw!(progress, angle, dt, lift);
+    tail = draw!(progress, angle, dt, lift, sleeve);
     refresh();
     raf = requestAnimationFrame(frame);
   }
@@ -95,7 +121,8 @@ export function createVinyl(
   function show(isPaused: boolean) {
     paused = isPaused;
     cancelAnimationFrame(raf);
-    if (canvas.hidden) {
+    const opening = canvas.hidden;
+    if (opening) {
       lift = paused ? 1 : 0;
       progress = angle = speed = 0;
       draw = createVinylArt(canvas);
@@ -110,7 +137,8 @@ export function createVinyl(
       angle = speed = 0;
       draw = createVinylArt(canvas);
     }
-    tail = draw!(progress, angle, 0, lift);
+    if (opening) setCover(choice);
+    tail = draw!(progress, angle, 0, lift, sleeve);
     refresh();
     previous = performance.now();
     if (!reduced()) raf = requestAnimationFrame(frame);
@@ -190,5 +218,5 @@ export function createVinyl(
     });
   }
   window.addEventListener("blur", release);
-  return { canvas, show, stop, holding: () => grip !== null };
+  return { canvas, show, stop, setCover, holding: () => grip !== null };
 }

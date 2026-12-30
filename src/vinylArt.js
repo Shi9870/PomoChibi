@@ -1,46 +1,51 @@
-// Dusk sleeve and Pomo share the 128 px sprite grid. Only the record
-// rotates. Project the grooves and face onto the ellipse before rasterizing.
-export function createVinylArt(canvas) {
-  const g = canvas.getContext("2d", { willReadFrequently: true }),
-    sprite = document.createElement("canvas"),
-    c = sprite.getContext("2d"),
-    sky = document.createElement("canvas");
-  sprite.width = sprite.height = 128;
+// The city and the record share a pixel grid, but only the record animates.
+const themes = [
+  [["#538fcd","#86d8ec","#ffe8b1","#ffba84"], ["#88b6be","#487d98","#284963"], "#fff6dc", "#ffe1b3", "#26395e", "#ffd26a"],
+  [["#1565b5","#30a7e4","#92e5ef","#f4f4cf"], ["#68b9cb","#367aa6","#24406c"], "#fffdf4", "#b5f3ff", "#fffad7", "#51dbc9"],
+  [["#594c83","#ae688e","#fb987d","#ffcd88"], ["#c37488","#855576","#493d63"], "#ffbc99", "#ca81a1", "#ffeacc", "#ff8152"],
+  [["#1c205b","#56418e","#cf6595","#ffa76a"], ["#915285","#493974","#292651"], "#e79bb2", "#8458a5", "#fff2cb", "#f9a2c6"],
+  [["#0c102c","#1e2256","#344487","#6464a2"], ["#343867","#262c58","#101931"], "#535d96", "#34376f", "#ffe7ad", "#7dc6fd"],
+  [["#313058","#796aa4","#ffb5ad","#ffe4a3"], ["#987c9f","#605880","#343451"], "#ffd3bb", "#ac92c4", "#ffefcd", "#f39ca6"],
+];
+
+const { round: R, floor, sin, cos, hypot, atan2, PI, min, max, exp, abs } = Math,
+  tau = 2 * PI;
+const clamp = (x, a = 0, b = 1) => max(a, min(x, b)),
+  mix = (a, b, u) => a + (b - a) * u,
+  smooth = (u) => ((u = clamp(u)), u * u * (3 - 2 * u)),
+  step = (a, b, x) => smooth((x - a) / (b - a));
+const ink = "#1c1b29",
+  rim = "#ffeacc",
+  coral = "#ff8152",
+  lemon = "#ffcd75",
+  mint = "#87e0cf";
+function rect(ctx, x, y, w, h, k) {
+  ctx.fillStyle = k;
+  ctx.fillRect(R(x), R(y), R(w), R(h));
+}
+function oval(ctx, x, y, w, h, k) {
+  w = R(w);
+  h = R(h);
+  for (let i = -h; i <= h; i++) {
+    let d = R(w * Math.sqrt(max(0, 1 - (i / (h + 0.35)) ** 2)));
+    rect(ctx, x - d, y + i, 2 * d + 1, 1, k);
+  }
+}
+function star(ctx, x, y, k, r = 2) {
+  rect(ctx, x - r, y, 2 * r + 1, 1, k);
+  rect(ctx, x, y - r, 1, 2 * r + 1, k);
+}
+
+export function createCitySleeve(phase) {
+  const [gradient, city, cloud, shade, type, accent] = themes[phase];
+  const word = ["MORN", "NOON", "DUSK", "EVE", "LATE", "DAWN"][phase];
+  const sky = document.createElement("canvas");
   sky.width = 256;
   sky.height = 156;
   const bg = sky.getContext("2d");
-  const { round: R, floor, sin, cos, hypot, atan2, PI, min, max, exp, abs } = Math,
-    tau = 2 * PI;
-  const clamp = (x, a = 0, b = 1) => max(a, min(x, b)),
-    mix = (a, b, u) => a + (b - a) * u,
-    smooth = (u) => ((u = clamp(u)), u * u * (3 - 2 * u)),
-    step = (a, b, x) => smooth((x - a) / (b - a));
-  const ink = "#1c1b29",
-    rim = "#ffeacc",
-    coral = "#ff8152",
-    lemon = "#ffcd75",
-    mint = "#87e0cf";
-  function rect(ctx, x, y, w, h, k) {
-    ctx.fillStyle = k;
-    ctx.fillRect(R(x), R(y), R(w), R(h));
-  }
-  function oval(ctx, x, y, w, h, k) {
-    w = R(w);
-    h = R(h);
-    for (let i = -h; i <= h; i++) {
-      let d = R(w * Math.sqrt(max(0, 1 - (i / (h + 0.35)) ** 2)));
-      rect(ctx, x - d, y + i, 2 * d + 1, 1, k);
-    }
-  }
-  const box = (...a) => rect(c, ...a),
-    dot = (...a) => oval(c, ...a);
-  function star(ctx, x, y, k, r = 2) {
-    rect(ctx, x - r, y, 2 * r + 1, 1, k);
-    rect(ctx, x, y - r, 1, 2 * r + 1, k);
-  }
   function skyline() {
     let grad = bg.createLinearGradient(0, 0, 0, 140);
-    ["#594c83", "#ae688e", "#fb987d", "#ffcd88"].forEach((col, i) => grad.addColorStop(i / 3, col));
+    gradient.forEach((col, i) => grad.addColorStop(i / 3, col));
     bg.fillStyle = grad;
     bg.fillRect(0, 0, 256, 156);
     let seed = 72;
@@ -48,11 +53,36 @@ export function createVinylArt(canvas) {
     for (let i = 0; i < 42; i++) {
       let x = rand(256),
         y = rand(55);
+      if (phase < 2 || (phase === 5 && i % 4)) continue;
       if (i % 9) rect(bg, x, y, 1, 1, "#ffccaf");
       else star(bg, x, y, "#ffe5bd", 1);
     }
-    oval(bg, 43, 70, 21, 21, "#ffdda0");
-    oval(bg, 43, 70, 19, 19, "#ffefb5");
+    if (phase === 4) {
+      for (let j = 0; j < 68; j++)
+        rect(bg, (j * 83 + 11) % 130, (j * 29 + 7) % 89, 1, 1, j % 3 ? "#7bb4e1" : "#fff0c8");
+      for (const [x, y] of [[74,22],[45,60],[116,68],[28,49],[89,76]]) star(bg, x, y, "#b2f6ec", 2);
+      for (let j = 0; j < 16; j++) rect(bg, 41 + j, 47 - floor(j / 2), 2, 1, j < 5 ? "#dafaff" : "#7499db");
+    }
+    const [sx, sy, sr] = [[81,51,18],[95,28,15],[43,70,21],[84,45,14],[95,28,14],[58,92,19]][phase];
+    if (phase === 3 || phase === 4) {
+      // The same crescent climbs higher from evening to late night.
+      for (let j = -sr; j <= sr; j++)
+        for (let i = -sr; i <= sr; i++)
+          if (i*i + j*j <= sr*sr && (i-6)**2 + (j+5)**2 >= (sr-1)**2)
+            rect(bg, sx + i, sy + j, 1, 1, "#ffecb8");
+    } else {
+      oval(bg, sx, sy, sr, sr, ["#ffca73","#ffdd73","#ffdda0",null,null,"#ff975f"][phase]);
+      oval(bg, sx, sy, sr - 2, sr - 2, ["#fff1a8","#fff8d7","#ffefb5",null,null,"#ffde87"][phase]);
+    }
+    if (phase < 2) {
+      for (const [x, y] of [[45,57],[56,49],[32,50]]) {
+        for (const side of [-1, 1]) {
+          rect(bg, x + side * 4 - 1, y - 2, 3, 1, "#33577a");
+          rect(bg, x + side * 2 - 1, y - 1, 3, 2, "#33577a");
+        }
+        rect(bg, x - 1, y + 1, 3, 1, "#33577a");
+      }
+    }
     for (let [x, y] of [
       [4, 55],
       [39, 79],
@@ -60,19 +90,24 @@ export function createVinylArt(canvas) {
       [224, 32],
       [86, 18],
     ]) {
+      if (phase !== 2 && x === 86) { x = 104; y = phase === 1 ? 52 : 70; }
+      if (phase === 4 && x === 4) continue;
+      if (phase === 1 && y === 79) y = 69;
       for (let [a, b, w] of [
         [-25, 0, 52],
         [-14, -3, 31],
         [-8, -5, 13],
         [-33, 3, 11],
       ])
-        rect(bg, x + a, y + b, w, 3, y > 40 ? "#ffbc99" : "#ca81a1");
+        rect(bg, x + a, y + b, w, 3, phase < 2 ? (b < 3 ? cloud : shade) : y > 40 ? cloud : shade);
     }
+    const near = ["#ffd89c","#8ccde4","#fdaa76","#ffc668","#f9c784","#ffcd96"][phase];
+    const far = ["#bce3e0","#b1eeff","#ffb386","#ff9799","#78bfdb","#edacb1"][phase];
     for (let layer = 0; layer < 3; layer++) {
       for (let x = -3; x < 256;) {
         let w = 8 + rand(14),
           y = 103 + layer * 11 - rand(22) + R(11 * sin((x / 256) * PI));
-        let color = ["#c37488", "#855576", "#493d63"][layer];
+        let color = city[layer];
         rect(bg, x, y, w, 156 - y, color);
         if (rand(2)) {
           rect(bg, x + 2, y - 3, w - 6, 3, color);
@@ -80,7 +115,8 @@ export function createVinylArt(canvas) {
         }
         for (let i = x + 2; i < x + w - 2; i += 4)
           for (let j = y + 4; j < 143; j += 6)
-            if (!rand(3)) rect(bg, i, j, 2, 3, layer === 2 ? "#fdaa76" : "#ffb386");
+            if (!rand(3) && !(phase === 4 && (i+j)%3) && !(phase === 5 && (i+j)%2))
+              rect(bg, i, j, 2, 3, layer === 2 ? near : far);
         x += w + 1;
       }
     }
@@ -116,15 +152,25 @@ export function createVinylArt(canvas) {
   block(48, 41, 1, 108, "#ffb683");
   block(50, 41, 1, 108, "#33213b");
   const glyph = {
+    M: ["10001","11011","10101","10101","10001","10001","10001"],
+    O: ["01110","10001","10001","10001","10001","10001","01110"],
+    R: ["11110","10001","10001","11110","10100","10010","10001"],
+    N: ["10001","11001","11001","10101","10011","10011","10001"],
+    E: ["11111","10000","10000","11110","10000","10000","11111"],
+    V: ["10001","10001","10001","10001","10001","01010","00100"],
+    L: ["10000","10000","10000","10000","10000","10000","11111"],
+    A: ["01110","10001","10001","11111","10001","10001","10001"],
+    T: ["11111","00100","00100","00100","00100","00100","00100"],
+    W: ["10001","10001","10001","10101","10101","11011","10001"],
     D: ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
     U: ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
     S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
     K: ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
   };
-  for (let [n, ch] of [..."DUSK"].entries())
+  for (let [n, ch] of [...word].entries())
     glyph[ch].forEach((row, j) =>
       [...row].forEach((v, i) => {
-        if (v === "1") block(57 + n * 12 + 2 * i, 50 + j * 2, 2, 2, rim);
+        if (v === "1") block(57 + n * 12 + 2 * i, 50 + j * 2, 2, 2, type);
       }),
     );
   block(57, 68, 31, 1, lemon);
@@ -135,12 +181,22 @@ export function createVinylArt(canvas) {
     [65, 75],
     [102, 103],
   ])
-    star(a, x, y, rim, 1);
+    if (phase >= 2) star(a, x, y, rim, 1);
   block(51, 134, 103, 15, "#2b223e");
-  block(51, 134, 103, 1, coral);
+  block(51, 134, 103, 1, accent);
   for (let j = 0; j < 21; j++)
     block(58 + j * 2, 138, 1 + (j % 2), 3 + ((j * 13) % 5), j % 3 ? rim : "#e79488");
   for (let i = 0; i < 3; i++) oval(a, 128 + 9 * i, 142, 3, 3, [lemon, coral, mint][i]);
+  return art;
+}
+
+export function createVinylArt(canvas) {
+  const g = canvas.getContext("2d", { willReadFrequently: true });
+  const sprite = document.createElement("canvas");
+  sprite.width = sprite.height = 128;
+  const c = sprite.getContext("2d");
+  const box = (...a) => rect(c, ...a),
+    dot = (...a) => oval(c, ...a);
 
   let arm = [],
     notes = [],
@@ -163,7 +219,7 @@ export function createVinylArt(canvas) {
     }
   }
 
-  return function draw(p, angle, dt, lift = 0) {
+  return function draw(p, angle, dt, lift, art) {
     time += dt;
     if (time > blink + 0.15) blink = time + 3 + Math.random() * 5;
 
