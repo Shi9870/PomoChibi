@@ -42,7 +42,7 @@ test("duo returns retain the moving notices and prepare both servings with a sin
   const { player, state } = fixture(t, withPomo(pack));
   for (const id of AWAY_PROFILES) {
     await player.prepare(id);
-    assert.deepEqual(state.images.splice(0), ["/pomo/return-" + id + "-pomo.png"]);
+    assert.deepEqual(state.images.splice(0), [id === "meeting" ? "/away/return-meeting.png" : "/pomo/return-" + id + "-pomo.png"]);
     const art = player.take();
     const original = pack.actions["away-return@" + id];
     assert.equal(art.action.notice, original.notice);

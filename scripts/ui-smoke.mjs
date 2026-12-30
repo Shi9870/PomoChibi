@@ -106,10 +106,17 @@ function serve(dir) {
     }
     let body = readFileSync(file);
     const headers = { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" };
+    // These files never change during one build. Avoid re-requesting hundreds
+    // of sprites on every launch over the loopback HTTP server. Keep both
+    // preloads uncached so the per-navigation request checks below still run.
+    if (file.endsWith(".png") && !url.pathname.endsWith("/rest/00.png")) {
+      headers["Cache-Control"] = "private, max-age=3600, immutable";
+    }
     if (file.endsWith("index.html")) {
       body = body.toString("utf8").replace("<head>", "<head>" + TAURI_STUB);
       headers["Content-Security-Policy"] = CSP;
     }
+    headers["Content-Length"] = Buffer.byteLength(body);
     res.writeHead(200, headers).end(body);
   });
   return new Promise((ready) => server.listen(0, "127.0.0.1", () => ready({ server, log, port: server.address().port })));
@@ -129,6 +136,8 @@ function edgePath() {
 async function launchEdge() {
   const profile = join(work, "edge-profile");
   const edge = spawn(edgePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+    // Keep gradient rounding stable across repeated canvas readbacks.
+    "--disable-accelerated-2d-canvas",
     // Keep the isolated renderer running even if Edge opens another tab.
     "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding", "--disable-features=CalculateNativeWinOcclusion",
@@ -294,6 +303,7 @@ async function runPage(call, port, name) {
   await check("no drag from a transparent pixel", "(window.__cmds || []).includes('plugin:window|start_dragging')", false);
   await js("setCursor((() => { const r = q('#status-label').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })())"); await sleep(400);
   await check("status label takes input", "lastIgnore()", false);
+  await check("desktop actions ready for clicks", "q('#pet-canvas').dataset.framesReady", "true", 20000);
   const solid = JSON.parse(await js("JSON.stringify(petPoint(true))"));
   await js(`setCursor(${JSON.stringify(solid)})`);
   await mouse("mouseMoved", solid); await mouse("mousePressed", solid); await mouse("mouseReleased", solid);
@@ -309,11 +319,42 @@ async function runPage(call, port, name) {
   await check("click ends without dragging", "q('.drag-art').hidden", true, 3000);
   const dragTo = async (x,y) => call("Input.dispatchMouseEvent", {type:"mouseMoved",x,y,buttons:1,button:"left"});
   const beforePull = await js("window.__geometry.length");
-  const buddy = await js("(()=>{const b=q('#pet-canvas').getBoundingClientRect();return {x:b.x+21,y:b.y+116}})()");
-  await tap(buddy);
+  // In joint clips Pomo may be on the chair or airborne. Find the dark
+  // centre surrounded by a cream outline, then use real pointer events.
+  const locateBuddy = `(() => {
+    const c = q('.drag-art').hidden ? q('#pet-canvas') : q('.drag-art');
+    const b = c.getBoundingClientRect(), w = c.width, h = c.height;
+    const pixels = c.getContext('2d').getImageData(0,0,w,h).data;
+    let best = 0, point = null;
+    for (let y=8; y<h-7; y+=2) for (let x=9; x<w-8; x+=2) {
+      let ink=0, edge=0;
+      for(let j=y-8; j<=y+7; j++) for(let i=x-9; i<=x+8; i++) {
+        const k=(j*w+i)*4;
+        if(pixels[k+3]!==255) continue;
+        const rgb=pixels[k]*65536+pixels[k+1]*256+pixels[k+2];
+        if(rgb===0x1c1b29) ink++;
+        if(rgb===0xffeacc) edge++;
+      }
+      if(ink>=68 && edge>=12 && ink+edge>best) {
+        best=ink+edge;
+        point={x:b.x+x*b.width/w,y:b.y+y*b.height/h};
+      }
+    }
+    return point;
+  })()`;
+  const findBuddy = async () => {
+    for(let i=0;i<80;i++) {
+      const point=await js(locateBuddy);
+      if(point) return point;
+      await sleep(80);
+    }
+    throw new Error("Pomo not visible for interaction");
+  };
+  await tap(await findBuddy());
   await check("Pomo bounces", reaction, "bounce");
-  await tap(buddy);
+  await tap(await findBuddy());
   await check("Pomo puffs on repeat", reaction, "puff");
+  const buddy = await findBuddy();
   await mouse("mouseMoved",buddy);await mouse("mousePressed",buddy);
   await dragTo(buddy.x+88,buddy.y-90);
   await check("Pomo stretches without moving the desktop", "q('#scene').dataset.grab + '/' + (alphaCount(q('.drag-art'))>500)", "pomo/true");
@@ -324,8 +365,12 @@ async function runPage(call, port, name) {
   await dragTo(solid.x+20,solid.y-5);
   await check("Ryder grabs the window", "q('#scene').dataset.grab + '/' + lastIgnore()", "ryder/false");
   await sleep(220);
-  for(let i=1;i<=5;i++){await dragTo(solid.x+20,solid.y-5-12*i);await sleep(16)}
-  await mouse("mouseReleased",{x:solid.x+20,y:solid.y-65});
+  // Deliver one upward sample per rendered frame, including the last one.
+  for (let i=1; i<=5; i++) {
+    await dragTo(solid.x+20, solid.y-5-16*i);
+    await js("new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+  }
+  await mouse("mouseReleased",{x:solid.x+20,y:solid.y-85});
   await check("upward throw opens Pomo's canopy", "q('.drag-art').dataset.canopy", "open",1500);
   await check("landing restores the desktop", "q('.drag-art').hidden && !q('#scene').dataset.grab",true,4000);
   await check("Ryder moved the desktop window", "window.__geometry.slice(" + beforePull + ").some(g=>g.startsWith('set_position'))",true);
@@ -405,8 +450,9 @@ async function runPage(call, port, name) {
   };
   await selectActivity("聽音樂中");
   await check("vinyl replaces Ryder", "q('#state-name').textContent + '/' + q('#pet-canvas').hidden + '/' + q('.vinyl-art').hidden", "聽音樂中/true/false");
-  await check("disc slides out of the sleeve", "q('.vinyl-art').getContext('2d').getImageData(160,70,1,1).data[3]", 255, 5500);
-  await sleep(2600);
+  await check("Pomo becomes a disc", "q('.vinyl-art').getContext('2d').getImageData(160,70,1,1).data[3]", 255, 5500);
+  await check("tail becomes the needle after unpacking", "q('.vinyl-art').getContext('2d').getImageData(187,70,1,1).data.join(',')", "255,129,82,255", 11000);
+  await sleep(400);
   const vinylPoint = async (x,y) => js(`(()=>{const b=q('.vinyl-art').getBoundingClientRect();return {x:b.x+b.width*${x}/224,y:b.y+b.height*${y}/128}})()`);
   const nativeDrags = "window.__cmds.filter(c=>c==='plugin:window|start_dragging').length";
   const beforeVinyl = await js(nativeDrags);
@@ -883,7 +929,7 @@ async function runPage(call, port, name) {
   await js("q('[data-settings-page=notices]').click()"); await waitFor("q('#away-settings').open");
   await check("the other scenes' notices show the pack's text as the hint",
     "[...document.querySelectorAll('[data-notice-scene]')].map((i) => i.placeholder + '=' + i.value).join(',') + '/' + document.activeElement.id",
-    "在洗澡非禮勿視=,吃飯中，等我一下=,煮飯中，馬上回來=,如廁中，馬上回來=/away-message-input");
+    "在洗澡非禮勿視=,吃飯中，等我一下=,煮飯中，馬上回來=,如廁中，馬上回來=,開會中，請稍後=/away-message-input");
   await check("the whole page fits, down to 儲存", "(() => { const d = q('#away-settings'); d.scrollTop = d.scrollHeight; const b = q('#away-settings .primary-action').getBoundingClientRect(); return b.bottom <= innerHeight && b.top >= 0; })()", true);
   await js("q('#notice-input-eating').value = '吃拉麵中'; q('#notice-input-eating').dispatchEvent(new Event('input')); q('#away-settings-form').requestSubmit()"); await sleep(300);
   await check("a scene's notice is saved on its own", "localStorage.getItem('pomo-chibi.away-notices.v1') + '/' + localStorage.getItem('pomo-chibi.away-message.v1')", '{"eating":"吃拉麵中"}/去倒水馬上回來');
@@ -891,9 +937,9 @@ async function runPage(call, port, name) {
   // 暫離 › in the menu: the scenes open beside it and go away at once.
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(600);
-  await check("暫離 › lists the scenes, the saved one marked", "submenuButtons()", ["預設*", "洗澡", "吃飯", "煮飯", "如廁", "修改告示文字…"]);
+  await check("暫離 › lists the scenes, the saved one marked", "submenuButtons()", ["預設*", "洗澡", "吃飯", "煮飯", "如廁", "開會中", "修改告示文字…"]);
   await check("the list sits beside the menu, inside the window", "(() => { const m = q('#context-menu').getBoundingClientRect(), s = q('.context-submenu').getBoundingClientRect(); return ((s.left >= m.right) || (s.right <= m.left)) + '/' + (s.left >= 0 && s.right <= innerWidth && s.bottom <= innerHeight); })()", "true/true");
-  await check("each scene has its small picture", "[...document.querySelectorAll('.context-submenu canvas')].map((c) => alphaCount(c) > 500).join(',')", "true,true,true,true,true");
+  await check("each scene has its small picture", "[...document.querySelectorAll('.context-submenu canvas')].map((c) => alphaCount(c) > 500).join(',')", "true,true,true,true,true,true");
   await js("[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '設定').dispatchEvent(new PointerEvent('pointerenter'))"); await sleep(200);
   await check("pointing at another item leaves the list open", "q('.context-submenu').hidden + '/' + q('#context-menu').hidden", "false/false");
   await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
@@ -903,13 +949,23 @@ async function runPage(call, port, name) {
   await escape();
   await check("Esc closes it, not back to a home page", "q('#away-settings').open + '/' + q('#settings-home').open", "false/false");
   await js("rightClick()"); await sleep(300);
+  await js("clickAway('meeting')");
+  await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'",15000);
+  await check("meeting selected", "q('#scene').dataset.awayProfile", "meeting");
+  await sleep(5300);
+  await check("meeting glass shows movement", "awayVariety(1400).then(n=>n>1)", true);
+  await js("rightClick()");
+  await check("meeting return", "q('#scene').dataset.awayReturning", "true");
+  await check("meeting ended", "q('#scene').dataset.mode !== 'away'", true, 7500);
+  await sleep(500);
+  await js("rightClick()"); await sleep(350);
   await js("clickAway('eating')");
   await waitFor("q('#scene').dataset.mode === 'away' && q('#scene').dataset.transitioning !== 'true'", 15000);
   await check("choosing 吃飯 goes away with it and keeps the choice", "q('#scene').dataset.mode + '/' + q('#scene').dataset.awayProfile + '/' + localStorage.getItem('pomo-chibi.away-profile.v1')", "away/eating/eating");
   await js("rightClick()"); await waitFor("q('#scene').dataset.mode !== 'away'"); await sleep(600);
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);
-  await check("next time 吃飯 is the marked one", "submenuButtons().join(',')", "預設,洗澡,吃飯*,煮飯,如廁,修改告示文字…");
+  await check("next time 吃飯 is the marked one", "submenuButtons().join(',')", "預設,洗澡,吃飯*,煮飯,如廁,開會中,修改告示文字…");
   await js("[...document.querySelectorAll('.context-submenu button')].pop().click()"); await sleep(500);
   await check("the page now starts at 吃飯's notice", "document.activeElement.id + '/' + q('#notice-input-eating').value", "notice-input-eating/吃拉麵中");
   await escape();
@@ -1055,7 +1111,12 @@ async function runPage(call, port, name) {
     await check("tray wake uses the actual preview", "q('#scene').dataset.awayReturning + '/' + q('#scene').dataset.awayProfile", "true/cooking");
     await check("back from away via tray", "q('#scene').dataset.mode", "focus");
     await devMenu();
-    await check("dev menu", "menuButtons().length", 16);
+    await check("dev menu", "menuButtons()", [
+      "‹ 返回主選單", "喝水提醒", "走動提醒", "同時提醒", "下一個休息動作", "遊戲變化動作",
+      "波姆 · 打遊戲", "波姆 · 靠椅放空", "波姆 · 紙飛機", "波姆 · 伸懶腰", "波姆 · 煎焦了",
+      "暫離 · 預設", "暫離 · 洗澡", "暫離 · 吃飯", "暫離 · 煮飯", "暫離 · 如廁", "暫離 · 開會中",
+      "強制專注", "強制休息",
+    ]);
     await check("following is switched in 設定, not the dev menu", "menuButtons().some((b) => b.includes('跟隨'))", false);
     await check("遊戲變化動作 only while 遊戲中", "[...document.querySelectorAll('#context-menu button')].find((b) => b.textContent === '遊戲變化動作').disabled", true);
     await js("clickMenu('喝水提醒')"); await sleep(300);
@@ -1189,10 +1250,20 @@ async function runPage(call, port, name) {
   // Started by hand or at sign-in (lib.rs sets pomoLaunch). Each start
   // reloads the page, so this comes after the checks that need a cycle.
   await js("localStorage.setItem('pomo-chibi.startup-intro.v1', 'off')");
+  // Simulate fresh launches without forcing a hard reload of every sprite.
+  let launchId = 0;
+  // Wait for that document's own initialization, never the previous pet.
+  const reloadReady = async () => {
+    await js("window.__oldPage = true");
+    await call("Page.navigate", { url: `http://127.0.0.1:${port}/index.html?launch=${++launchId}` });
+    await call("Page.bringToFront");
+    const ready = await waitFor("!window.__oldPage && document.readyState !== 'loading' && window.__cmds?.includes('pomodoro_link_status')", 10000);
+    if (!ready) throw new Error(name + ": the new app did not initialize after reload");
+    await js(PAGE_HELPERS);
+  };
   const relaunch = async (kind) => {
     await js(kind ? `sessionStorage.setItem('__launch', '${kind}')` : "sessionStorage.removeItem('__launch')");
-    await call("Page.reload"); await sleep(1500);
-    await js(PAGE_HELPERS);
+    await reloadReady();
   };
   await relaunch("launch");
   await check("turned off: started by hand, the pet shows at once", `${introState} + '/' + (petPixels() > 500)`, "none/true/1/true");
@@ -1207,6 +1278,7 @@ async function runPage(call, port, name) {
   await check("one click skips it, without a drag or the menu", `${introState} + '/' + window.__cmds.includes('plugin:window|start_dragging') + '/' + q('#context-menu').hidden`, "none/true/1/false/true", 1500);
   await js("setCursor({ x: 5, y: 5 })"); await sleep(300);
   await relaunch("launch");
+  await check("uninterrupted intro starts", introState, "playing/false/0");
   await check("left alone, it ends by itself and the pet comes back", `${introState} + '/' + (petPixels() > 500)`, "none/true/1/true", 8000);
   await relaunch("cleared");
   await check("restarted after clearing data: it plays, as on a first start", introState, "playing/false/0");
@@ -1304,17 +1376,14 @@ async function runPage(call, port, name) {
     // Reduced motion: away skips the storyboard and holds one frame.
     await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     await js("sessionStorage.setItem('__launch', 'launch')");
-    await call("Page.reload"); await sleep(2000);
-    await js(PAGE_HELPERS);
+    await reloadReady();
     await check("reduced motion: started by hand, the pet shows at once", "(q('#scene').dataset.intro ?? 'none') + '/' + q('#startup-intro').hidden", "none/true");
     await js("sessionStorage.setItem('__withPomodoro', '1')");
-    await call("Page.reload"); await sleep(1500);
-    await js(PAGE_HELPERS);
+    await reloadReady();
     await js("emitTauri('pomodoro-quit')");
     await check("reduced motion: asked to quit, it quits without the exit", "(q('#scene').dataset.outro ?? 'none') + '/' + window.__cmds.includes('quit_app')", "none/true", 500);
     await js("sessionStorage.removeItem('__withPomodoro')");
-    await call("Page.reload"); await sleep(1500);
-    await js(PAGE_HELPERS);
+    await reloadReady();
     await js("sessionStorage.removeItem('__launch')");
     const awayFrameHash = "(() => { const c = q('#away-story-frame'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) | 0; return h; })()";
     const stillFor = `(async () => { const seen = new Set(); for (let i = 0; i < 15; i++) { seen.add(${awayFrameHash}); await new Promise((r) => setTimeout(r, 100)); } return seen.size; })()`;

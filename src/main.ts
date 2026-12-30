@@ -616,6 +616,7 @@ void packReady
     }, "rest");
     if (loaded.name === "Ryder OC" && loaded.frameSize === 128) {
       petDrag.ready(frames.idle[0]);
+      vinyl.setPoses(frames.rest);
       // The regular focus clip already includes Pomo. Use the solo reference
       // for reactions so the sleeping companion can roll independently.
       if (frames.rest?.[0]) void createFrameLoader(loaded)("focus/00.png")
@@ -632,6 +633,7 @@ void packReady
         done?.();
       },
     });
+    petCanvas.dataset.framesReady = "true";
     updateDesktopAnimation();
   })
   .catch((error: unknown) => {

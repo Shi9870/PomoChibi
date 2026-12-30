@@ -200,8 +200,52 @@ export function createSleeve(phase, scene) {
   return { art, animate };
 }
 
-export function createVinylArt(canvas) {
-  const g = canvas.getContext("2d", { willReadFrequently: true });
+function carton(p){
+ const f=step(3.13,4.02,p);
+ return [R(-10*(1-f)),R(106*(1-f)-1*sin(PI*clamp((p-3.89)/.32)))];
+}
+function drawCase(g,s,p,arm){
+ const [dx,dy]=carton(p);
+ g.drawImage(s.art,-32+dx,-32+dy+R(17*(1-step(2.9,3.06,p))));
+ if(p<=2.14||p>=4.94)return;
+ const out=step(2.14,2.52,p),back=step(4.53,4.94,p),grab=step(2.54,3.06,p),pull=step(3.13,4.02,p),release=step(4.19,4.62,p);
+ const q=out-back,turn=step(2.35,2.83,p)-release;
+ const A=[192-68*turn,49+3*turn],
+ B=[181-76*turn+10*release,6+63*grab-52*pull-3*release],
+ C=[147-42*turn+27*release,8+86*grab-86*pull],
+ D=[mix(106,132+dx,grab)-19*sin(PI*grab)+43*release,mix(29,18+dy,grab)+11*release-12*sin(PI*release)];
+ const path=[];
+ for(let i=0;i<=60;i++){
+ const u=i/60,v=1-u;
+ const pt=[0,1].map(j=>mix(arm[i][j]+[96,1][j],A[j]*v**3+3*B[j]*v*v*u+3*C[j]*v*u*u+D[j]*u**3,q));
+
+ // Slide along the outside of the projected groove, including during recoil.
+ const radius = hypot((pt[0]-160)/52, (pt[1]-70)/34);
+ if (radius < 1) {
+   pt[0] = 160 + (pt[0]-160)/radius;
+   pt[1] = 70 + (pt[1]-70)/radius;
+ }
+ path.push([...pt,mix(arm[i][2],3+1.5*v**5+2*u**9,q)]);
+ }
+ const hook=step(2.77,3.08,p)-step(4.19,4.41,p);
+ for(let i=1;i<=16;i++){const a=i/16*PI*.93;path.push([path[60][0]-hook*(9-9*cos(a)),path[60][1]-hook*(14*sin(a)+5*i/16),path[60][2]-hook*(2.5-2*(i/16)**6)])}
+ // Anchor the base to the rim even when the sleeve is in front of it.
+ const [ax,ay] = path[0];
+ const norm = hypot((ax-160)/47, (ay-70)/29);
+ for(let i=1;i<=8;i++){
+   path.unshift([mix(ax,160+(ax-160)/norm,i/8),mix(ay,70+(ay-70)/norm,i/8),4]);
+ }
+ for(let k of [1,0])for(let i=k?5:0;i<path.length;i++){
+ const [x,y,r]=path[i]; oval(g,R(x),R(y),R(r)+k,R(r)+k,k?rim:ink)}
+ if(p>4&&p<4.4)star(g,103,10,lemon,R(3*sin(PI*(p-4)/.4)));
+}
+export function createVinylArt(canvas, poses) {
+  const output = canvas.getContext("2d");
+  output.imageSmoothingEnabled = false;
+  const layer = document.createElement("canvas");
+  layer.width = 224;
+  layer.height = 128;
+  const g = layer.getContext("2d", { willReadFrequently: true });
   const sprite = document.createElement("canvas");
   sprite.width = sprite.height = 128;
   const c = sprite.getContext("2d");
@@ -213,7 +257,7 @@ export function createVinylArt(canvas) {
     time = 0,
     blink = 1.18,
     nextNote = 4.2;
-  const duration = 3.45;
+  const duration = 5.32;
   function faceClosed() {
     return time - blink >= 0 && time - blink < 0.14;
   }
@@ -229,7 +273,8 @@ export function createVinylArt(canvas) {
     }
   }
 
-  return function draw(p, angle, dt, lift, sleeve) {
+  return function draw(t, angle, dt, lift, sleeve) {
+    const p = t >= 5.85 ? duration : max(0, t - 0.53);
     time += dt;
     if (time > blink + 0.15) blink = time + 3 + Math.random() * 5;
 
@@ -255,7 +300,7 @@ export function createVinylArt(canvas) {
       squish = sin(PI * clamp((p - 1.77) / 0.56)),
       disc = step(1.19, 2.14, p),
       reach = step(1.82, 2.81, p),
-      drop = step(2.84, 3.37, p),
+      drop = step(5.01, 5.24, p),
       raised = smooth(lift) * drop;
     let x = 64,
       y = R(mix(88, 69, disc) - flight * 32 + charge * 6 + squish * 6 + sin(time * 2.35) * (1 - disc));
@@ -287,7 +332,7 @@ export function createVinylArt(canvas) {
           dot(a, b, r + j, r + j, j ? rim : ink);
         }
     }
-    tail(0, 60);
+    if(p<=2.14||p>=4.94)tail(0, 60);
     dot(x, y + thick, w + 1, h + 1, rim);
     dot(x, y, w + 1, h + 1, rim);
     dot(x, y + thick, w, h, ink);
@@ -354,11 +399,11 @@ export function createVinylArt(canvas) {
         if ((abs(u) <= 2 && (v === 4 || v === 5)) || (abs(u) === 3 && (v === 3 || v === 4))) k = coral;
         if (k) box(x + i, y + j, 1, 1, k);
       }
-    if (reach > 0.08) {
+    if (reach > 0.08 && (p<=2.14||p>=4.94)) {
       tail(16, 60);
       for (let i = 11; i <= 16; i++) dot(arm[i][0], arm[i][1], arm[i][2], arm[i][2], ink);
       let [ex, ey] = arm[60];
-      if (reach > 0.55) {
+      if (p>=5.01) {
         box(ex - 4, ey + 2, 3, 6, rim);
         box(ex - 3, ey + 3, 1, 4, ink);
         box(ex - 5, ey + 7, 3, 2, coral);
@@ -367,7 +412,7 @@ export function createVinylArt(canvas) {
         box(ex - 1, ey - 1, 3, 1, rim);
       }
     }
-    if (p > 3.32 && p < 3.45) star(c, 86, 66, rim, 2);
+    if (p > 5.21 && p < 5.32) star(c, 86, 66, rim, 2);
     for (let n of notes) {
       let t = (time - n.start) / 2.6;
       if (t < 0 || t >= 1) continue;
@@ -377,9 +422,17 @@ export function createVinylArt(canvas) {
     }
 
     g.clearRect(0, 0, 224, 128);
-    g.drawImage(sprite, R(94 + 98 * step(0.24, 2.38, p)) - 96, 1);
-    g.drawImage(sleeve.art, -32, -32);
-    sleeve.animate?.(g, lift === 1 ? 0 : dt);
+    g.drawImage(sprite, R(6 + 90 * step(.32, 2.23, p)), 1);
+    drawCase(g,sleeve,p,arm);
+    if(p>=5.3)sleeve.animate?.(g, lift===1?0:dt);
+    output.clearRect(0, 0, 224, 128);
+    if (t < 1.38 && poses?.length) {
+      const down = step(.26, 1.31, t);
+      const pose = poses[min(poses.length - 1, R(5 * down))];
+      output.drawImage(pose, 48 + R(9 * down), R(127 * down - 4 * sin(PI * clamp(t / .3))));
+    }
+    const entryScale = .43 + .57 * step(.18, 1.32, t);
+    output.drawImage(layer, R(70 * (1-entryScale)), R(105 * (1-entryScale) + 17 * (1-step(.26,1.32,t))), R(224*entryScale), R(128*entryScale));
     return arm;
   };
 }

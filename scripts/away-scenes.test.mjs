@@ -8,7 +8,7 @@ import { thumbnailSource } from "../src/sceneThumbnails.ts";
 
 const packUrl = new URL("../public/packs/ryder/", import.meta.url);
 const pack = parseManifest(JSON.parse(readFileSync(new URL("manifest.json", packUrl), "utf8")), "/packs/ryder/");
-const durations = { bathing: 7170, eating: 9150, cooking: 9040, toilet: 4290 };
+const durations = { bathing: 7170, eating: 9150, cooking: 9040, toilet: 4290, meeting: 9600 };
 
 for (const id of Object.keys(durations)) {
   const action = sceneAction(pack, id);
@@ -43,7 +43,7 @@ for (const id of Object.keys(durations)) {
     const show = frame => seen.push(frame);
     const stop = playScene(action, show);
     const frames = action.frameMs.map((_, i) => i);
-    const expected = id === "bathing" || id === "toilet" ? frames : [...frames, ...frames, 0];
+    const expected = id === "meeting" ? [...frames, ...frames.slice(96), 96] : id === "bathing" || id === "toilet" ? frames : [...frames, ...frames, 0];
     for (let i = 1; i < expected.length; i++) {
       const advance = pending;
       pending = undefined;
@@ -99,6 +99,7 @@ test("with reduced motion each scene holds a frame that still tells the story", 
   const still = (id) => sceneStillFrame(id, sceneAction(pack, id));
   assert.equal(still("bathing"), sceneAction(pack, "bathing").frames.length - 1, "bathing ends with the notice up");
   assert.ok(sceneAction(pack, "bathing").notice.rects.has(still("bathing")), "and that frame carries the notice");
+  assert.equal(still("meeting"), 96);
   assert.equal(still("toilet"), 55);
   assert.equal(still("eating"), 23);
   assert.equal(still("cooking"), 23);

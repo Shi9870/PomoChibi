@@ -20,12 +20,12 @@ export const AWAY_MESSAGE_MAX_LENGTH = 20;
 export const limitAwayMessage = (text: string): string =>
   Array.from(text).slice(0, AWAY_MESSAGE_MAX_LENGTH).join("");
 
-export const AWAY_PROFILES: readonly AwayProfileId[] = ["default", "bathing", "eating", "cooking", "toilet"];
+export const AWAY_PROFILES: readonly AwayProfileId[] = ["default", "bathing", "eating", "cooking", "toilet", "meeting"];
 export const AWAY_PROFILE_LABELS: Record<AwayProfileId, string> = {
-  default: "預設", bathing: "洗澡", eating: "吃飯", cooking: "煮飯", toilet: "如廁",
+  default: "預設", bathing: "洗澡", eating: "吃飯", cooking: "煮飯", toilet: "如廁", meeting: "開會中",
 };
 
-export const SCENE_IDS: readonly SceneId[] = ["bathing", "eating", "cooking", "toilet"];
+export const SCENE_IDS: readonly SceneId[] = ["bathing", "eating", "cooking", "toilet", "meeting"];
 
 /** The user's own notice text for each built-in scene. A scene left out uses its pack's text. */
 export function storedNoticeTexts(): Partial<Record<SceneId, string>> {
@@ -56,7 +56,7 @@ export function saveNoticeTexts(texts: Partial<Record<SceneId, string>>): void {
 }
 
 export function normalizeAwayProfile(profile: string | null | undefined): AwayProfileId {
-  return profile === "bathing" || profile === "eating" || profile === "cooking" || profile === "toilet" ? profile : "default";
+  return profile === "bathing" || profile === "eating" || profile === "cooking" || profile === "toilet" || profile === "meeting" ? profile : "default";
 }
 
 export function storedAwayProfile(): AwayProfileId {

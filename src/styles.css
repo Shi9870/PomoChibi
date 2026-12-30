@@ -57,7 +57,7 @@ button { font: inherit; color: inherit; }
 .context-submenu { z-index: 21; }
 /* No room beside the menu: its list stands in its place. */
 .context-menu.replaced:not(.context-submenu) { visibility: hidden; }
-.context-submenu button[data-away-profile] { display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 5px; }
+.context-submenu button[data-away-profile] { display: flex; align-items: center; gap: 8px; padding: 2px 10px 2px 5px; }
 .context-submenu .menu-thumbnail { flex: none; width: 28px; height: 28px; border-radius: 6px; background: #f6f1e6; }
 .context-submenu .menu-separator { height: 1px; margin: 4px 6px; border: 0; background: rgba(66, 49, 73, .14); }
 .settings-dialog {
@@ -117,7 +117,7 @@ button { font: inherit; color: inherit; }
 .character-count { margin: 5px 0 14px; color: #6a606f; text-align: right; font-size: 12px; }
 .notice-editor { margin: 0 0 6px; padding: 0; border: 0; }
 .notice-editor legend { margin-bottom: 7px; padding: 0; color: #52475a; }
-.notice-row { display: grid; grid-template-columns: 2.4em minmax(0, 1fr) 3.6em; align-items: center; gap: 6px; margin-bottom: 7px; }
+.notice-row { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) 3.6em; align-items: center; gap: 6px; margin-bottom: 7px; }
 .settings-dialog .notice-row label { margin: 0; }
 .settings-dialog .notice-row input { padding: 7px 8px; }
 .notice-count { color: #6a606f; font-size: 12px; text-align: right; }

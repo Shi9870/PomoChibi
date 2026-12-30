@@ -9,6 +9,7 @@ const THUMBNAIL_FRAMES: Record<AwayProfileId, { action: string; frame: number }>
   bathing: { action: "away-hold@bathing", frame: SCENE_KEY_FRAMES.bathing },
   eating: { action: "away-hold@eating", frame: SCENE_KEY_FRAMES.eating },
   cooking: { action: "away-hold@cooking", frame: SCENE_KEY_FRAMES.cooking },
+  meeting: { action: "away-hold@meeting", frame: SCENE_KEY_FRAMES.meeting },
   toilet: { action: "away-hold@toilet", frame: SCENE_KEY_FRAMES.toilet },
 };
 

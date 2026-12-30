@@ -1,7 +1,7 @@
 import { coverPhase, storedCover, storedCoverScene, type Cover, type CoverScene } from "./cityCover";
 import { createSleeve, createVinylArt } from "./vinylArt.js";
 
-const DURATION = 3.45;
+const DURATION = 5.85;
 const TAU = 2 * Math.PI;
 const SPEED = TAU / 5;
 type Grip = {
@@ -28,6 +28,7 @@ export function createVinyl(
   canvas.setAttribute("aria-label", "聽音樂中的波姆，撥動外圈旋轉，拖曳中央或尾巴移動");
   canvas.hidden = true;
   pet.after(canvas);
+  let poses: ImageBitmap[] | undefined;
   let draw: ReturnType<typeof createVinylArt> | undefined;
   let tail: [number, number, number][] = [];
   let progress = 0,
@@ -95,7 +96,7 @@ export function createVinyl(
     }
     previous = now;
     if (leaving) {
-      progress -= dt;
+      progress -= dt * 1.7;
       if (progress <= 0) {
         hide();
         afterExit();
@@ -109,7 +110,7 @@ export function createVinyl(
       if (grip?.spin) {
         if (now - grip.last > 85) speed *= Math.exp(-dt * 22);
       } else {
-        const ramp = Math.max(0, (progress - 3.08) / (DURATION - 3.08));
+        const ramp = Math.max(0, (progress - 5.6) / (DURATION - 5.6));
         const target = paused ? 0 : SPEED * ramp * ramp * (3 - 2 * ramp);
         speed = target + (speed - target) * Math.exp(-dt * (Math.abs(speed) > 2 ? 1.8 : 3.1));
         if (paused && Math.abs(speed) < 0.01) speed = 0;
@@ -128,7 +129,7 @@ export function createVinyl(
     if (opening) {
       lift = paused ? 1 : 0;
       progress = angle = speed = 0;
-      draw = createVinylArt(canvas);
+      draw = createVinylArt(canvas, poses);
     }
     leaving = false;
     pet.hidden = true;
@@ -138,7 +139,7 @@ export function createVinyl(
       lift = paused ? 1 : 0;
       progress = DURATION;
       angle = speed = 0;
-      draw = createVinylArt(canvas);
+      draw = createVinylArt(canvas, poses);
     }
     if (opening) setCover(choice);
     tail = draw!(progress, angle, 0, lift, sleeve);
@@ -221,5 +222,5 @@ export function createVinyl(
     });
   }
   window.addEventListener("blur", release);
-  return { canvas, show, stop, setCover, holding: () => grip !== null };
+  return { setPoses(frames: ImageBitmap[]) { poses = frames; }, canvas, show, stop, setCover, holding: () => grip !== null };
 }

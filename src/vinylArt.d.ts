@@ -8,4 +8,5 @@ export function createSleeve(phase: number, scene: CoverScene): {
 /** Returns the tail's centreline and radii for grabbing the stylus. */
 export function createVinylArt(
   canvas: HTMLCanvasElement,
+  poses?: ImageBitmap[],
 ): (progress: number, angle: number, seconds: number, lift: number, sleeve: ReturnType<typeof createSleeve>) => [number, number, number][];

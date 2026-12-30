@@ -13,6 +13,7 @@ export type PackAction = {
   oppositeFrames?: string[];
   frameMs: number[];
   loop: boolean;
+  loopFrom?: number; // Away scenes may start with a one-time entrance.
   /** For sheet actions: the sheet path and the cell of each frame. */
   sheet?: { path: string; columns: number; rows: number; cells: number[] };
   /** Blank sign area, in percent of the frame; shown from frame signFrom on. */
@@ -187,6 +188,11 @@ function readAction(
 
   if (value.loop !== undefined && typeof value.loop !== "boolean") problems.push(`${where}：loop 必須是 true 或 false`);
   const action: PackAction = { frames, frameMs, loop: value.loop === true, signFrom: 0, sheet };
+
+  if (value.loopFrom !== undefined) {
+    if (!action.loop || !isWholeNumber(value.loopFrom, 0, frames.length - 1)) problems.push(`${where}：loopFrom 必須是循環內的影格`);
+    else action.loopFrom = value.loopFrom;
+  }
 
   if (value.signRect !== undefined) {
     const rect = readRect(value.signRect, 100);

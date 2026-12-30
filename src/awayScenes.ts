@@ -3,11 +3,12 @@ import { loadSheet, PackError, type Pack, type PackAction, type Rect } from "./p
 // The built-in away situations. Each one replaces the default away animation
 // with the pack's `away-hold@<id>` action (spec Q8), drawn straight from its
 // sprite sheet.
-export type SceneId = "bathing" | "eating" | "cooking" | "toilet";
+export type SceneId = "bathing" | "eating" | "cooking" | "toilet" | "meeting";
 export const sceneNotes: Record<SceneId, string> = {
   bathing: "淋浴後拉上浴簾，貼上「在洗澡非禮勿視」並停留。",
   eating: "吃飯、換碗，桌前顯示「吃飯中，等我一下」。",
   cooking: "煎蛋、裝盤，右上方顯示「煮飯中，馬上回來」。",
+  meeting: "Ryder 和波姆進入會議室，關門後掛上「開會中，請稍後」。",
   toilet: "跑進廁所，關門後貼上「如廁中，馬上回來」。",
 };
 
@@ -16,6 +17,7 @@ export const SCENE_KEY_FRAMES: Record<SceneId, number> = {
   bathing: 25, // in the shower
   eating: 23, // eating from the bowl
   cooking: 23, // the egg in the pan
+  meeting: 96,
   toilet: 55, // closed door with the notice
 };
 
@@ -182,7 +184,7 @@ export function playScene(action: PackAction, show: (frame: number) => void, onD
         if (onDone) timer = window.setTimeout(onDone, delay);
         return;
       }
-      frame = 0;
+      frame = action.loopFrom ?? 0;
     }
     timer = window.setTimeout(tick, delay);
   }
