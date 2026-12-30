@@ -3,11 +3,14 @@ type Song = [string, string] | null;
 
 export function createSongReader(deps: {
   scope(): Scope | null;
+  hovered(): boolean;
+  remainingMs(): number;
   query(scope: Scope): Promise<Song>;
   show(song: Song): void;
 }) {
   let scope: Scope | null = null;
   let revision = 0;
+  let finishing = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   async function read(current: Scope, token: number) {
     const song = await deps.query(current).catch(() => null);
@@ -17,13 +20,27 @@ export function createSongReader(deps: {
       if (token === revision && deps.scope() === current) void read(current, token);
     }, 2000);
   }
-  return () => {
-    const next = deps.scope();
-    if (next === scope) return;
-    scope = next;
+  return function sync() {
+    const allowed = deps.scope();
+    const next = deps.hovered() ? allowed : null;
+    // Once normal hover grace expires, finish only the already visible title.
+    // Stop reading immediately; revoked consent or a different source clears it.
+    if (!next && scope && scope === allowed) {
+      const remaining = deps.remainingMs();
+      if (remaining > 0) {
+        finishing = true;
+        revision++;
+        clearTimeout(timer);
+        timer = setTimeout(sync, Math.max(32, Math.ceil(remaining)));
+        return;
+      }
+    }
+    if (next === scope && !finishing) return;
+    finishing = false;
     revision++;
     clearTimeout(timer);
-    deps.show(null);
+    if (next !== scope) deps.show(null);
+    scope = next;
     if (next) void read(next, revision);
   };
 }
@@ -65,12 +82,19 @@ export function createSongCard(canvas: HTMLCanvasElement, motion: MediaQueryList
   motion.addEventListener("change", layout);
   new ResizeObserver(layout).observe(canvas);
   window.addEventListener("resize", layout);
-  return (song: Song) => {
+  function show(song: Song) {
     const [name, by] = song ?? ["", ""];
     if (title.textContent === name && artist.textContent === by) return;
     title.textContent = title.title = name;
     artist.textContent = artist.title = by;
     card.hidden = !name;
     layout();
-  };
+  }
+
+  function remainingMs() {
+    if (!animation) return 0;
+    const lap = Number(animation.effect?.getTiming().duration);
+    return Math.max(0, lap - Number(animation.currentTime));
+  }
+  return { show, remainingMs };
 }

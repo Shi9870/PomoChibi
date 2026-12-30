@@ -508,7 +508,19 @@ async function runPage(call, port, name) {
   await check("song repeat is plain text and hidden from screen readers",
     "q('.song-repeat').textContent===window.__song[0] && !q('.song-repeat b') && q('.song-repeat').ariaHidden==='true'", true);
 
+  // Simulate the end of the pet's hover grace shortly before the first lap ends.
+  await js(`{
+    const a = q('.song-track').getAnimations()[0];
+    a.currentTime = a.effect.getTiming().duration - 1300;
+    q('#scene').dataset.hover = 'false';
+  }`);
+  await sleep(350);
+  await check("song stays visible for the rest of the first lap", "!q('#song-info').hidden", true);
+  await check("song closes when the first lap ends", "q('#song-info').hidden", true, 3500);
+
   // Only one pixel too wide: still traverse a full title, with no jump on wrap.
+  await js("q('#scene').dataset.hover='true'");
+  await check("song reopens on hover", "!q('#song-info').hidden", true);
   await js(`{
     const probe = q('.song-title').cloneNode(false);
     probe.textContent = '星空散步';

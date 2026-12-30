@@ -703,18 +703,19 @@ function moveWindow() {
 const vinyl = createVinyl(petCanvas, () => clickThrough.refresh(), moveWindow, () => reducedMotionQuery.matches, updateDesktopAnimation);
 const songCard = document.querySelector<HTMLElement>("#song-info")!;
 const syncSong = createSongReader({
+  ...createSongCard(vinyl.canvas, reducedMotionQuery),
+  hovered: () => scene.dataset.hover === "true" || songCard.matches(":hover"),
   scope() {
     if (companionHidden || restActivity() !== "music" || desktopStateNow() !== "rest"
       || scene.hasAttribute("data-intro") || scene.dataset.notice === "true"
-      || (scene.dataset.hover !== "true" && !songCard.matches(":hover"))
       || !playbackConsent.read().details) return null;
     if (!musicMonitor.active()) return "manual";
     const options = playbackConsent.options();
     return options ? options.browsers ? "both" : "spotify" : null;
   },
   query: scope => invoke("song_details", { automatic: scope !== "manual", browsers: scope === "both" }),
-  show: createSongCard(vinyl.canvas, reducedMotionQuery),
 });
+songCard.addEventListener("pointerenter", () => syncSong());
 songCard.addEventListener("pointerleave", () => queueMicrotask(syncSong));
 function visiblePet() {
   return vinyl.canvas.hidden ? petCanvas : vinyl.canvas;
