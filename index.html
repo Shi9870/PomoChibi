@@ -285,6 +285,12 @@
           </fieldset>
           <p id="info-mode-note" class="privacy-explanation" aria-live="polite"></p>
           <p class="privacy-explanation">提醒與專注結束一律會跳出文字。</p>
+          <label class="consent-option" for="login-start">
+            <input id="login-start" type="checkbox" disabled />
+            <span>登入 Windows 時啟動小精靈</span>
+          </label>
+          <p id="login-preview" class="privacy-explanation" hidden>開發版僅供試用，不會變更 Windows 設定。</p>
+          <p id="login-error" class="privacy-explanation" role="alert" hidden></p>
           <div class="intro-row">
             <label class="consent-option" for="startup-intro-enabled">
               <input id="startup-intro-enabled" type="checkbox" checked />
@@ -383,6 +389,7 @@
         <h2 id="clear-data-title">清除所有資料</h2>
         <p class="privacy-explanation">會刪除小精靈在這台電腦上保存的所有資料，並重新啟動程式：</p>
         <ul class="clear-data-list">
+          <li>登入 Windows 時自動啟動的設定</li>
           <li>專注／休息循環與提醒設定</li>
           <li>暫離情境，以及牌子與告示文字</li>
           <li>「自動暫離與喚回」的同意與閒置時間</li>
@@ -390,6 +397,7 @@
         </ul>
         <p class="privacy-explanation">正在進行的循環會停止。清除後無法復原，所有設定回到第一次開啟時的狀態。</p>
         <div class="dialog-actions">
+          <p id="clear-error" role="alert" hidden>未能完成清除，請重試。</p>
           <button type="button" id="clear-data-cancel">取消</button>
           <button type="button" id="clear-data-confirm" class="danger-action">清除並重新啟動</button>
         </div>

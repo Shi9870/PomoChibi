@@ -346,6 +346,10 @@ Section Uninstall
   !insertmacro RequireClosed
   ${If} $Update != 1
     Call un.CleanProfile
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${NAME}"
+    ${If} $0 == '"$INSTDIR\${EXE}"'
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${NAME}"
+    ${EndIf}
   ${EndIf}
   ClearErrors
   Delete "$INSTDIR\${EXE}"

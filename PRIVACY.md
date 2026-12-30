@@ -46,6 +46,8 @@
 
 ## 哪些資料會留下
 
+「登入 Windows 時啟動小精靈」預設關閉。勾選並儲存後，程式會在目前帳號的 Windows 登錄檔（HKCU 的 Run 啟動清單）寫入小精靈的程式路徑。這項功能不需要連網，也不會影響其他帳號。取消勾選並儲存、清除所有資料或解除安裝時，會移除指向這份安裝的啟動項目。
+
 小精靈使用目前 Windows 帳號的本機資料夾。一般版位於 `%LOCALAPPDATA%\com.pomochibi.desktop`，獨立測試版位於 `%LOCALAPPDATA%\com.pomochibi.installtest`，開發版位於 `%LOCALAPPDATA%\com.pomochibi.desktop.dev`。
 
 | 內容 | 用途與保存期限 |

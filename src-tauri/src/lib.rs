@@ -1,3 +1,6 @@
+#[cfg(windows)]
+mod login;
+
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -347,6 +350,8 @@ fn clear_all_data(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let data = webview_data_dir(&app_data);
     std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    login::clear(&app)?;
     std::fs::write(data.join(CLEAR_MARKER), b"").map_err(|error| error.to_string())?;
     // Under `tauri dev` the CLI stops the Vite server when this process exits,
     // so a restarted dev app cannot load anything it has not loaded yet. The
@@ -530,6 +535,10 @@ pub fn run() {
             get_idle_duration_ms,
             display_required,
             set_click_through,
+            #[cfg(windows)]
+            login::login_enabled,
+            #[cfg(windows)]
+            login::set_login_enabled,
             clear_all_data,
             uninstall,
             foreground_window,

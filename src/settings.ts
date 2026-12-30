@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { parseCoverScene, storedCoverScene, saveCoverScene, type CoverScene, coverPhase, parseCover, saveCover, storedCover, type Cover } from "./cityCover";
 import { createSleeve } from "./vinylArt.js";
 import type { AwayFlow } from "./awayFlow";
@@ -424,7 +425,26 @@ export function createSettings(deps: SettingsDeps) {
     closeDialog(musicDialog);
   });
 
+  const loginInput = query<HTMLInputElement>("#login-start");
+  const loginError = query<HTMLElement>("#login-error");
+  query<HTMLElement>("#login-preview").hidden = !import.meta.env.DEV;
+  let loginSaved = false;
+  let appearanceRun = 0;
+
   function openAppearance(): void {
+    const run = ++appearanceRun;
+    loginInput.disabled = true;
+    loginInput.checked = false;
+    loginError.hidden = true;
+    void invoke<boolean>("login_enabled").then(enabled => {
+      if (run !== appearanceRun) return;
+      loginSaved = loginInput.checked = enabled;
+      loginInput.disabled = false;
+    }).catch(() => {
+      if (run !== appearanceRun) return;
+      loginError.textContent = "無法讀取登入啟動設定，其他選項仍可調整。";
+      loginError.hidden = false;
+    });
     closeContextMenu();
     const stored = storedPetSize();
     for (const input of sizeInputs) input.checked = Number(input.value) === stored;
@@ -458,12 +478,34 @@ export function createSettings(deps: SettingsDeps) {
   }
   // Saved or not, show what is saved and give the room back.
   appearanceDialog.addEventListener("close", () => {
+    appearanceRun++;
     panel = undefined;
     deps.applyInfoMode(storedInfoMode());
     void deps.layoutPet(storedPetSize());
   });
-  appearanceForm.addEventListener("submit", (event) => {
+  let savingLogin = false;
+  appearanceForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (savingLogin) return;
+    if (!loginInput.disabled && loginInput.checked !== loginSaved) {
+      const run = appearanceRun;
+      savingLogin = loginInput.disabled = true;
+      try {
+        const saved = await invoke<boolean>("set_login_enabled", { enabled: loginInput.checked });
+        if (run !== appearanceRun) return;
+        if (saved !== loginInput.checked) throw new Error();
+        loginSaved = saved;
+      } catch {
+        if (run !== appearanceRun) return;
+        loginError.textContent = "無法儲存登入啟動設定，請確認使用的是已安裝的版本。";
+        loginError.hidden = false;
+        loginInput.checked = loginSaved;
+        return;
+      } finally {
+        savingLogin = false;
+        if (run === appearanceRun) loginInput.disabled = false;
+      }
+    }
     savePetSize(selectedSize());
     saveInfoMode(selectedInfo());
     saveIntroEnabled(introInput.checked);
@@ -476,6 +518,7 @@ export function createSettings(deps: SettingsDeps) {
 
   function openClearData(): void {
     closeContextMenu();
+    query("#clear-error").setAttribute("hidden", "");
     clearConfirm.disabled = false;
     // Cancel is the safe default for the keyboard.
     showDialog(clearDialog, () => query<HTMLButtonElement>("#clear-data-cancel"));
@@ -483,7 +526,10 @@ export function createSettings(deps: SettingsDeps) {
 
   clearConfirm.addEventListener("click", () => {
     clearConfirm.disabled = true;
-    void deps.clearAllData();
+    void deps.clearAllData().catch(() => {
+      clearConfirm.disabled = false;
+      query("#clear-error").removeAttribute("hidden");
+    });
   });
 
   // Uninstall: a confirmation, then the app opens its uninstaller and quits.

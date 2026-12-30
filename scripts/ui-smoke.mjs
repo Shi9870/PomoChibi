@@ -62,6 +62,12 @@ window.__TAURI_INTERNALS__ = {
       // The foreground window: ours unless the test says another one took over.
       foreground_window: window.__foreground || [1, true] };
     (window.__cmds = window.__cmds || []).push(cmd);
+    if (cmd === "login_enabled") return Promise.resolve(window.__loginEnabled === true);
+    if (cmd === "set_login_enabled") {
+      if (window.__loginFail) return Promise.reject("denied");
+      window.__loginEnabled = args.enabled;
+      return Promise.resolve(args.enabled);
+    }
     if (cmd === "clear_all_data") sessionStorage.setItem("__cleared", "1");
     if (cmd === "plugin:window|set_position" && window.__trackPos) window.__pos = (args.value.toJSON?.() ?? args.value).Physical;
     if (cmd === "plugin:window|set_size" || cmd === "plugin:window|set_position") (window.__geometry = window.__geometry || []).push(cmd.split("|")[1] + " " + JSON.stringify(args.value));
@@ -912,6 +918,26 @@ async function runPage(call, port, name) {
   await openSettings("appearance"); await sleep(300); await followWindow();
   await js("q('input[name=info-mode][value=timer]').click(); q('#appearance-settings-form').requestSubmit()"); await sleep(400); await followWindow();
   await check("back to 計時", "q('#scene').dataset.info + '/' + shown('#speech')", "timer/false");
+
+  // Login START: saving is explicit and independent of the intro preference.
+  const loginPage = async () => { await openSettings("appearance"); await followWindow(); };
+  const toggleLogin = async () => {
+    await js("q('#login-start').click(); q('#appearance-settings-form').requestSubmit()");
+    await sleep(400); await followWindow();
+  };
+  await loginPage();
+  await check("login starts off", "!q('#login-start').disabled && !q('#login-start').checked", true);
+  await js("q('#login-start').click(); q('#appearance-settings-cancel').click()");
+  await sleep(400); await followWindow();
+  await check("cancel never writes login", "window.__loginEnabled === undefined", true);
+  await loginPage(); await toggleLogin();
+  await check("login saved", "window.__loginEnabled && !q('#appearance-settings').open", true);
+  await loginPage();
+  await check("reopen reflects login", "q('#login-start').checked", true);
+  await js("window.__loginFail = true"); await toggleLogin();
+  await check("failed login change preserves preference", "q('#appearance-settings').open && !q('#login-error').hidden && q('#login-start').checked && window.__loginEnabled", true);
+  await js("window.__loginFail = false"); await toggleLogin();
+  await check("retry disables login", "window.__loginEnabled", false);
 
   // 啟動動畫: on by default; 預覽 plays it where the pet is and saves nothing.
   const introState = "(q('#scene').dataset.intro ?? 'none') + '/' + q('#startup-intro').hidden + '/' + getComputedStyle(q('.desktop-stage')).opacity";

@@ -445,14 +445,10 @@ async function clearAllData(): Promise<void> {
   musicMonitor.manual(false);
   musicMonitor.sync();
   syncSong();
+  // A release restarts here. Only clear the live webview after a
+  // successful development reset; errors must remain visible for retry.
+  await invoke("clear_all_data");
   localStorage.clear();
-  try {
-    // A release build restarts here and never returns; a dev build only marks
-    // the files for deletion, so the page starts over on its own.
-    await invoke("clear_all_data");
-  } catch (error) {
-    console.error("Could not restart to finish clearing data", error);
-  }
   window.location.reload();
 }
 
