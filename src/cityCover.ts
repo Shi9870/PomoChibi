@@ -1,9 +1,10 @@
 // Keep the original time preference independent of the scenery.
 const SCENE_KEY = "pomo-chibi.cover-scene.v1";
-export type CoverScene = "city" | "camp";
+const scenes = ["city", "camp", "wild", "falls", "forest"] as const;
+export type CoverScene = typeof scenes[number];
 
 export function parseCoverScene(value: string | null): CoverScene {
-  return value === "camp" ? "camp" : "city";
+  return scenes.find(scene => scene === value) ?? "city";
 }
 export function storedCoverScene(): CoverScene {
   return parseCoverScene(localStorage.getItem(SCENE_KEY));

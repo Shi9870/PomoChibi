@@ -12,9 +12,9 @@ test("local city covers change at six boundaries including a night spanning midn
   }
 });
 
-test("only an explicit camp choice changes the original city scene", () => {
+test("all five scenes round-trip and unknown settings fall back to city", () => {
   for (const raw of [null, "", "city", "dusk", "unknown"]) assert.equal(parseCoverScene(raw), "city");
-  assert.equal(parseCoverScene("camp"), "camp");
+  for (const scene of ["city", "camp", "wild", "falls", "forest"]) assert.equal(parseCoverScene(scene), scene);
 });
 
 test("missing and unrecognized cover choices use local time", () => {

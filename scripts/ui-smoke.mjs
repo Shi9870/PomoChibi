@@ -456,6 +456,17 @@ async function runPage(call, port, name) {
   await check("camp has six skies", String(campSkies.size), 6);
   await pickCover("night");
   await check("time changes preserve camp", "q('#cover-scene').value", "camp");
+  const landscapes = new Set();
+  for (const scene of ["wild", "falls", "forest"]) {
+    await pickScene(scene);
+    await check(scene + " preserves fixed time", "q('#city-cover').value", "night");
+    for (const id of ["morning", "noon", "dusk", "evening", "dawn", "night"]) {
+      await pickCover(id);
+      await check(scene + " " + id + " matches preview", skyPixel + " === q('#city-sample').getContext('2d').getImageData(17,10,1,1).data.join(',')", true);
+      landscapes.add(await js("q('#city-sample').toDataURL()"));
+    }
+  }
+  await check("18 different landscapes", String(landscapes.size), 18);
   await check("scene preview not persisted", sceneKey, null);
   await js("q('#appearance-settings-cancel').click()"); await sleep(400);
   await check("city preview cancelled", skyPixel, originalSky);
@@ -516,10 +527,10 @@ async function runPage(call, port, name) {
   await check("playback switches to vinyl", "q('#state-name').textContent", "聽音樂中", 6500);
   await js("rightClick()"); await waitFor("!q('#context-menu').hidden");
   await js("clickMenu('開始循環')"); await sleep(500);
-  const pollCount = "window.__cmds.filter(c=>c==='playing_music').length";
-  const beforeFocus = await js(pollCount);
+  const musicPollCount = "window.__cmds.filter(c=>c==='playing_music').length";
+  const beforeFocus = await js(musicPollCount);
   await sleep(1500);
-  await check("playback polling stops for focus", pollCount, beforeFocus);
+  await check("playback polling stops for focus", musicPollCount, beforeFocus);
   await check("focus hides automatic vinyl", "q('.vinyl-art').hidden", true);
   await js("rightClick()"); await waitFor("!q('#context-menu').hidden");
   await js("clickMenu(menuButtons()[0])");

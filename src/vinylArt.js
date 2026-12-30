@@ -1,3 +1,4 @@
+import { landscape } from "./landscapeArt.js";
 import { paintCamp } from "./campArt.js";
 const themes = [
   [["#538fcd","#86d8ec","#ffe8b1","#ffba84"], ["#88b6be","#487d98","#284963"], "#fff6dc", "#ffe1b3", "#26395e", "#ffd26a"],
@@ -135,7 +136,9 @@ export function createSleeve(phase, scene) {
     }
   }
   const camp = scene === "camp";
-  const animate = camp ? paintCamp(sky, phase, {rect, oval, star, mix, step}, themes[phase]) : null;
+  const scenic = scene === "wild" || scene === "falls" || scene === "forest";
+  let animate = camp ? paintCamp(sky, phase, {rect, oval, star, mix, step}, themes[phase]) : null;
+  // The landscape previews share the time-colored city sleeve spine.
   if (!camp) skyline();
   const art = document.createElement("canvas");
   art.width = 288;
@@ -170,21 +173,25 @@ export function createSleeve(phase, scene) {
     S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
     K: ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
   };
-  for (let [n, ch] of [...word].entries())
-    glyph[ch].forEach((row, j) =>
-      [...row].forEach((v, i) => {
-        if (v === "1") block(57 + n * 12 + 2 * i, 50 + j * 2, 2, 2, type);
-      }),
-    );
-  block(57, 68, 31, 1, lemon);
-  block(90, 68, 3, 1, lemon);
+  function stamp() {
+    for (let [n, ch] of [...word].entries())
+      glyph[ch].forEach((row, j) =>
+        [...row].forEach((v, i) => {
+          if (v === "1") block(57 + n * 12 + 2 * i, 50 + j * 2, 2, 2, type);
+        }),
+      );
+    block(57, 68, 31, 1, lemon);
+    block(90, 68, 3, 1, lemon);
+  }
+  if (scenic) animate = landscape(scene, phase, art, stamp, {rect, oval, star, themes});
+  else stamp();
   for (let [x, y] of [
     [135, 55],
     [114, 86],
     [65, 75],
     [102, 103],
   ])
-    if (!camp && phase >= 2) star(a, x, y, rim, 1);
+    if (!camp && !scenic && phase >= 2) star(a, x, y, rim, 1);
   block(51, 134, 103, 15, "#2b223e");
   block(51, 134, 103, 1, accent);
   for (let j = 0; j < 21; j++)
