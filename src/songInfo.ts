@@ -31,6 +31,8 @@ export function createSongReader(deps: {
 export function createSongCard(canvas: HTMLCanvasElement, motion: MediaQueryList) {
   const card = document.querySelector<HTMLElement>("#song-info")!;
   const clip = card.querySelector<HTMLElement>(".song-clip")!;
+  const track = card.querySelector<HTMLElement>(".song-track")!;
+  const repeat = card.querySelector<HTMLElement>(".song-repeat")!;
   const title = card.querySelector<HTMLElement>(".song-title")!;
   const artist = card.querySelector<HTMLElement>(".song-artist")!;
   let animation: Animation | undefined;
@@ -38,21 +40,24 @@ export function createSongCard(canvas: HTMLCanvasElement, motion: MediaQueryList
   function layout() {
     animation?.cancel();
     animation = undefined;
+    repeat.textContent = "";
     if (card.hidden || canvas.hidden) return;
     const rect = canvas.getBoundingClientRect();
     const parent = card.offsetParent!.getBoundingClientRect();
     card.style.left = rect.left - parent.left + rect.width * 11 / 224 + "px";
     card.style.top = rect.top - parent.top + rect.height * 120 / 128 + "px";
     card.style.width = rect.width * 114 / 224 + "px";
-    const over = title.scrollWidth - clip.clientWidth;
-    if (motion.matches || over <= 0) return;
-    const duration = 3200 + over * 1000 / (parseFloat(getComputedStyle(title).fontSize) * 1.6);
-    const hold = 1600 / duration;
-    const end = "translateX(-" + over + "px)";
-    animation = title.animate([
-      { transform: "translateX(0)" }, { transform: "translateX(0)", offset: hold },
-      { transform: end, offset: 1 - hold }, { transform: end },
-    ], { duration, iterations: Infinity });
+    if (motion.matches || title.getBoundingClientRect().width <= clip.getBoundingClientRect().width) return;
+
+    // Move one full title plus the gap. At the seam the copy occupies the
+    // original's exact position, even when only a fraction of a glyph overflows.
+    repeat.textContent = title.textContent;
+    const distance = repeat.getBoundingClientRect().left - title.getBoundingClientRect().left;
+    const pixelsPerSecond = parseFloat(getComputedStyle(title).fontSize) * 1.6;
+    animation = track.animate([
+      { transform: "translateX(0)" },
+      { transform: "translateX(-" + distance + "px)" },
+    ], { duration: distance * 1000 / pixelsPerSecond, easing: "linear", iterations: Infinity });
     if (clip.matches(":hover")) animation.pause();
   }
   clip.onpointerenter = () => animation?.pause();

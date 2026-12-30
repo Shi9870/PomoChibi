@@ -16,7 +16,12 @@
         <p id="status-label" class="status-label"><span id="state-name" aria-live="polite">休息中</span> <span id="cycle-timer" class="cycle-timer" aria-live="off" hidden></span></p>
         <canvas class="pet-art" id="pet-canvas" width="128" height="128" role="img" aria-label="休息中的小精靈"></canvas>
         <div id="song-info" hidden>
-          <div class="song-clip"><span class="song-title" dir="auto"></span></div>
+          <div class="song-clip">
+            <div class="song-track">
+              <span class="song-title" dir="auto"></span>
+              <span class="song-repeat" dir="auto" aria-hidden="true"></span>
+            </div>
+          </div>
           <div class="song-artist" dir="auto"></div>
         </div>
         <p class="speech" id="speech">喝口水，伸展一下。</p>

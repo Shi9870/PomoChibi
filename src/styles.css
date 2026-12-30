@@ -185,12 +185,15 @@ button { font: inherit; color: inherit; }
 }
 @keyframes song-in { from { opacity: 0; } }
 .song-clip, .song-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.song-title { display: block; width: max-content; }
+.song-track { display: flex; width: max-content; gap: 1.5em; }
+.song-repeat:empty { display: none; }
 .song-artist { color: #735454; font-size: 11px; font-weight: normal; }
 .scene:has(#song-info:not([hidden])) .speech { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   #song-info { animation: none; }
-  .song-title { width: auto; overflow: hidden; text-overflow: ellipsis; }
+  .song-track { display: block; width: auto; }
+  .song-title { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .song-repeat { display: none; }
 }
 .vinyl-art { height: var(--pet-size, 128px); width: auto; aspect-ratio: 224 / 128; cursor: grab; touch-action: none; image-rendering: pixelated; }
 .drag-art { position: absolute; cursor: grab; touch-action: none; image-rendering: pixelated; }

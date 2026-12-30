@@ -504,17 +504,54 @@ async function runPage(call, port, name) {
   await js("q('#scene').dataset.hover='true'");
   await check("song title is plain text", "q('.song-title').textContent===window.__song[0] && !q('.song-title b')", true);
   await check("song artist visible", "q('.song-artist').textContent", "測試作者");
-  await check("song long title scrolls", "q('.song-title').getAnimations().length", 1);
+  await check("song long title scrolls", "q('.song-track').getAnimations().length", 1);
+  await check("song repeat is plain text and hidden from screen readers",
+    "q('.song-repeat').textContent===window.__song[0] && !q('.song-repeat b') && q('.song-repeat').ariaHidden==='true'", true);
+
+  // Only one pixel too wide: still traverse a full title, with no jump on wrap.
+  await js(`{
+    const probe = q('.song-title').cloneNode(false);
+    probe.textContent = '星空散步';
+    q('.song-track').append(probe);
+    q('.song-clip').style.width = (probe.getBoundingClientRect().width - 1) + 'px';
+    window.__song = [probe.textContent, '測試作者'];
+    probe.remove();
+    q('#scene').dataset.hover='true';
+  }`);
+  await check("song barely overflows", "q('.song-repeat').textContent", "星空散步", 5000);
+  await check("song full lap and seamless wrap", `(() => {
+    const clip = q('.song-clip'), title = q('.song-title'), copy = q('.song-repeat');
+    const a = q('.song-track').getAnimations()[0];
+    clip.dispatchEvent(new PointerEvent('pointerenter'));
+    const paused = a.playState === 'paused';
+    const duration = a.effect.getTiming().duration;
+    const left = node => node.getBoundingClientRect().left;
+    a.currentTime = 0;
+    const start = left(title), distance = left(copy) - start;
+    const width = title.getBoundingClientRect().width;
+    a.currentTime = duration / 2;
+    const halfway = start - left(title);
+    a.currentTime = duration - 1;
+    const last = left(copy);
+    a.currentTime = duration;
+    const seam = Math.abs(left(title) - last);
+    clip.dispatchEvent(new PointerEvent('pointerleave'));
+    return paused && a.playState === 'running' && distance > width &&
+      Math.abs(width - clip.getBoundingClientRect().width - 1) < 0.1 &&
+      Math.abs(halfway - distance / 2) < 0.1 && seam < 0.1;
+  })()`, true);
   await call("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
-  await check("song reduced motion", "q('.song-title').getAnimations().length", 0);
+  await check("song reduced motion", "q('.song-track').getAnimations().length", 0);
+  await check("song reduced motion hides repeat", "q('.song-repeat').textContent", "");
+  await js("q('.song-clip').style.width=''");
   await call("Emulation.setEmulatedMedia",{features:[]});
   await js("window.__song=['雨',''];q('#scene').dataset.hover='true'");
   await check("song short title updates", "q('.song-title').textContent", "雨", 5000);
-  await check("song no scroll for short title", "q('.song-title').getAnimations().length", 0);
+  await check("song no scroll for short title", "q('.song-track').getAnimations().length", 0);
   await check("song details alone never poll status", "window.__cmds.filter(c=>c==='playing_music').length", statusReads);
   await openSettings("privacy");
   await js("q('#playback-details').click();q('#privacy-settings-form').requestSubmit()");
-  await check("song revocation clears text", "q('#song-info').hidden && !q('.song-title').title && !q('.song-title').textContent", true);
+  await check("song revocation clears text", "q('#song-info').hidden && !q('.song-title').title && !q('.song-track').textContent.trim()", true);
   await sleep(350);
   await selectActivity("休息中");
   await sleep(1200);
