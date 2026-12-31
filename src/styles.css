@@ -201,7 +201,15 @@ button { font: inherit; color: inherit; }
 .song-track { display: flex; width: max-content; gap: 1.5em; }
 .song-repeat:empty { display: none; }
 .song-artist { color: #735454; font-size: 11px; font-weight: normal; }
-.scene:has(#song-info:not([hidden])) .speech { visibility: hidden; }
+#song-privacy {
+  position: absolute; bottom: 28px; z-index: 1; cursor: pointer;
+  padding: 5px 13px; border: 0; border-top: 2px solid #fe945d; border-radius: 6px;
+  background: #fff0d4; color: #382935; box-shadow: 0 3px 6px #110c202b;
+  font-size: 13px; line-height: 1.45;
+}
+#song-privacy span { color: #813b23; font-weight: bold; }
+#song-privacy:is(:hover, :focus-visible) span { text-decoration: underline; }
+.scene:has(#song-privacy:not([hidden]), #song-info:not([hidden])) .speech { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   #song-info { animation: none; }
   .song-track { display: block; width: auto; }

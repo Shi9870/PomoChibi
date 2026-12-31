@@ -648,16 +648,39 @@ async function runPage(call, port, name) {
   await js("window.__playing=null;q('#playback-status').click();q('#privacy-settings-form').requestSubmit()");
   await sleep(900);
 
+  // Manual privacy shortcut: click through the actual hit target without authorizing.
+  const beforeDetails = await js("window.__cmds.filter(c=>c==='song_details').length");
+  await selectActivity("聽音樂中");
+  await sleep(600);
+  await js("q('#scene').dataset.hover='true'");
+  await check("manual vinyl offers a privacy shortcut", "!q('#song-privacy').hidden", true);
+  const shortcutPoint = await js("(() => {const r=q('#song-privacy').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()");
+  for (const type of ["mouseMoved","mousePressed","mouseReleased"]) {
+    await call("Input.dispatchMouseEvent", { type, ...shortcutPoint, button:"left", clickCount:1 });
+  }
+  await check("privacy opens at playback", "q('#privacy-settings').open && document.activeElement===q('#playback-all') && q('#playback-all').getBoundingClientRect().bottom < innerHeight", true);
+  await check("shortcut grants nothing", "!q('#playback-status').checked && !q('#playback-details').checked", true);
+  await check("shortcut never requests metadata", "window.__cmds.filter(c=>c==='song_details').length", beforeDetails);
+  await call("Input.dispatchMouseEvent", { type:"mouseMoved", x:1, y:1 });
+  await js("q('#privacy-settings-cancel').click()");
+  await waitFor("q('#settings-home').open");
+  await js("q('#settings-home-close').click();q('#scene').dataset.hover='false'");
+  await sleep(350);
+  await check("shortcut hides on leave", "q('#song-privacy').hidden", true);
+  await js("q('#scene').dataset.hover='true'");
+  await check("shortcut returns after cancel", "!q('#song-privacy').hidden", true);
+  await js("q('#song-privacy').click()");
+  await waitFor("q('#privacy-settings').open");
+
   // Song card: exercise manual mode with details-only consent.
-  await openSettings("privacy");
   await js("q('#playback-details').click();q('#privacy-settings-form').requestSubmit()");
   await sleep(350);
   await js("window.__song=['<b>測試</b> 很長很長的虛構歌名 — Dusk at the lake','測試作者']");
   const statusReads = await js("window.__cmds.filter(c=>c==='playing_music').length");
-  await selectActivity("聽音樂中");
   await sleep(600);
   await js("q('#scene').dataset.hover='true'");
   await check("song title is plain text", "q('.song-title').textContent===window.__song[0] && !q('.song-title b')", true);
+  await check("authorized vinyl hides the shortcut", "q('#song-privacy').hidden", true);
   await check("song artist visible", "q('.song-artist').textContent", "測試作者");
   await check("song long title scrolls", "q('.song-track').getAnimations().length", 1);
   await check("song repeat is plain text and hidden from screen readers",

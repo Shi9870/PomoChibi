@@ -640,7 +640,7 @@ void packReady
 // Visible parts of the desktop window that take the mouse; everything else
 // lets clicks through to the programs underneath (see clickThrough.ts).
 // The opening animation takes a click anywhere on it: the click skips it.
-const SOLID_ELEMENTS = "#song-info, .status-label, .speech, .context-menu, dialog, .startup-intro";
+const SOLID_ELEMENTS = "#song-info, #song-privacy, .status-label, .speech, .context-menu, dialog, .startup-intro";
 // Count pixels this close to the pet as the pet, so gaps in its outline
 // (between hair spikes, say) do not let a click slip through.
 const PET_MARGIN_PX = 2;
@@ -702,19 +702,31 @@ function moveWindow() {
 }
 const vinyl = createVinyl(petCanvas, () => clickThrough.refresh(), moveWindow, () => reducedMotionQuery.matches, updateDesktopAnimation);
 const songCard = document.querySelector<HTMLElement>("#song-info")!;
-const syncSong = createSongReader({
+const songPrivacy = document.querySelector<HTMLButtonElement>("#song-privacy")!;
+function songAvailable() {
+  return !companionHidden && restActivity() === "music" && desktopStateNow() === "rest"
+    && !scene.hasAttribute("data-intro") && scene.dataset.notice !== "true";
+}
+const syncSongReader = createSongReader({
   ...createSongCard(vinyl.canvas, reducedMotionQuery),
   hovered: () => scene.dataset.hover === "true" || songCard.matches(":hover"),
   scope() {
-    if (companionHidden || restActivity() !== "music" || desktopStateNow() !== "rest"
-      || scene.hasAttribute("data-intro") || scene.dataset.notice === "true"
-      || !playbackConsent.read().details) return null;
+    if (!songAvailable() || !playbackConsent.read().details) return null;
     if (!musicMonitor.active()) return "manual";
     const options = playbackConsent.options();
     return options ? options.browsers ? "both" : "spotify" : null;
   },
   query: scope => invoke("song_details", { automatic: scope !== "manual", browsers: scope === "both" }),
 });
+function syncSong() {
+  syncSongReader();
+  const prompt = songAvailable() && !musicMonitor.active() && !playbackConsent.read().details
+    && (scene.dataset.hover === "true" || songPrivacy.matches(":hover"))
+    && contextMenuElement.hidden && !document.querySelector("dialog[open]");
+  if (songPrivacy.hidden === prompt) songPrivacy.hidden = !prompt;
+}
+songPrivacy.addEventListener("pointerleave", () => queueMicrotask(syncSong));
+songPrivacy.addEventListener("click", () => settings.openPlaybackPrivacy());
 songCard.addEventListener("pointerenter", () => syncSong());
 songCard.addEventListener("pointerleave", () => queueMicrotask(syncSong));
 function visiblePet() {

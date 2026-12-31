@@ -150,10 +150,11 @@ export function createSettings(deps: SettingsDeps) {
   });
   playbackStatus.addEventListener("change", syncPlaybackAll);
   playbackDetails.addEventListener("change", syncPlaybackAll);
-  query<HTMLButtonElement>("#jump-playback").addEventListener("click", () => {
+  function jumpPlayback(): void {
     query<HTMLElement>("#playback-group").scrollIntoView({ block: "start" });
     playbackAll.focus({ preventScroll: true });
-  });
+  }
+  query<HTMLButtonElement>("#jump-playback").addEventListener("click", jumpPlayback);
 
   function updateThresholdInput(): void {
     thresholdInput.disabled = !consentInput.checked;
@@ -665,6 +666,10 @@ export function createSettings(deps: SettingsDeps) {
 
   return {
     openMusic,
+    openPlaybackPrivacy(): void {
+      openPrivacy();
+      jumpPlayback();
+    },
     openHome(): void {
       closeContextMenu();
       showHome();
