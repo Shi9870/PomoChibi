@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 /// <reference path="./env.d.ts" />
 import { createSongCard, createSongReader } from "./songInfo";
+import { createSounds } from "./sounds";
 import { createMusicMonitor } from "./musicMonitor";
 import { createPlaybackConsent } from "./playbackConsent";
 import { createVinyl } from "./vinyl";
@@ -117,14 +118,21 @@ const appWindow = createWindowManager(() => {
   return away.isTransitioning() ? "transition" : "desktop";
 }, () => visiblePet().getBoundingClientRect());
 
+const sounds = createSounds();
 const cycle = createCycle({
   timer: cycleTimer,
   getMode: currentMode,
   renderMode,
-  showPendingReminders: () => reminders.showPending(),
+  primeAudio: sounds.prime,
+  cue: id => sounds.cue(id, follow.following(), false),
+  showPendingReminders: () => {
+    if (!cycle.isActive()) reminders.holdForBreak(0);
+    reminders.showPending();
+  },
   pauseVisibleReminder: () => reminders.pauseVisible(),
   announceFocusEnd: () => {
     if (!reminders.activeText()) showNotice(FOCUS_END_SPEECH);
+    reminders.holdForBreak(NOTICE_MS);
   },
 });
 
@@ -138,6 +146,11 @@ const reminders = createReminders({
     : canShowReminder(mode, away.isTransitioning(), cycle.isActive()),
   idleSpeech: () => follow.presentation()?.speech ?? (restActivity() === "music" ? musicSpeech() : speechFor(mode, null, gaming())),
   onChange: updateDesktopAnimation,
+  leadMs: () => desktopPlayer?.delayMs() ?? 0,
+  playCue(id) {
+    if (!companionHidden) sounds.cue(id, follow.following(), restActivity() === "music");
+  },
+  stopCue: sounds.stopReminder,
   // Asked right after the reminder starts playing: any props the pet is
   // still putting away delay its action.
   durationMs: () => (pack ? reminderTiming(pack, desktopStateNow(), desktopPlayer?.delayMs() ?? 0).totalMs : MIN_REMINDER_MS),
@@ -191,6 +204,7 @@ const idle = createIdleMonitor({
 const follow = createFollowController({
   now: () => Date.now(),
   takeOver() {
+    sounds.stop();
     menu.close();
     // The pet's own away ends at once, without its return.
     void away.close();
@@ -229,6 +243,7 @@ const follow = createFollowController({
     // A return still on the away screen is cut short.
     void away.close();
     renderMode("rest");
+    reminders.holdForBreak(0);
     reminders.showPending();
   },
   // 設定 › 番茄鐘整合 shows the link while it is open.
@@ -346,6 +361,7 @@ const musicMonitor = createMusicMonitor({
   },
 });
 const settings = createSettings({
+  sounds,
   syncMusic() {
     if (!playbackConsent.read().status) musicMonitor.clearOverride();
     musicMonitor.sync();
@@ -395,6 +411,7 @@ const menu = createContextMenu({
       petDrag.cancel();
       await appWindow.hide();
       companionHidden = true;
+      sounds.stopReminder();
       follow.setHidden(true);
       updateDesktopAnimation();
     },
@@ -448,6 +465,7 @@ async function clearAllData(): Promise<void> {
   // A release restarts here. Only clear the live webview after a
   // successful development reset; errors must remain visible for retry.
   await invoke("clear_all_data");
+  await sounds.clear();
   localStorage.clear();
   window.location.reload();
 }
@@ -482,6 +500,7 @@ function renderFollow(p: Presentation, toAway = false): void {
   // The followed away screen keeps the away mode until it is put away. Focus
   // and the pause count as focus for the rest of the app, the rest (away on
   // the desktop included) as rest.
+  if (p.reminders && mode === "focus") reminders.holdForBreak(NOTICE_MS);
   const onScreen = p.pet === "away" && away.holdsFollowed() && (toAway || mode === "away");
   const nextMode: Mode = onScreen ? "away" : p.pet === "focus" || p.pet === "paused" ? "focus" : "rest";
   if (!onScreen && stateName.textContent !== p.label) {
@@ -553,6 +572,7 @@ function desktopStateNow(): DesktopState {
 
 function updateDesktopAnimation(): void {
   musicMonitor.sync();
+  if (restActivity() === "music") sounds.stopReminder();
   const state = desktopStateNow();
   syncSong();
   if (!companionHidden && state === "rest" && restActivity() === "music") {
@@ -780,6 +800,7 @@ async function start(): Promise<void> {
   idle.loadThreshold();
   renderMode("rest");
   cycle.loadSettings();
+  sounds.load(cycle.settings());
   reminders.loadSettings();
   stage.applyProfile(storedAwayProfile());
   // Before the window is placed, this only sets the size it is placed at.

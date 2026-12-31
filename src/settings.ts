@@ -1,3 +1,5 @@
+import { createSoundPanel } from "./soundPanel";
+import type { Sounds } from "./sounds";
 import { invoke } from "@tauri-apps/api/core";
 import { parseCoverScene, storedCoverScene, saveCoverScene, type CoverScene, coverPhase, parseCover, saveCover, storedCover, type Cover } from "./cityCover";
 import { createSleeve } from "./vinylArt.js";
@@ -30,6 +32,7 @@ export type SettingsDeps = {
   closeContextMenu(): void;
   getMode(): Mode;
   cycle: Cycle;
+  sounds: Sounds;
   reminders: Reminders;
   stage: Pick<AwayStage, "applyProfile">;
   away: Pick<AwayFlow, "setWakeListeners">;
@@ -269,12 +272,12 @@ export function createSettings(deps: SettingsDeps) {
   const focusInput = query<HTMLInputElement>("#focus-duration");
   const restInput = query<HTMLInputElement>("#rest-duration");
   const cycleToggle = query<HTMLButtonElement>("#cycle-toggle");
-  const soundEnabledInput = query<HTMLInputElement>("#cycle-sound-enabled");
-  const soundVolumeInput = query<HTMLInputElement>("#cycle-sound-volume");
-  const soundVolumeLabel = query<HTMLOutputElement>("#cycle-sound-volume-label");
-
-  function updateSoundVolumeLabel(): void {
-    soundVolumeLabel.textContent = `${Number(soundVolumeInput.value)}%`;
+  const soundDialog = query<HTMLDialogElement>("#sound-settings");
+  const loadSounds = createSoundPanel(deps.sounds, popupFocus);
+  function openSound(): void {
+    closeContextMenu();
+    showDialog(soundDialog, () => query<HTMLButtonElement>("#sound-settings .settings-back"));
+    void loadSounds();
   }
 
   function openCycle(): void {
@@ -282,9 +285,6 @@ export function createSettings(deps: SettingsDeps) {
     const settings = cycle.settings();
     focusInput.value = String(settings.focusMinutes);
     restInput.value = String(settings.restMinutes);
-    soundEnabledInput.checked = settings.soundEnabled;
-    soundVolumeInput.value = String(settings.soundVolumePercent);
-    updateSoundVolumeLabel();
     cycleToggle.textContent = cycle.isActive() ? "停止循環" : "開始循環";
     showDialog(cycleDialog, () => focusInput);
   }
@@ -292,10 +292,9 @@ export function createSettings(deps: SettingsDeps) {
   function saveCycle(): boolean {
     if (!cycleForm.reportValidity()) return false;
     cycle.saveSettings({
+      ...cycle.settings(),
       focusMinutes: Number(focusInput.value),
       restMinutes: Number(restInput.value),
-      soundEnabled: soundEnabledInput.checked,
-      soundVolumePercent: Number(soundVolumeInput.value),
     });
     return true;
   }
@@ -313,10 +312,6 @@ export function createSettings(deps: SettingsDeps) {
       if (cycle.isActive()) cycleToggle.textContent = "停止循環";
     }
     closeDialog(cycleDialog);
-  });
-  soundVolumeInput.addEventListener("input", updateSoundVolumeLabel);
-  query<HTMLButtonElement>("#cycle-sound-preview").addEventListener("click", () => {
-    cycle.playCue("rest", Number(soundVolumeInput.value), true);
   });
 
   // Water and movement reminders.
@@ -352,6 +347,7 @@ export function createSettings(deps: SettingsDeps) {
       enabled: reminderInputs[id].enabled.checked,
       intervalMinutes: Number(reminderInputs[id].interval.value),
     });
+    deps.sounds.prime();
     reminders.saveSettings({ water: config("water"), movement: config("movement") });
     closeDialog(reminderDialog);
   });
@@ -563,6 +559,7 @@ export function createSettings(deps: SettingsDeps) {
   const homeDialog = query<HTMLDialogElement>("#settings-home");
   const pages: Record<string, () => void> = {
     cycle: openCycle,
+    sound: openSound,
     reminders: openReminders,
     notices: () => openAwaySign(true),
     appearance: openAppearance,
@@ -583,6 +580,7 @@ export function createSettings(deps: SettingsDeps) {
   // Back to the home page from a page, with nothing saved. The home page
   // opens from the page's close event, after the page has really closed.
   const pageDialogs: Record<string, { dialog: HTMLDialogElement; cancel: string }> = {
+    sound: { dialog: soundDialog, cancel: "#sound-cancel" },
     cycle: { dialog: cycleDialog, cancel: "#cycle-settings-cancel" },
     notices: { dialog: awayDialog, cancel: "#away-settings-cancel" },
     reminders: { dialog: reminderDialog, cancel: "#reminder-settings-cancel" },

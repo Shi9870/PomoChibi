@@ -57,6 +57,9 @@ export type ReminderDeps = {
   idleSpeech(): string;
   /** Called whenever the visible reminders change (to update the animation). */
   onChange(): void;
+  playCue?(id: ReminderId): void;
+  leadMs?(): number;
+  stopCue?(): void;
   /** How long the reminder that was just made visible stays on screen. */
   durationMs(): number;
   /** For the reminder just made visible: when this one's action will have played through. */
@@ -73,6 +76,17 @@ export function createReminders(deps: ReminderDeps) {
   let activeText: string | null = null;
   let activeTimeout = 0;
   let shownAt = 0;
+  let hold = 0;
+  const cueTimers: number[] = [];
+
+  // Gate every path (including the regular 1s poll) during the break notice.
+  function holdForBreak(ms: number): void {
+    window.clearTimeout(hold);
+    hold = ms > 0 ? window.setTimeout(() => {
+      hold = 0;
+      showPending();
+    }, ms) : 0;
+  }
   let doneAfter: Partial<Record<ReminderId, number>> = {};
   // A preview (developer menu) is not put back in the queue when it is interrupted.
   let previewing = false;
@@ -102,8 +116,8 @@ export function createReminders(deps: ReminderDeps) {
   }
 
   function showPending(): void {
-    if (activeTimeout !== 0 || pending.size === 0 || !deps.canShow()) return;
-    const ids = [...pending];
+    if (hold || activeTimeout !== 0 || pending.size === 0 || !deps.canShow()) return;
+    const ids = REMINDER_IDS.filter(id => pending.has(id));
     pending.clear();
     show(ids);
   }
@@ -117,6 +131,17 @@ export function createReminders(deps: ReminderDeps) {
     deps.onChange();
     shownAt = Date.now();
     doneAfter = Object.fromEntries(activeIds.map((id) => [id, deps.doneAfterMs?.(id) ?? Infinity]));
+    // The animation plays drink before walk, even if walk was due first.
+    if (deps.playCue) {
+      for (const id of activeIds) {
+        const delay = id === "movement" && activeIds.includes("water")
+          ? doneAfter.water : deps.leadMs?.() ?? 0;
+        if (delay === 0) deps.playCue(id);
+        else if (delay && Number.isFinite(delay)) cueTimers.push(window.setTimeout(() => {
+          if (deps.canShow()) deps.playCue?.(id);
+        }, delay));
+      }
+    }
     activeTimeout = window.setTimeout(() => {
       clearVisible();
       showPending();
@@ -124,6 +149,8 @@ export function createReminders(deps: ReminderDeps) {
   }
 
   function clearVisible(): void {
+    for (const timer of cueTimers.splice(0)) window.clearTimeout(timer);
+    deps.stopCue?.();
     window.clearTimeout(activeTimeout);
     activeTimeout = 0;
     previewing = false;
@@ -162,6 +189,7 @@ export function createReminders(deps: ReminderDeps) {
       resetTimers();
     },
 
+    holdForBreak,
     showPending,
     pauseVisible,
 

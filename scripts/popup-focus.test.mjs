@@ -102,3 +102,21 @@ test("closing before activation finishes cannot refocus the pet", async t => {
   assert.equal(state.timers.size, 0);
   assert.equal(state.focusable.at(-1), false);
 });
+
+test("the file picker may take foreground without dismissing sound settings", async t => {
+  const { focus, state, settings, poll } = fixture(t);
+  state.front = pet;
+  focus.open(settings);
+  await flush();
+  focus.pickingFile(true);
+  state.front = other;
+  window.dispatchEvent(new Event("blur"));
+  await poll();
+  assert.deepEqual(state.closed, []);
+  focus.pickingFile(false);
+  state.front = pet;
+  await poll();
+  state.front = other;
+  await poll();
+  assert.deepEqual(state.closed, ["settings"]);
+});

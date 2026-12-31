@@ -208,7 +208,7 @@ Function un.Options
     ${NSD_SetState} $Checkbox $DeleteSettings
     ${NSD_CreateLabel} 10u 44u 95% 35u "包含專注與休息時間、提醒、暫離情境與文字、角色位置及隱私設定。刪除後無法復原。"
     Pop $0
-    ${NSD_CreateLabel} 0 86u 100% 46u "取消勾選可保留一般設定，重新安裝後繼續使用。快取仍會清除，「自動暫離與喚回」需重新同意才會啟用。"
+    ${NSD_CreateLabel} 0 86u 100% 46u "取消勾選可保留一般設定。聲音設定、自訂音效副本與快取仍會清除。重裝後需重新同意自動暫離與播放相關權限。"
     Pop $0
   ${EndIf}
   GetDlgItem $0 $HWNDPARENT 1

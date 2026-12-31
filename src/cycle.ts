@@ -45,6 +45,8 @@ export type CycleDeps = {
   getMode(): Mode;
   renderMode(mode: Mode): void;
   showPendingReminders(): void;
+  primeAudio?(): void;
+  cue?(mode: DesktopMode): void;
   pauseVisibleReminder(): void;
   /** Says that a focus phase has ended (it is rest now). */
   announceFocusEnd(): void;
@@ -58,7 +60,6 @@ export function createCycle(deps: CycleDeps) {
   let endsAt = 0;
   let pausedRemainingMs = 0;
   let interval = 0;
-  let audioContext: AudioContext | null = null;
 
   function stopTicking(): void {
     window.clearInterval(interval);
@@ -90,7 +91,7 @@ export function createCycle(deps: CycleDeps) {
     if (now >= endsAt) {
       const nextMode: DesktopMode = mode === "focus" ? "rest" : "focus";
       deps.renderMode(nextMode);
-      playCue(nextMode);
+      deps.cue?.(nextMode);
       endsAt = now + settings[`${nextMode}Minutes`] * 60_000;
       if (nextMode === "rest") {
         deps.announceFocusEnd();
@@ -100,45 +101,6 @@ export function createCycle(deps: CycleDeps) {
       }
     }
     updateTimer();
-  }
-
-  function prepareAudio(force = false): void {
-    if (!force && !settings.soundEnabled) return;
-    try {
-      audioContext ??= new AudioContext();
-      if (audioContext.state === "suspended") void audioContext.resume();
-    } catch {
-      audioContext = null;
-    }
-  }
-
-  function playCue(nextMode: DesktopMode, volumePercent = settings.soundVolumePercent, force = false): void {
-    if ((!settings.soundEnabled && !force) || volumePercent <= 0) return;
-    prepareAudio(force);
-    const context = audioContext;
-    if (!context) return;
-
-    const play = (): void => {
-      const startAt = context.currentTime;
-      const notes = nextMode === "rest" ? [523.25] : [659.25, 880];
-      notes.forEach((frequency, index) => {
-        const start = startAt + index * 0.16;
-        const oscillator = context.createOscillator();
-        const gain = context.createGain();
-        oscillator.type = "sine";
-        oscillator.frequency.setValueAtTime(frequency, start);
-        gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.exponentialRampToValueAtTime(0.4 * (volumePercent / 100), start + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
-        oscillator.connect(gain);
-        gain.connect(context.destination);
-        oscillator.start(start);
-        oscillator.stop(start + 0.25);
-      });
-    };
-
-    if (context.state === "running") play();
-    else void context.resume().then(play).catch(() => undefined);
   }
 
   return {
@@ -158,7 +120,6 @@ export function createCycle(deps: CycleDeps) {
     saveSettings(next: CycleSettings): void {
       settings = next;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-      if (settings.soundEnabled) prepareAudio();
     },
 
     /** Starts the cycle, always with a focus phase. */
@@ -170,7 +131,7 @@ export function createCycle(deps: CycleDeps) {
       const wasFocus = deps.getMode() === "focus";
       deps.renderMode("focus");
       if (!wasFocus) deps.pauseVisibleReminder();
-      prepareAudio();
+      deps.primeAudio?.();
       startTicking();
       updateTimer();
     },
@@ -210,7 +171,5 @@ export function createCycle(deps: CycleDeps) {
       endsAt = Date.now();
       tick();
     },
-
-    playCue,
   };
 }

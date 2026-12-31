@@ -746,6 +746,44 @@ async function runPage(call, port, name) {
   await selectActivity("休息中");
   await sleep(1200);
 
+  // Sound preferences and a local, generated 100 ms WAV. No real file access.
+  await openSettings("sound");
+  const soundOpen = "q('#sound-settings').open && !q('#sound-settings fieldset').disabled";
+  await check("sound page is ready", soundOpen, true);
+  await check("volume, timing and quiet defaults",
+    "[q('#sound-volume').value,q('#timer-sound').checked,q('#sound-water input').checked,q('#sound-movement input').checked]", ["70",true,false,false]);
+  await js(`{
+    window.testSound = (seconds, name) => {
+      const rate = 8000, n = seconds * rate, data = new ArrayBuffer(44 + n), v = new DataView(data);
+      for(const [offset,str] of [[0,"RIFF"],[8,"WAVEfmt "],[36,"data"]])
+        [...str].forEach((ch,j)=>v.setUint8(offset+j,ch.charCodeAt(0)));
+      for(const [i,x] of [[4,36+n],[16,16],[24,rate],[28,rate],[40,n]]) v.setUint32(i,x,true);
+      for(const [i,x] of [[20,1],[22,1],[32,1],[34,8]]) v.setUint16(i,x,true);
+      new Uint8Array(data,44).fill(128);
+      const input=q('#sound-water input[type=file]'), dt=new DataTransfer();
+      dt.items.add(new File([data],name,{type:'audio/wav'}));
+      input.files=dt.files;input.dispatchEvent(new Event('change'));
+    };
+    q('#sound-volume').value='31';q('#sound-volume').dispatchEvent(new Event('input'));
+    q('#sound-water input').click(); testSound(6,'long.wav');
+  }`);
+  await check("long clip rejected", "q('#sound-settings [role=alert]').textContent.includes('5 秒')", true);
+  await js("testSound(.1,'<i>水</i>.wav')");
+  await check("file name stays literal", "q('#sound-water .tone-file p')?.textContent", "<i>水</i>.wav");
+  await js("q('#sound-settings form').requestSubmit()");
+  await check("save sound page", "q('#sound-settings').open", false);
+  await sleep(350);
+  await openSettings("sound"); await waitFor(soundOpen);
+  await check("saved custom tone and common volume", "q('#sound-water select').value + '/' + q('#sound-volume').value", "自訂…/31");
+  await js("q('#sound-reset').click();q('#sound-cancel').click()");
+  await waitFor("q('#settings-home').open");
+  await js("q('[data-settings-page=sound]').click()"); await waitFor(soundOpen);
+  await check("cancel discards reset", "q('#sound-water select').selectedIndex", 4);
+  await js("q('#sound-water .tone-file button:last-child').click()");
+  await check("remove restores built-in", "q('#sound-water select').selectedIndex", 1);
+  await js("q('#sound-reset').click();q('#sound-settings form').requestSubmit()");
+  await waitFor("!q('#sound-settings').open"); await sleep(350);
+
   // Settings navigation.
   await openSettings();
   await check("settings home opens", "q('#settings-home').open", true);
@@ -976,7 +1014,7 @@ async function runPage(call, port, name) {
 
   // One editor, reachable from settings while following and directly from 暫離 › when standalone.
   await openSettings();
-  await check("settings offers notices without allowing scene changes", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,暫離告示,外觀,音樂與唱片,番茄鐘整合,隱私,更新,清除所有資料,解除安裝");
+  await check("settings offers notices without allowing scene changes", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,聲音,暫離告示,外觀,音樂與唱片,番茄鐘整合,隱私,更新,清除所有資料,解除安裝");
   await escape();
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);

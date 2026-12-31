@@ -10,6 +10,7 @@ type Dismiss = () => void;
 export function createPopupFocus(appWindow: FocusWindow, foreground: () => Promise<[number, boolean]>) {
   let dismiss: Dismiss | null = null;
   let generation = 0;
+  let picking = false;
   let timer = 0;
   let previous: number | null = null;
 
@@ -33,7 +34,7 @@ export function createPopupFocus(appWindow: FocusWindow, foreground: () => Promi
   async function check(token: number, retryFrom: number | null = null): Promise<void> {
     const current = await foreground().catch(() => null);
     if (token !== generation || !dismiss) return;
-    if (current) {
+    if (current && !picking) {
       const [id, ours] = current;
       // Windows can briefly have no foreground window during a switch.
       if (id !== 0) {
@@ -54,7 +55,7 @@ export function createPopupFocus(appWindow: FocusWindow, foreground: () => Promi
     timer = window.setTimeout(() => void check(token), 250);
   }
 
-  window.addEventListener("blur", () => dismiss?.());
+  window.addEventListener("blur", () => { if (!picking) dismiss?.(); });
 
   function open(onDismiss: Dismiss): void {
     dismiss = onDismiss;
@@ -68,6 +69,7 @@ export function createPopupFocus(appWindow: FocusWindow, foreground: () => Promi
   function close(onDismiss: Dismiss): void {
     if (dismiss !== onDismiss) return;
     dismiss = null;
+    picking = false;
     const token = ++generation;
     window.clearTimeout(timer);
     // A menu item may synchronously replace the menu with a dialog. Keep
@@ -79,7 +81,8 @@ export function createPopupFocus(appWindow: FocusWindow, foreground: () => Promi
     });
   }
 
-  return { open, close };
+  // A native file chooser temporarily takes focus from WebView2.
+  return { open, close, pickingFile(value: boolean) { picking = value; } };
 }
 
 export type PopupFocus = ReturnType<typeof createPopupFocus>;

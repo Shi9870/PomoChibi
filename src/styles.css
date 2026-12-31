@@ -107,10 +107,24 @@ button { font: inherit; color: inherit; }
 .settings-dialog label { display: block; margin-bottom: 7px; color: #52475a; }
 .settings-dialog input { width: 100%; padding: 9px 10px; border: 1px solid #c9bdce; border-radius: 8px; background: white; color: inherit; font: inherit; user-select: text; }
 .settings-dialog input[type="range"] { padding: 0; accent-color: #51405b; }
-.sound-preview-row { display: flex; justify-content: flex-end; margin: -4px 0 12px; }
+#sound-settings fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+#sound-settings hr { border: 0; border-top: 1px solid #e6dce2; margin: 12px 0; }
+#sound-settings output { float: right; font-weight: bold; }
+#sound-settings .consent-option { margin: 10px 0 6px; }
+#sound-settings [role=alert] { color: #843c2e; font-size: 13px; }
+#sound-settings [role=alert]:empty { display: none; }
+#sound-settings #sound-reset { margin-right: auto; padding: 6px; border: 0; }
+.tone-controls { display: flex; gap: 8px; margin-bottom: 10px; }
+.tone-controls select { min-width: 0; flex: 1; background: white; }
+.tone-controls :is(select,button), .tone-file button { border: 1px solid #d5cbd8; border-radius: 8px; padding: 6px 9px; color: inherit; font: inherit; cursor: pointer; }
+.tone-controls button, .tone-file button { background: transparent; }
+.tone-controls :disabled { opacity: .48; cursor: default; }
+.tone-file { font-size: 12px; overflow-wrap: anywhere; }
+.tone-file p { margin: 0; }
+.tone-file button { margin: 4px 6px 10px 0; padding: 3px 7px; }
 .intro-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
 .intro-row .consent-option { margin: 0; }
-.sound-preview-row button, .intro-row button { padding: 6px 10px; border: 1px solid #d5cbd8; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.intro-row button { padding: 6px 10px; border: 1px solid #d5cbd8; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
 .reminder-option { margin: 12px 0; padding: 10px; border: 1px solid #e1d8e3; border-radius: 10px; background: rgba(255,255,255,.55); }
 .reminder-option > label:not(.consent-option) { margin-top: 8px; font-size: 13px; }
 .settings-dialog input:disabled { background: #eee9ef; color: #655b6b; }

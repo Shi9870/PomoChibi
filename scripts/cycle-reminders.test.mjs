@@ -230,3 +230,50 @@ test("an interrupted reminder is queued again, but an interrupted preview is not
   // The water reminder interrupted by the preview comes back; the preview does not.
   assert.deepEqual(reminders.activeIds(), ["water"]);
 });
+
+test("break grace gates the poll and manual flush, including newly due reminders", t => {
+  const { reminders } = reminderFixture(t, {water:{enabled:true,intervalMinutes:1}});
+  t.mock.timers.tick(57_000);
+  reminders.holdForBreak(8_000);
+  t.mock.timers.tick(7999);
+  reminders.showPending();
+  assert.deepEqual(reminders.activeIds(), []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(reminders.activeIds(), ["water"]);
+});
+
+test("cancelled break cannot fire a queued cue over a new focus phase", t => {
+  const calls = [];
+  const { reminders, state } = reminderFixture(t, {water:{enabled:true,intervalMinutes:1}},
+    {playCue: id => calls.push(id)});
+  state.canShow = false;
+  t.mock.timers.tick(60_000);
+  state.canShow = true;
+  reminders.holdForBreak(8000);
+  state.canShow = false;
+  t.mock.timers.tick(9000);
+  assert.deepEqual(calls, []);
+  state.canShow = true;
+  reminders.showPending();
+  assert.deepEqual(calls, ["water"]);
+});
+
+test("cues follow prop cleanup and the two actions, interrupted second cue is cancelled", t => {
+  const calls = [];
+  const {reminders} = reminderFixture(t, {}, {
+    leadMs: () => 400, playCue: id => calls.push(id),
+    doneAfterMs: id => id === "water" ? 5200 : 8000,
+  });
+  reminders.preview(["water","movement"]);
+  t.mock.timers.tick(399);
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(4800);
+  assert.deepEqual(calls, ["water"]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(calls, ["water","movement"]);
+  reminders.preview(["water","movement"]);
+  t.mock.timers.tick(500);
+  reminders.pauseVisible();
+  t.mock.timers.tick(8000);
+  assert.deepEqual(calls, ["water","movement","water"]);
+});
