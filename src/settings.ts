@@ -160,13 +160,6 @@ export function createSettings(deps: SettingsDeps) {
     query<HTMLElement>("#playback-group").scrollIntoView({ block: "start" });
     playbackAll.focus({ preventScroll: true });
   }
-  query<HTMLButtonElement>("#jump-playback").addEventListener("click", jumpPlayback);
-
-  query<HTMLButtonElement>("#jump-guide").addEventListener("click", () => {
-    const title = query<HTMLElement>("#privacy-guide-title");
-    title.focus({ preventScroll: true });
-    title.scrollIntoView({ block: "start" });
-  });
 
   function updateThresholdInput(): void {
     thresholdInput.disabled = !consentInput.checked;
@@ -175,7 +168,6 @@ export function createSettings(deps: SettingsDeps) {
   function openPrivacy(): void {
     closeContextMenu();
     privacyError.hidden = true;
-    for (const item of privacyDialog.querySelectorAll("details")) item.open = false;
     const saved = deps.playbackConsent.read();
     const options = deps.playbackConsent.options();
     browsers.checked = options?.browsers ?? false;
@@ -373,14 +365,10 @@ export function createSettings(deps: SettingsDeps) {
   const selectedSize = () => parsePetSize(sizeInputs.find((input) => input.checked)?.value ?? null);
   const infoInputs = [...appearanceForm.querySelectorAll<HTMLInputElement>("input[name=info-mode]")];
   const selectedInfo = () => parseInfoMode(infoInputs.find((input) => input.checked)?.value);
-  const infoNote = query<HTMLElement>("#info-mode-note");
   const introInput = query<HTMLInputElement>("#startup-intro-enabled");
   // 預覽 plays it whatever the checkbox says, and changes nothing.
   query<HTMLButtonElement>("#startup-intro-preview").addEventListener("click", () => void deps.intro.play());
 
-  function updateInfoNote(): void {
-    infoNote.textContent = infoModeNotes[selectedInfo()];
-  }
   const PANEL_GAP = 8;
   let panel: { height: number; side: PanelSide } | undefined;
 
@@ -392,7 +380,6 @@ export function createSettings(deps: SettingsDeps) {
   const timeControl = query<HTMLElement>("#cover-time");
   const tip = query<HTMLElement>("#cover-tip");
   const coverNote = query<HTMLElement>("#cover-note");
-  const defaultNote = coverNote.textContent;
   let albumSample: HTMLCanvasElement | null = null;
   function showTip() { tip.hidden = !cover.disabled; }
   timeControl.onpointerenter = timeControl.onfocus = showTip;
@@ -434,9 +421,7 @@ export function createSettings(deps: SettingsDeps) {
       timeControl.removeAttribute("tabindex");
       timeControl.removeAttribute("aria-describedby");
     }
-    coverNote.textContent = !album ? defaultNote : deps.playbackConsent.read().artwork
-      ? "沒有封面時沿用原本的風景。"
-      : "請先同意讀取媒體封面。未同意時沿用原本的風景。";
+    coverNote.hidden = !album || deps.playbackConsent.read().artwork;
     if (musicDialog.open) void fitPreviewPanel(musicDialog);
     refreshSample();
     window.clearInterval(sampleClock);
@@ -497,7 +482,6 @@ export function createSettings(deps: SettingsDeps) {
     const info = storedInfoMode();
     for (const input of infoInputs) input.checked = input.value === info;
     introInput.checked = introEnabled();
-    updateInfoNote();
     showDialog(appearanceDialog, () => sizeInputs.find((input) => input.checked) ?? null);
     void fitPreviewPanel(appearanceDialog);
   }
@@ -517,8 +501,8 @@ export function createSettings(deps: SettingsDeps) {
     input.addEventListener("change", () => void deps.layoutPet(selectedSize(), panel));
   }
   for (const input of infoInputs) {
+    input.parentElement!.title = infoModeNotes[parseInfoMode(input.value)];
     input.addEventListener("change", () => {
-      updateInfoNote();
       deps.applyInfoMode(selectedInfo());
     });
   }
@@ -621,7 +605,25 @@ export function createSettings(deps: SettingsDeps) {
   };
   let pendingPage: string | null = null;
 
+  // This is a separate read-only document, not a settings form.
+  const policyButton = query<HTMLButtonElement>("#open-policy");
+  const policyError = query<HTMLElement>("#policy-error");
+  policyButton.addEventListener("click", async () => {
+    if (policyButton.disabled) return;
+    policyButton.disabled = true;
+    policyError.hidden = true;
+    try {
+      await invoke("open_privacy_policy");
+    } catch {
+      policyError.hidden = false;
+      policyError.scrollIntoView({ block: "nearest" });
+    } finally {
+      policyButton.disabled = false;
+    }
+  });
+
   function showHome(focusPage?: string): void {
+    policyError.hidden = true;
     showDialog(homeDialog, () =>
       document.querySelector<HTMLButtonElement>(`[data-settings-page="${focusPage ?? "cycle"}"]`));
   }

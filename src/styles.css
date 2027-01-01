@@ -163,28 +163,18 @@ button { font: inherit; color: inherit; }
 /* The native window can still be shrinking after an appearance preview. */
 #settings-home, #privacy-settings { max-height: calc(min(100vh, var(--visible-height, 100vh)) - 24px); }
 #settings-home .dialog-actions { align-items: center; justify-content: space-between; }
-#settings-home [data-settings-page="privacy"] { color: #51405b; border-color: transparent; padding-inline: 5px; text-decoration: underline; text-underline-offset: 3px; }
-#settings-home [data-settings-page="privacy"]:hover { background: #f1eaf4; }
-.privacy-links { display: flex; flex-wrap: wrap; gap: 6px; }
-.privacy-links button { padding: 5px 8px; border: 1px solid #d5cbd8; border-radius: 8px; color: #51405b; background: transparent; cursor: pointer; font-size: 13px; }
-.privacy-links button:hover { background: #f1eaf4; }
-#privacy-settings .privacy-explanation { line-height: 1.55; margin: 6px 0 12px; }
-#privacy-settings #idle-note { margin-top: 0; }
-#privacy-settings :is(label, input, summary) { scroll-margin-block: 36px 8px; }
-#privacy-guide { margin-top: 18px; border-top: 1px solid #e3d8e0; color: #52475a; }
-#privacy-guide h3 { margin: 14px 0 6px; font-size: 16px; scroll-margin-top: 38px; }
-#privacy-guide p { margin: 4px 0 10px; font-size: 13px; line-height: 1.65; user-select: text; overflow-wrap: anywhere; }
-#privacy-guide details { border-top: 1px solid #e3d8e0; }
-#privacy-guide summary { padding: 10px 0; cursor: pointer; font-size: 14px; font-weight: 600; }
-#privacy-guide summary:hover { color: #813b23; }
-#privacy-guide summary::marker { color: #85658c; }
+#settings-home #open-policy { color: #51405b; border-color: transparent; padding-inline: 5px; text-decoration: underline; text-underline-offset: 3px; }
+#settings-home #open-policy:hover { background: #f1eaf4; }
+#privacy-settings :is(label, input) { scroll-margin-block: 36px 8px; }
+#privacy-settings label[for="activity-idle-threshold"], #privacy-settings label[for="playback-delay"] { margin-top: 12px; font-size: 13px; }
+#privacy-settings .dialog-actions { margin-top: 14px; }
 #playback-group { scroll-margin-top: 36px; min-width: 0; margin: 18px 0 0; padding: 10px 12px; border: 1px solid #d6c9d6; border-radius: 12px; }
 #playback-group legend { padding: 0 5px; font-size: 16px; font-weight: bold; }
 #playback-group .consent-option { margin: 10px 0 4px; }
 #playback-group .privacy-explanation { margin: 4px 0 10px; line-height: 1.5; }
-#playback-group label:first-of-type { padding-bottom: 10px; border-bottom: 1px solid #e3d8e0; }
+#playback-group > label:first-of-type { padding-bottom: 10px; border-bottom: 1px solid #e3d8e0; }
 #playback-group input { flex: 0 0 16px; }
-#privacy-error { color: #962e30; }
+#policy-error, #privacy-error { color: #962e30; }
 .privacy-explanation { margin: 12px 0 16px; color: #52475a; font-size: 13px; }
 
 .scene[data-mode="away"] .desktop-stage { display: none; }

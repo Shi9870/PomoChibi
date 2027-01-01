@@ -160,6 +160,32 @@ fn started_again(app: &tauri::AppHandle, args: Vec<String>) {
     }
 }
 
+const POLICY_WINDOW: &str = "privacy-policy";
+
+// Create WebView2 off the synchronous command path on Windows. The document
+// has no script, settings bridge, external resources or main-window permissions.
+#[tauri::command]
+async fn open_privacy_policy(app: tauri::AppHandle) -> tauri::Result<()> {
+    if let Some(policy) = app.get_webview_window(POLICY_WINDOW) {
+        policy.unminimize()?;
+        policy.show()?;
+        return policy.set_focus();
+    }
+
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        POLICY_WINDOW,
+        tauri::WebviewUrl::App("privacy.html".into()),
+    )
+    .title("隱私權 · PomoChibi")
+    .inner_size(480.0, 536.0)
+    .min_inner_size(300.0, 240.0)
+    .center()
+    .disable_javascript()
+    .build()?;
+    Ok(())
+}
+
 /// Quits the app (a pet started by the pomodoro app, once its exit has played).
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
@@ -529,7 +555,18 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ClickThrough(click_through.clone()))
         .manage(Following::default())
+        // The pet's menu closes the main window. An open policy must not
+        // keep the tray or background tasks alive after that.
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(event, tauri::WindowEvent::Destroyed)
+                && let Some(policy) = window.get_webview_window(POLICY_WINDOW)
+            {
+                let _ = policy.destroy();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            open_privacy_policy,
             playback::playing_music,
             playback::song_details,
             playback::album_art,

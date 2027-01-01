@@ -63,6 +63,7 @@ window.__TAURI_INTERNALS__ = {
       // The foreground window: ours unless the test says another one took over.
       foreground_window: window.__foreground || [1, true] };
     (window.__cmds = window.__cmds || []).push(cmd);
+    if (cmd === "open_privacy_policy" && window.__policyFail) return Promise.reject("unavailable");
     if (cmd === "album_art") return window.__art?.(args) ?? Promise.resolve(new Uint8Array([0]).buffer);
     if (cmd === "login_enabled") return Promise.resolve(window.__loginEnabled === true);
     if (cmd === "set_login_enabled") {
@@ -553,18 +554,14 @@ async function runPage(call, port, name) {
   await check("album disables time without changing it", "[q('#city-cover').disabled,q('#city-cover').value,q('#cover-tip').hidden]", [true,"night",true]);
   await js("q('#cover-time').focus()");
   await check("time tooltip on focus", "q('#cover-tip').hidden", false);
-  await check("album without permission shows only the fallback notice", "[!q('#album-privacy'),q('#cover-note').textContent]", [true,"請先同意讀取媒體封面。未同意時沿用原本的風景。"]);
+  await check("album without permission shows only the fallback notice", "[!q('#album-privacy') && !q('#cover-note').hidden,q('#cover-note').textContent]", [true,"請先同意讀取媒體封面。未同意時沿用原本的風景。"]);
   await js("q('#music-settings-cancel').click()");
   await waitFor("q('#settings-home').open");
   await js("q('[data-settings-page=privacy]').click()");
   await waitFor("q('#privacy-settings').open");
   await check("privacy fits after the preview window shrinks", "(() => {const r=q('#privacy-settings').getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight && q('#privacy-settings-title').getBoundingClientRect().top>=r.top})()", true);
-  await check("privacy permissions and notices share one page", "[q('#privacy-settings-title').textContent,document.querySelectorAll('#privacy-guide details').length,!!q('#privacy-guide details[open]')]", ["隱私權",6,false]);
-  await js("q('#jump-guide').click();q('#privacy-guide summary').click()");
-  await check("reading notices neither grants nor saves", "q('#privacy-guide details').open && !q('#playback-all').checked && !q('#activity-wake-consent').checked && q('#privacy-settings').open",true);
+  await check("privacy settings contain only controls and conditional alerts", "[q('#privacy-settings-title').textContent, !!q('#privacy-settings :is(details,section,p:not([hidden]))')]", ["隱私權設定",false]);
   await check("privacy fits the narrow panel", "q('#privacy-settings').scrollWidth<=q('#privacy-settings').clientWidth",true);
-  await js("q('#jump-playback').click()");
-  await check("jump to playback", "document.activeElement.id","playback-all");
   await js("q('#playback-art').click()");
   await check("album draft does not read media", "window.__cmds.includes('album_art')", false);
   await js(`window.__art=async function(args){
@@ -580,7 +577,7 @@ async function runPage(call, port, name) {
   await check("grant alone does not reopen the music page or change scene", "!q('#music-settings').open && !window.__cmds.includes('album_art') && !"+sceneKey, true);
   await openSettings("music");
   await pickCover("night"); await pickScene("album");
-  await check("saved consent removes permission prompt", "q('#cover-note').textContent","沒有封面時沿用原本的風景。");
+  await check("saved consent removes permission prompt", "q('#cover-note').hidden",true);
   const albumPixel = "q('.vinyl-art').getContext('2d').getImageData(84,84,1,1).data.join(',')";
   await check("center crop on original art",albumPixel,"255,0,0,255",6000);
   await check("art alone does not read status or title", "window.__cmds.some(c=>['song_details','playing_music'].includes(c))",false);
@@ -630,7 +627,7 @@ async function runPage(call, port, name) {
   const grants = "localStorage.getItem('pomo-chibi.playback-consent.v1')";
   await openSettings("privacy");
   await check("playback starts off", selections, [false,false,false,false,false]);
-  await js("q('#jump-playback').click();q('#playback-all').click()");
+  await js("q('#playback-all').click()");
   await check("browser excluded from select all", "q('#playback-browsers').checked", false);
   await check("playback select all leaves idle alone", selections, [true,false,true,true,false]);
   await check("select all includes artwork", "q('#playback-art').checked", true);
@@ -1005,9 +1002,9 @@ async function runPage(call, port, name) {
   const petTop = await js("Math.round(q('#pet-canvas').getBoundingClientRect().top)");
   await openSettings("appearance"); await sleep(300);
   await followWindow();
-  await check("外觀 offers the three, 計時 chosen", "[...document.querySelectorAll('input[name=info-mode]')].map((i) => i.parentElement.textContent + (i.checked ? '*' : '')).join(',') + '/' + q('#info-mode-note').textContent.slice(0, 4)", "極簡,計時*,完整/顯示狀態");
+  await check("外觀 offers the three, 計時 chosen", "[...document.querySelectorAll('input[name=info-mode]')].map((i) => i.parentElement.textContent + (i.checked ? '*' : '')).join(',') + '/' + q('input[name=info-mode]:checked').parentElement.title.slice(0, 4)", "極簡,計時*,完整/顯示狀態");
   await js("q('input[name=info-mode][value=full]').click()"); await sleep(400);
-  await check("choosing 完整 shows the line at once", "q('#scene').dataset.info + '/' + shown('#speech') + '/' + q('#info-mode-note').textContent.slice(0, 4)", "full/true/顯示狀態");
+  await check("choosing 完整 shows the line at once", "q('#scene').dataset.info + '/' + shown('#speech') + '/' + q('input[name=info-mode]:checked').parentElement.title.slice(0, 4)", "full/true/顯示狀態");
   await js("q('#appearance-settings-cancel').click()"); await sleep(400); await followWindow();
   await check("取消 puts 計時 back", "q('#scene').dataset.info + '/' + localStorage.getItem('pomo-chibi.info-mode.v1')", "timer/timer");
   await js("q('[data-settings-page=appearance]').click()"); await sleep(400); await followWindow();
@@ -1070,7 +1067,7 @@ async function runPage(call, port, name) {
 
   // One editor, reachable from settings while following and directly from 暫離 › when standalone.
   await openSettings();
-  await check("settings offers notices without allowing scene changes", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,聲音,暫離告示,外觀,音樂與唱片,番茄鐘整合,更新,清除所有資料,解除安裝,隱私權");
+  await check("settings offers notices without allowing scene changes", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,聲音,暫離告示,外觀,音樂與唱片,番茄鐘整合,隱私權設定,更新,清除所有資料,解除安裝");
   await escape();
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);
@@ -1480,7 +1477,16 @@ async function runPage(call, port, name) {
   // Clear all data.
   await openSettings();
   await check("home names the version", "q('#app-version').textContent", name === "dev" ? `PomoChibi ${VERSION}（開發版）` : `PomoChibi ${VERSION}`);
-  await check("privacy follows the destructive actions in the footer", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).slice(-3).join(',')", "清除所有資料,解除安裝,隱私權");
+  await check("privacy settings in list and policy in footer", "[q('.settings-home-options [data-settings-page=privacy]').textContent,q('#settings-home .dialog-actions #open-policy').textContent]", ["隱私權設定","隱私權"]);
+  const grantsBeforePolicy = await js("JSON.stringify(localStorage)");
+  const policyCalls = "window.__cmds.filter(c=>c==='open_privacy_policy').length";
+  const previousCalls = await js(policyCalls);
+  await js("window.__policyFail=true;q('#open-policy').click()");
+  await check("failed policy open shows an error and allows retry", "!q('#policy-error').hidden && !q('#open-policy').disabled",true);
+  await js("window.__policyFail=false;q('#open-policy').click();q('#open-policy').click()");
+  await check("one separate window request per click, even on a double click",policyCalls,previousCalls+2);
+  await check("policy never opens the settings form", "!q('#privacy-settings').open && q('#policy-error').hidden",true);
+  await check("reading the policy leaves saved choices alone", "JSON.stringify(localStorage)",grantsBeforePolicy);
 
   // 解除安裝: a confirmation, then the app opens the uninstaller and quits.
   await js("q('[data-settings-page=uninstall]').click()"); await sleep(400);
