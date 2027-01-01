@@ -236,3 +236,11 @@ button { font: inherit; color: inherit; }
 .scene[data-grab] .pet-art { cursor: grabbing; }
 .scene[data-reaction] .pet-art { opacity: 0; pointer-events: none; }
 .scene[data-reaction] .drag-art { filter: drop-shadow(0 5px 0 rgba(53, 38, 58, .12)); }
+
+#cover-time { position: relative; min-width: 0; }
+#cover-time[tabindex] { cursor: help; }
+#city-cover:disabled { pointer-events: none; opacity: .55; }
+#cover-tip { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); z-index: 1;
+  background: #302940; color: white; font-size: 13px; white-space: nowrap; border-radius: 6px; padding: 5px 9px; }
+#album-privacy { border: 1px solid #d5cbd8; border-radius: 8px; background: white; color: #51405b; padding: 5px 9px; cursor: pointer; }
+#city-sample.photo { image-rendering: auto; }

@@ -2,6 +2,7 @@ import type { CoverScene } from "./cityCover";
 
 export function createSleeve(phase: number, scene: CoverScene): {
   art: HTMLCanvasElement;
+  album?: { before?: HTMLCanvasElement; image: HTMLCanvasElement; progress: number };
   animate: ((context: CanvasRenderingContext2D, seconds: number) => void) | null;
 };
 

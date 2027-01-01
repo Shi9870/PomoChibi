@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 /// <reference path="./env.d.ts" />
+import { createArtReader, decodeCover } from "./albumArt";
 import { createSongCard, createSongReader } from "./songInfo";
 import { createSounds } from "./sounds";
 import { createMusicMonitor } from "./musicMonitor";
@@ -385,7 +386,10 @@ const settings = createSettings({
   layoutPet,
   panelSide: (height) => appWindow.panelSide(height),
   applyInfoMode,
-  applyCover: (choice, scene) => vinyl.setCover(choice, scene),
+  applyCover(choice, scene) {
+    vinyl.setCover(choice, scene);
+    syncArtwork();
+  },
   noticeDefaults: () => Object.fromEntries(SCENE_IDS.flatMap((id) => {
     const text = pack?.actions[`away-hold@${id}`]?.notice?.text;
     return text ? [[id, text]] : [];
@@ -458,7 +462,7 @@ const menu = createContextMenu({
 // 設定 › 清除所有資料. Empty the page's storage at once, then let the native
 // side delete WebView2's files (which can keep old values on disk) and restart.
 async function clearAllData(): Promise<void> {
-  playbackConsent.save({ status: false, details: false });
+  playbackConsent.save({ status: false, details: false, artwork: false });
   musicMonitor.manual(false);
   musicMonitor.sync();
   syncSong();
@@ -727,19 +731,38 @@ function songAvailable() {
   return !companionHidden && restActivity() === "music" && desktopStateNow() === "rest"
     && !scene.hasAttribute("data-intro") && scene.dataset.notice !== "true";
 }
+function mediaScope() {
+  if (!musicMonitor.active()) return "manual";
+  const options = playbackConsent.options();
+  return options ? options.browsers ? "both" : "spotify" : null;
+}
+const syncArtwork = createArtReader({
+  access() {
+    if (!vinyl.wantsAlbum() || !songAvailable() || !playbackConsent.read().artwork) return null;
+    const scope = mediaScope();
+    return scope ? { scope, paused: musicMonitor.active() && musicMonitor.paused() } : null;
+  },
+  query: (scope, known) => invoke<ArrayBuffer>("album_art", {
+    automatic: scope !== "manual", browsers: scope === "both", known,
+  }),
+  decode: decodeCover,
+  show(image) {
+    vinyl.showAlbum(image);
+    settings.updateAlbumSample(image);
+  },
+});
 const syncSongReader = createSongReader({
   ...createSongCard(vinyl.canvas, reducedMotionQuery),
   hovered: () => scene.dataset.hover === "true" || songCard.matches(":hover"),
   scope() {
     if (!songAvailable() || !playbackConsent.read().details) return null;
-    if (!musicMonitor.active()) return "manual";
-    const options = playbackConsent.options();
-    return options ? options.browsers ? "both" : "spotify" : null;
+    return mediaScope();
   },
   query: scope => invoke("song_details", { automatic: scope !== "manual", browsers: scope === "both" }),
 });
 function syncSong() {
   syncSongReader();
+  syncArtwork();
   const prompt = songAvailable() && !musicMonitor.active() && !playbackConsent.read().details
     && (scene.dataset.hover === "true" || songPrivacy.matches(":hover"))
     && contextMenuElement.hidden && !document.querySelector("dialog[open]");

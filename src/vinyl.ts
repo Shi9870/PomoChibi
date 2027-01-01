@@ -1,4 +1,4 @@
-import { coverPhase, storedCover, storedCoverScene, type Cover, type CoverScene } from "./cityCover";
+import { fallbackScene, coverPhase, storedCover, storedCoverScene, type Cover, type CoverScene } from "./cityCover";
 import { createSleeve, createVinylArt } from "./vinylArt.js";
 
 const DURATION = 5.85;
@@ -45,12 +45,24 @@ export function createVinyl(
   let scene = storedCoverScene();
   let sleeve: ReturnType<typeof createSleeve>;
   let clock = 0;
+  let album: ReturnType<typeof createSleeve>["album"];
+
+  function showAlbum(image: HTMLCanvasElement | null) {
+    const turn = image && album && !reduced() && !leaving && progress === DURATION;
+    album = image ? { image, before: turn ? album?.image : undefined, progress: turn ? 0 : 1 } : undefined;
+    if (sleeve) sleeve.album = album;
+    if (draw && !canvas.hidden) {
+      tail = draw(progress, angle, 0, lift, sleeve);
+      refresh();
+    }
+  }
 
   // Update just the sleeve, including when reduced motion has stopped the RAF.
   function updateSleeve() {
     const next = coverPhase(choice, new Date().getHours());
     if (phase === next) return;
-    sleeve = createSleeve(next, scene);
+    sleeve = createSleeve(next, scene === "album" ? fallbackScene() : scene);
+    sleeve.album = album;
     phase = next;
     if (draw && !canvas.hidden) {
       tail = draw(progress, angle, 0, lift, sleeve);
@@ -117,6 +129,10 @@ export function createVinyl(
         angle = (angle + speed * dt) % TAU;
       }
     }
+    if (album?.before) {
+      album.progress = Math.min(1, album.progress + dt / 0.76);
+      if (album.progress === 1) album.before = undefined;
+    }
     tail = draw!(progress, angle, dt, lift, sleeve);
     refresh();
     raf = requestAnimationFrame(frame);
@@ -138,6 +154,7 @@ export function createVinyl(
       release();
       lift = paused ? 1 : 0;
       progress = DURATION;
+      if (album) { album.progress = 1; album.before = undefined; }
       angle = speed = 0;
       draw = createVinylArt(canvas, poses);
     }
@@ -164,8 +181,8 @@ export function createVinyl(
   // Undo the perspective projection before measuring the angle of the pointer.
   function point(e: PointerEvent) {
     const rect = canvas.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) * canvas.width) / rect.width;
-    const y = ((e.clientY - rect.top) * canvas.height) / rect.height;
+    const x = ((e.clientX - rect.left) * 224) / rect.width;
+    const y = ((e.clientY - rect.top) * 128) / rect.height;
     const u = x - 160,
       v = ((y - 70) * 48) / 30;
     const radius = Math.hypot(u, v);
@@ -222,5 +239,5 @@ export function createVinyl(
     });
   }
   window.addEventListener("blur", release);
-  return { setPoses(frames: ImageBitmap[]) { poses = frames; }, canvas, show, stop, setCover, holding: () => grip !== null };
+  return { setPoses(frames: ImageBitmap[]) { poses = frames; }, canvas, show, stop, setCover, showAlbum, wantsAlbum: () => scene === "album", holding: () => grip !== null };
 }

@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { isPomoPixel } from "../src/dragHit.ts";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const VERSION = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
@@ -62,6 +63,7 @@ window.__TAURI_INTERNALS__ = {
       // The foreground window: ours unless the test says another one took over.
       foreground_window: window.__foreground || [1, true] };
     (window.__cmds = window.__cmds || []).push(cmd);
+    if (cmd === "album_art") return window.__art?.(args) ?? Promise.resolve(new Uint8Array([0]).buffer);
     if (cmd === "login_enabled") return Promise.resolve(window.__loginEnabled === true);
     if (cmd === "set_login_enabled") {
       if (window.__loginFail) return Promise.reject("denied");
@@ -206,13 +208,18 @@ const PAGE_HELPERS = `
   // A point on the pet: opaque with a 3 px ring, or the top-right corner,
   // which is transparent in every desktop frame (so animation cannot cover it).
   // Scaled to the pet's shown size (設定 › 外觀).
-  window.petPoint = (opaque) => {
+  window.petPoint = (opaque, ryderOnly = false) => {
+    const isPomo = ${isPomoPixel.toString()};
     const c = q('#pet-canvas'), r = c.getBoundingClientRect(), k = r.width / 128;
     if (!opaque) return { x: r.left + 123.5 * k, y: r.top + 4.5 * k };
     const d = c.getContext('2d').getImageData(0, 0, 128, 128).data;
     const a = (x, y) => (x < 0 || y < 0 || x > 127 || y > 127 ? 0 : d[(y * 128 + x) * 4 + 3]);
     const solid = (x, y) => { for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (!a(x + i, y + j)) return false; return true; };
-    for (let y = 64; y < 128; y++) for (let x = 40; x < 90; x++) if (solid(x, y)) return { x: r.left + (x + 0.5) * k, y: r.top + (y + 0.5) * k };
+    // In duo frames the first opaque patch may be Pomo, who stretches in place.
+    for (let y = 64; y < 128; y++) for (let i = 0; i < 50; i++) {
+      const x = ryderOnly ? 64 + (i % 2 ? (i + 1) / 2 : -i / 2) : 40 + i;
+      if (solid(x, y) && !(ryderOnly && isPomo(d, x, y))) return { x: r.left + (x + 0.5) * k, y: r.top + (y + 0.5) * k };
+    }
     return null;
   };
   // Like the native watcher: report the cursor only while it is over the window.
@@ -383,16 +390,17 @@ async function runPage(call, port, name) {
 
   // Start close enough to the top-left that a short throw crosses both edges.
   await js("window.__pos={x:-80,y:-32};window.__trackPos=true");
-  const grabPoint = await js("petPoint(true)");
+  const grabPoint = await js("petPoint(true, true)");
   await mouse("mouseMoved",grabPoint); await mouse("mousePressed",grabPoint);
   await dragTo(grabPoint.x-80,grabPoint.y-30);
   await check("throw is bounded at the work area", "window.__pos.x + '/' + window.__pos.y", "-96/-48");
   await mouse("mouseReleased",{x:grabPoint.x-80,y:grabPoint.y-30});
   await check("landing stays reachable", "q('.drag-art').hidden && window.__pos.x>=-96 && window.__pos.y>=-48", true, 6000);
-  const again = await js("petPoint(true)");
+  const again = await js("petPoint(true, true)");
   const origin = await js("window.__pos");
   await mouse("mouseMoved",again); await mouse("mousePressed",again);
   await dragTo(again.x+35,again.y+20);
+  await check("corner drag grabbed Ryder", "q('#scene').dataset.grab", "ryder");
   await check("can drag back from the corner", "window.__pos.x + '/' + window.__pos.y", (origin.x+35)+"/"+(origin.y+20));
   await mouse("mouseReleased",{x:again.x+35,y:again.y+20});
   await check("second landing", "q('.drag-art').hidden",true,4000);
@@ -540,6 +548,36 @@ async function runPage(call, port, name) {
     }
   }
   await check("18 different landscapes", String(landscapes.size), 18);
+  // Stub PNGs only. This test never touches real media sessions.
+  await pickScene("album");
+  await check("album disables time without changing it", "[q('#city-cover').disabled,q('#city-cover').value,q('#cover-tip').hidden]", [true,"night",true]);
+  await js("q('#cover-time').focus()");
+  await check("time tooltip on focus", "q('#cover-tip').hidden", false);
+  await js("q('#album-privacy').click()");
+  await check("album privacy shortcut", "q('#privacy-settings').open && document.activeElement===q('#playback-art')", true);
+  await js("q('#playback-art').click()");
+  await check("album draft does not read media", "window.__cmds.includes('album_art')", false);
+  await js(`window.__art=async function(args){
+    if(!window.__shade)return new Uint8Array([0]).buffer;
+    if(args.known===String(window.__shade).repeat(16))return new ArrayBuffer(0);
+    const c=document.createElement("canvas");c.width=64;c.height=32;
+    const g=c.getContext("2d");g.fillStyle=window.__shade===1?"#ff0000":"#00ff00";g.fillRect(16,0,32,32);
+    const binary=await (await new Promise(r=>c.toBlob(r))).arrayBuffer();
+    let data=new Uint8Array(8+binary.byteLength);data.fill(window.__shade*17,0,8);data.set(new Uint8Array(binary),8);
+    return data.buffer;
+  };window.__shade=1;q('#privacy-settings-form').requestSubmit()`);
+  await check("return to unsaved album after grant", "q('#music-settings').open && q('#cover-scene').value==='album' && q('#album-privacy').hidden", true);
+  const albumPixel = "q('.vinyl-art').getContext('2d').getImageData(84,84,1,1).data.join(',')";
+  await check("center crop on original art",albumPixel,"255,0,0,255",6000);
+  await check("art alone does not read status or title", "window.__cmds.some(c=>['song_details','playing_music'].includes(c))",false);
+  await js("window.__shade=2");
+  await check("page settles on the next image",albumPixel,"0,255,0,255",5000);
+  await js("window.__shade=0");
+  await check("no image restores previous scenery","q('.vinyl-art').width===224 && "+skyPixel+"===q('#city-sample').getContext('2d').getImageData(17,10,1,1).data.join(',')",true,4500);
+  await js("window.__shade=1");
+  await check("image returns after a miss",albumPixel,"255,0,0,255",4000);
+  await pickScene("forest");
+  await check("scene change clears artwork and restores time", "!q('#city-cover').disabled && q('#city-cover').value==='night' && q('.vinyl-art').width===224",true);
   await check("scene preview not persisted", sceneKey, null);
   await js("q('#music-settings-cancel').click()"); await sleep(400);
   await check("city preview cancelled", skyPixel, originalSky);
@@ -570,6 +608,9 @@ async function runPage(call, port, name) {
   await js("clickMenu(menuButtons()[0])"); await sleep(300);
   await check("after the cycle it is plain rest again", "q('#state-name').textContent", "休息中");
 
+  await openSettings("privacy");
+  await check("only artwork was granted", "q('#playback-art').checked && q('#playback-all').indeterminate", true);
+  await js("q('#playback-art').click();q('#privacy-settings-form').requestSubmit()"); await sleep(300);
   // Playback consent is independent of idle monitoring, including "select all".
   const selections = "[q('#playback-all').checked,q('#playback-all').indeterminate,q('#playback-status').checked,q('#playback-details').checked,q('#activity-wake-consent').checked]";
   const grants = "localStorage.getItem('pomo-chibi.playback-consent.v1')";
@@ -578,7 +619,8 @@ async function runPage(call, port, name) {
   await js("q('#jump-playback').click();q('#playback-all').click()");
   await check("browser excluded from select all", "q('#playback-browsers').checked", false);
   await check("playback select all leaves idle alone", selections, [true,false,true,true,false]);
-  await js("q('#playback-details').click()");
+  await check("select all includes artwork", "q('#playback-art').checked", true);
+  await js("q('#playback-art').click();q('#playback-details').click()");
   await check("playback shows a mixed choice", selections, [false,true,true,false,false]);
   await check("playback edits wait for Save", grants, null);
   await js("q('#privacy-settings-form').requestSubmit()"); await sleep(300);
@@ -594,7 +636,7 @@ async function runPage(call, port, name) {
   await check("playback details alone saved", grants, "0:details");
   await openSettings("privacy");
   await js("q('#playback-all').click();q('#privacy-settings-form').requestSubmit()"); await sleep(300);
-  await check("both playback choices saved", grants, "0:both");
+  await check("all playback choices saved", grants, "0:both+art1");
   await openSettings("privacy");
   await js("q('#playback-all').click();q('#privacy-settings-form').requestSubmit()"); await sleep(300);
   await check("revoking both removes the playback grant", grants, null);

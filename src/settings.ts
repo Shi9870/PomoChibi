@@ -1,7 +1,7 @@
 import { createSoundPanel } from "./soundPanel";
 import type { Sounds } from "./sounds";
 import { invoke } from "@tauri-apps/api/core";
-import { parseCoverScene, storedCoverScene, saveCoverScene, type CoverScene, coverPhase, parseCover, saveCover, storedCover, type Cover } from "./cityCover";
+import { fallbackScene, parseCoverScene, storedCoverScene, saveCoverScene, type CoverScene, coverPhase, parseCover, saveCover, storedCover, type Cover } from "./cityCover";
 import { createSleeve } from "./vinylArt.js";
 import type { AwayFlow } from "./awayFlow";
 import { AWAY_MESSAGE_MAX_LENGTH, limitAwayMessage, saveAwayMessage, saveNoticeTexts, SCENE_IDS, storedAwayMessage, storedAwayProfile, storedNoticeTexts } from "./awayProfile";
@@ -135,6 +135,7 @@ export function createSettings(deps: SettingsDeps) {
 
   const playbackAll = query<HTMLInputElement>("#playback-all");
   const playbackStatus = query<HTMLInputElement>("#playback-status");
+  const artwork = query<HTMLInputElement>("#playback-art");
   const playbackDetails = query<HTMLInputElement>("#playback-details");
   const browsers = query<HTMLInputElement>("#playback-browsers");
   const delay = query<HTMLInputElement>("#playback-delay");
@@ -143,16 +144,18 @@ export function createSettings(deps: SettingsDeps) {
 
   function syncPlaybackAll(): void {
     query<HTMLElement>("#playback-options").hidden = delay.disabled = !playbackStatus.checked;
-    playbackAll.checked = playbackStatus.checked && playbackDetails.checked;
-    playbackAll.indeterminate = playbackStatus.checked !== playbackDetails.checked;
+    const checks = [playbackStatus, playbackDetails, artwork];
+    playbackAll.checked = checks.every(input => input.checked);
+    playbackAll.indeterminate = !playbackAll.checked && checks.some(input => input.checked);
   }
 
   playbackAll.addEventListener("change", () => {
-    playbackStatus.checked = playbackDetails.checked = playbackAll.checked;
+    playbackStatus.checked = playbackDetails.checked = artwork.checked = playbackAll.checked;
     syncPlaybackAll();
   });
   playbackStatus.addEventListener("change", syncPlaybackAll);
   playbackDetails.addEventListener("change", syncPlaybackAll);
+  artwork.addEventListener("change", syncPlaybackAll);
   function jumpPlayback(): void {
     query<HTMLElement>("#playback-group").scrollIntoView({ block: "start" });
     playbackAll.focus({ preventScroll: true });
@@ -172,6 +175,7 @@ export function createSettings(deps: SettingsDeps) {
     delay.value = String(options?.pauseSeconds ?? 30);
     playbackStatus.checked = saved.status;
     playbackDetails.checked = saved.details;
+    artwork.checked = saved.artwork;
     syncPlaybackAll();
     consentInput.checked = hasActivityWakeConsent();
     const thresholdMinutes = idle.thresholdMinutes();
@@ -187,7 +191,7 @@ export function createSettings(deps: SettingsDeps) {
     if (!privacyForm.reportValidity()) return;
     try {
       idle.saveSettings(consentInput.checked, Number(thresholdInput.value));
-      deps.playbackConsent.save({ status: playbackStatus.checked, details: playbackDetails.checked },
+      deps.playbackConsent.save({ status: playbackStatus.checked, details: playbackDetails.checked, artwork: artwork.checked },
         { browsers: browsers.checked, pauseSeconds: Number(delay.value) });
       deps.syncMusic();
     } catch {
@@ -378,6 +382,29 @@ export function createSettings(deps: SettingsDeps) {
   const coverScene = query<HTMLSelectElement>("#cover-scene");
   const cover = query<HTMLSelectElement>("#city-cover");
   const sample = query<HTMLCanvasElement>("#city-sample").getContext("2d")!;
+  const timeControl = query<HTMLElement>("#cover-time");
+  const tip = query<HTMLElement>("#cover-tip");
+  const artPrivacy = query<HTMLButtonElement>("#album-privacy");
+  const coverNote = query<HTMLElement>("#cover-note");
+  const defaultNote = coverNote.textContent;
+  let albumDraft: Cover | null = null;
+  let albumSample: HTMLCanvasElement | null = null;
+  function showTip() { tip.hidden = !cover.disabled; }
+  timeControl.onpointerenter = timeControl.onfocus = showTip;
+  timeControl.onblur = () => { tip.hidden = true; };
+  timeControl.onpointerleave = () => {
+    if (document.activeElement !== timeControl) tip.hidden = true;
+  };
+  musicDialog.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !tip.hidden) {
+      event.preventDefault();
+      tip.hidden = true;
+    }
+  });
+  artPrivacy.onclick = () => {
+    albumDraft = parseCover(cover.value);
+    closeDialog(musicDialog);
+  };
   let sampleClock = 0;
   let samplePhase = -1;
   let sampleScene: CoverScene | undefined;
@@ -388,10 +415,29 @@ export function createSettings(deps: SettingsDeps) {
     sampleScene = scene;
     samplePhase = phase;
     sample.clearRect(0, 0, 120, 120);
-    sample.drawImage(createSleeve(phase, scene).art, 40, 36, 120, 120, 0, 0, 120, 120);
+    const album = scene === "album";
+    const photo = album && albumSample;
+    sample.canvas.classList.toggle("photo", !!photo);
+    sample.drawImage(createSleeve(phase, album ? fallbackScene() : scene).art, 40, 36, 120, 120, 0, 0, 120, 120);
+    if (photo) sample.drawImage(photo, 6, 5, 108, 108);
   }
   function previewCover() {
     const choice = parseCover(cover.value);
+    const album = coverScene.value === "album";
+    tip.hidden = true;
+    cover.disabled = album;
+    if (album) {
+      timeControl.tabIndex = 0;
+      timeControl.setAttribute("aria-describedby", "cover-tip");
+    } else {
+      timeControl.removeAttribute("tabindex");
+      timeControl.removeAttribute("aria-describedby");
+    }
+    artPrivacy.hidden = !album || deps.playbackConsent.read().artwork;
+    coverNote.textContent = !album ? defaultNote : artPrivacy.hidden
+      ? "聽音樂時顯示封面。沒有圖片時沿用原本的風景。"
+      : "請先同意讀取媒體封面。未同意時沿用原本的風景。";
+    if (musicDialog.open) void fitPreviewPanel(musicDialog);
     refreshSample();
     window.clearInterval(sampleClock);
     if (choice === "auto") sampleClock = window.setInterval(refreshSample, 10000);
@@ -402,8 +448,9 @@ export function createSettings(deps: SettingsDeps) {
 
   function openMusic(): void {
     closeContextMenu();
-    coverScene.value = storedCoverScene();
-    cover.value = storedCover();
+    coverScene.value = albumDraft ? "album" : storedCoverScene();
+    cover.value = albumDraft ?? storedCover();
+    albumDraft = null;
     previewCover();
     showDialog(musicDialog, () => coverScene);
     void fitPreviewPanel(musicDialog);
@@ -411,6 +458,9 @@ export function createSettings(deps: SettingsDeps) {
 
   musicDialog.addEventListener("close", () => {
     window.clearInterval(sampleClock);
+    tip.hidden = true;
+    samplePhase = -1;
+    sample.clearRect(0, 0, 120, 120);
     deps.applyCover(storedCover(), storedCoverScene());
     void deps.layoutPet(storedPetSize());
   });
@@ -612,7 +662,12 @@ export function createSettings(deps: SettingsDeps) {
     dialog.addEventListener("close", () => {
       const from = returningFrom;
       returningFrom = null;
-      if (from === page) showHome(page);
+      if (albumDraft && page === "music") {
+        openPrivacy();
+        artwork.focus();
+        artwork.scrollIntoView({ block: "center" });
+      } else if (albumDraft && page === "privacy") openMusic();
+      else if (from === page) showHome(page);
       else releaseFocus();
     });
   }
@@ -650,6 +705,7 @@ export function createSettings(deps: SettingsDeps) {
   const allDialogs = [...document.querySelectorAll<HTMLDialogElement>("dialog.settings-dialog")];
   function closeAll(): void {
     pendingPage = null;
+    albumDraft = null;
     returningFrom = null;
     for (const dialog of allDialogs) closeDialog(dialog);
   }
@@ -664,6 +720,11 @@ export function createSettings(deps: SettingsDeps) {
 
   return {
     openMusic,
+    updateAlbumSample(image: HTMLCanvasElement | null) {
+      albumSample = image;
+      samplePhase = -1;
+      if (musicDialog.open) refreshSample();
+    },
     openPlaybackPrivacy(): void {
       openPrivacy();
       jumpPlayback();

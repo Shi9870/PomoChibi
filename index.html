@@ -155,11 +155,13 @@
           <fieldset id="playback-group">
             <legend>播放相關隱私</legend>
             <p class="privacy-explanation">手動使用「聽音樂中」不用授權。</p>
-            <label class="consent-option"><input id="playback-all" type="checkbox" />全部同意（以下兩項）</label>
+            <label class="consent-option"><input id="playback-all" type="checkbox" />全部同意（以下三項）</label>
             <label class="consent-option"><input id="playback-status" type="checkbox" aria-describedby="playback-status-note" />讀取播放狀態</label>
             <p class="privacy-explanation" id="playback-status-note">讓波姆依播放器、媒體類型和播放或暫停狀態切換動畫。瀏覽器自動切換另行選用，影片也可能被當成音樂。</p>
             <label class="consent-option"><input id="playback-details" type="checkbox" aria-describedby="playback-details-note" />讀取歌曲資訊</label>
             <p class="privacy-explanation" id="playback-details-note">滑鼠移到唱片時顯示歌名和演出者。手動開啟時會讀取 Windows 選中的播放器，即使未開啟瀏覽器自動切換，也可能顯示影片標題。分享畫面時別人會看見。</p>
+            <label class="consent-option"><input id="playback-art" type="checkbox" aria-describedby="playback-art-note" />讀取媒體封面</label>
+            <p class="privacy-explanation" id="playback-art-note">顯示唱片並選用「跟隨專輯封面」時，會持續向 Windows 取得圖片。手動模式可能顯示瀏覽器影片縮圖，分享畫面時別人也看得到。圖片只留在記憶體。</p>
             <p class="privacy-explanation">只在本機使用，不錄音、不保存播放紀錄，也不傳給番茄鐘。取消勾選並儲存即可撤回。</p>
             <div id="playback-options" hidden>
               <p>自動切換</p>
@@ -266,8 +268,10 @@
                 <option value="wild">荒野</option>
                 <option value="falls">瀑布</option>
                 <option value="forest">山林</option>
+                <option value="album">跟隨專輯封面</option>
               </select>
               <label for="city-cover">時間</label>
+              <span id="cover-time" role="group" aria-label="時間">
               <select id="city-cover">
                 <option value="auto">跟隨本機時間</option>
                 <optgroup label="固定時段">
@@ -279,10 +283,13 @@
                   <option value="dawn">凌晨　03–06 時</option>
                 </optgroup>
               </select>
+              <span role="tooltip" id="cover-tip" hidden>專輯封面不分時段</span>
+              </span>
               <canvas id="city-sample" width="120" height="120" aria-hidden="true"></canvas>
             </div>
           </fieldset>
-          <p class="privacy-explanation">切換時會立即預覽，儲存後才生效。</p>
+          <button id="album-privacy" type="button" hidden>前往播放相關隱私</button>
+          <p id="cover-note" class="privacy-explanation">切換時會立即預覽，儲存後才生效。</p>
           <div class="dialog-actions">
             <button type="button" id="music-settings-cancel">取消</button>
             <button type="submit" class="primary-action">儲存</button>

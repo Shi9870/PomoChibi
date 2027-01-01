@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { createPlaybackConsent } from "../src/playbackConsent.ts";
 
 const key = "pomo-chibi.playback-consent.v1";
-const none = { status: false, details: false };
-const both = { status: true, details: true };
+const none = { status: false, details: false, artwork: false };
+const both = { status: true, details: true, artwork: false };
 function fixture() {
   const data = new Map([["pomo-chibi.activity-wake-consent.v2", "true"]]);
   const storage = {
@@ -58,4 +58,23 @@ test("unexpected and partial saved tokens cannot grant consent", () => {
     data.set(key, token);
     assert.deepEqual(open(0).read(), none);
   }
+});
+
+test("old grants never include artwork and all eight new combinations are independent", () => {
+  const { data, open } = fixture();
+  data.set(key, "3:both|browser|48");
+  const consent = open(3);
+  assert.deepEqual(consent.read(), both);
+  assert.deepEqual(consent.options(), { browsers: true, pauseSeconds: 48 });
+  for (const status of [true,false]) for (const details of [true,false]) for (const artwork of [true,false]) {
+    const next = { status, details, artwork };
+    consent.save(next);
+    assert.deepEqual(open(3).read(), next);
+  }
+  consent.save({ ...both, artwork: true });
+  assert.deepEqual(open(4).read(), none);
+  const once = open(null);
+  once.save({ ...none, artwork: true });
+  assert.equal(once.read().artwork, true);
+  assert.equal(data.has(key), false);
 });

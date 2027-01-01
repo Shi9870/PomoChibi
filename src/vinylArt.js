@@ -204,9 +204,52 @@ function carton(p){
  const f=step(3.13,4.02,p);
  return [R(-10*(1-f)),R(106*(1-f)-1*sin(PI*clamp((p-3.89)/.32)))];
 }
+function page(g,old,next,p,zoom){
+ const W=108;
+ g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
+ if(p<=0||p>=1){g.drawImage(p<=0?old:next,0,0,W,W);return}
+ // The fold passes diagonally from the upper-right corner to the spine.
+ const t=.22*p+.78*smooth(p),slant=.36*(1-t)**1.25+.045*sin(PI*t);
+ const tilt=-Math.atan(slant),dist=W*(1-t),arc=sin(PI*t);
+ const radius=7.6*arc,shadow=16*arc,lim=2*W;
+ g.save();g.beginPath();g.rect(0,0,W,W);g.clip();
+ g.drawImage(next,0,0,W,W);
+ g.save();g.translate(dist,0);g.rotate(tilt);
+ let cast=g.createLinearGradient(0,0,shadow+.001,0);
+ cast.addColorStop(0,'rgba(22,12,34,.5)');cast.addColorStop(.32,'rgba(22,12,34,.22)');cast.addColorStop(1,'rgba(22,12,34,0)');
+ g.fillStyle=cast;g.fillRect(0,-lim,shadow,2*lim);
+ g.restore();
+ g.save();g.beginPath();g.moveTo(0,0);g.lineTo(dist,0);g.lineTo(dist+slant*W,W);g.lineTo(0,W);g.closePath();g.clip();g.drawImage(old,0,0,W,W);g.restore();
+ // Work in a coordinate system aligned with the crease. Mirror the free side
+ // into the old page, leaving the sleeve's rigid binding and record in place.
+ g.save();g.translate(dist,0);g.rotate(tilt);g.beginPath();g.rect(-lim,-lim,lim+.05,2*lim);g.clip();
+ const reverse=()=>{g.scale(-1,1);g.rotate(-tilt);g.translate(-dist,0)};
+ g.save();reverse();g.fillStyle='#f9ebcf';g.shadowColor='rgba(15,9,21,.58)';g.shadowBlur=zoom*(2+arc*4);g.shadowOffsetX=-zoom*arc*2;g.shadowOffsetY=zoom*arc*3;
+ g.fillRect(0,0,W,W);g.shadowColor='transparent';g.globalAlpha=.13;g.drawImage(old,0,0,W,W);g.globalAlpha=1;
+ g.strokeStyle='#fff5de';g.lineWidth=.8;g.strokeRect(0,0,W,W);g.restore();
+ // Restrict highlights to the folded paper, even before the whole edge lifts.
+ g.save();reverse();g.beginPath();g.rect(0,0,W,W);g.clip();
+ g.translate(dist,0);g.rotate(tilt);g.scale(-1,1);
+ let curl=g.createLinearGradient(-max(1,radius*4),0,0,0);
+ for(let [offset,color] of [[0,'#c9a98914'],[.45,'#74514836'],[.78,'#fff9e885'],[.91,'#fffcf4c4'],[1,'#8e715a99']])curl.addColorStop(offset,color);
+ g.fillStyle=curl;g.fillRect(-lim,-lim,lim,2*lim);g.restore();
+ g.restore();g.restore()
+}
+
+function printAlbum(g, album, x, y, zoom) {
+  g.save();
+  g.translate(x, y);
+  page(g, album.before ?? album.image, album.image, album.progress, zoom);
+  rect(g, 2, 0, 1, 108, "#ffdea3");
+  rect(g, 4, 0, 1, 108, ink);
+  g.restore();
+}
+
 function drawCase(g,s,p,arm){
  const [dx,dy]=carton(p);
- g.drawImage(s.art,-32+dx,-32+dy+R(17*(1-step(2.9,3.06,p))));
+ const y = dy + R(17*(1-step(2.9,3.06,p)));
+ g.drawImage(s.art,-32+dx,-32+y);
+ if(s.album && p < 5.3) printAlbum(g, s.album, 14+dx, 9+y, 1);
  if(p<=2.14||p>=4.94)return;
  const out=step(2.14,2.52,p),back=step(4.53,4.94,p),grab=step(2.54,3.06,p),pull=step(3.13,4.02,p),release=step(4.19,4.62,p);
  const q=out-back,turn=step(2.35,2.83,p)-release;
@@ -424,7 +467,15 @@ export function createVinylArt(canvas, poses) {
     g.clearRect(0, 0, 224, 128);
     g.drawImage(sprite, R(6 + 90 * step(.32, 2.23, p)), 1);
     drawCase(g,sleeve,p,arm);
-    if(p>=5.3)sleeve.animate?.(g, lift===1?0:dt);
+    if(p>=5.3 && !sleeve.album)sleeve.animate?.(g, lift===1?0:dt);
+    // Only the photograph needs extra resolution. Keep the disc on its original grid.
+    const zoom = sleeve.album ? 3 : 1;
+    if (canvas.width !== 224 * zoom) {
+      canvas.width = 224 * zoom;
+      canvas.height = 128 * zoom;
+      output.imageSmoothingEnabled = false;
+      output.setTransform(zoom, 0, 0, zoom, 0, 0);
+    }
     output.clearRect(0, 0, 224, 128);
     if (t < 1.38 && poses?.length) {
       const down = step(.26, 1.31, t);
@@ -433,6 +484,7 @@ export function createVinylArt(canvas, poses) {
     }
     const entryScale = .43 + .57 * step(.18, 1.32, t);
     output.drawImage(layer, R(70 * (1-entryScale)), R(105 * (1-entryScale) + 17 * (1-step(.26,1.32,t))), R(224*entryScale), R(128*entryScale));
+    if (sleeve.album && p >= 5.3) printAlbum(output, sleeve.album, 14, 9, zoom);
     return arm;
   };
 }

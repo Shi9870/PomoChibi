@@ -1,6 +1,7 @@
 // Keep the original time preference independent of the scenery.
 const SCENE_KEY = "pomo-chibi.cover-scene.v1";
-const scenes = ["city", "camp", "wild", "falls", "forest"] as const;
+const BACKUP_KEY = "pomo-chibi.cover-landscape.v1";
+const scenes = ["city", "camp", "wild", "falls", "forest", "album"] as const;
 export type CoverScene = typeof scenes[number];
 
 export function parseCoverScene(value: string | null): CoverScene {
@@ -9,7 +10,14 @@ export function parseCoverScene(value: string | null): CoverScene {
 export function storedCoverScene(): CoverScene {
   return parseCoverScene(localStorage.getItem(SCENE_KEY));
 }
+export function fallbackScene(): Exclude<CoverScene, "album"> {
+  const saved = storedCoverScene();
+  const fallback = saved === "album" ? parseCoverScene(localStorage.getItem(BACKUP_KEY)) : saved;
+  return fallback === "album" ? "city" : fallback;
+}
 export function saveCoverScene(scene: CoverScene) {
+  if (scene === "album") localStorage.setItem(BACKUP_KEY, fallbackScene());
+  else localStorage.removeItem(BACKUP_KEY);
   if (scene === "city") localStorage.removeItem(SCENE_KEY);
   else localStorage.setItem(SCENE_KEY, scene);
 }
