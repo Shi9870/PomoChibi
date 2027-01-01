@@ -130,7 +130,7 @@
               <span class="notice-count" aria-live="polite">0 / 20</span>
             </div>
           </fieldset>
-          <p class="privacy-explanation">留空會使用預設文字。跟隨番茄鐘時，「其他」會顯示預設牌子。自動暫離只顯示固定的中性告示。</p>
+          <p class="privacy-explanation">留空會使用預設文字。自動暫離只顯示中性告示。</p>
           <div class="dialog-actions">
             <button type="button" id="away-settings-cancel">取消</button>
             <button type="submit" class="primary-action">儲存</button>
@@ -141,34 +141,36 @@
       <dialog id="privacy-settings" class="settings-dialog" aria-labelledby="privacy-settings-title">
         <form id="privacy-settings-form">
           <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
-          <h2 id="privacy-settings-title">隱私設定</h2>
-          <button type="button" id="jump-playback">前往播放相關隱私 ↓</button>
+          <h2 id="privacy-settings-title">隱私權</h2>
+          <div class="privacy-links">
+            <button type="button" id="jump-playback">播放權限 ↓</button>
+            <button type="button" id="jump-guide">資料使用說明 ↓</button>
+          </div>
+          <p class="privacy-explanation">勾選並儲存即可啟用。取消勾選並儲存即可撤回。</p>
           <label class="consent-option" for="activity-wake-consent">
-            <input id="activity-wake-consent" type="checkbox" />
+            <input id="activity-wake-consent" type="checkbox" aria-describedby="idle-note" />
             <span>自動暫離與喚回</span>
           </label>
-          <p class="privacy-explanation">勾選並儲存後，小精靈會用 Windows 的最近輸入時間判斷閒置，達到門檻就自動暫離。有程式要求螢幕保持開啟（例如畫面上正在播放影片）時也算在使用，只查這一項是否成立，不會知道是哪個程式或播放什麼。只放音樂、影片視窗縮小或讀書時仍可能觸發。自動暫離固定顯示中性牌子，不顯示你選的情境或自訂文字。移動滑鼠或按一般按鍵可喚回，喚回操作不會轉送到底下的程式。</p>
-          <p class="privacy-explanation">取消勾選並儲存可停止閒置偵測。手動暫離後，請按右鍵或 Esc 回來。</p>
-          <p class="privacy-explanation">透明區域的點擊穿透另需即時判斷游標位置，不受此開關影響。小精靈不記錄按鍵內容、滑鼠軌跡或使用中的程式。</p>
-          <label for="activity-idle-threshold">閒置多久後自動暫離（分鐘，1–240）</label>
+          <p class="privacy-explanation" id="idle-note">依最近的鍵鼠操作時間和螢幕使用狀態判斷閒置，不記錄按鍵。移動滑鼠或按鍵即可回來。</p>
+          <label for="activity-idle-threshold">閒置多久後暫離（1–240 分鐘）</label>
           <input id="activity-idle-threshold" type="number" min="1" max="240" step="1" placeholder="請自行設定" required disabled />
           <fieldset id="playback-group">
             <legend>播放相關隱私</legend>
             <p class="privacy-explanation">手動使用「聽音樂中」不用授權。</p>
             <label class="consent-option"><input id="playback-all" type="checkbox" />全部同意（以下三項）</label>
             <label class="consent-option"><input id="playback-status" type="checkbox" aria-describedby="playback-status-note" />讀取播放狀態</label>
-            <p class="privacy-explanation" id="playback-status-note">讓波姆依播放器、媒體類型和播放或暫停狀態切換動畫。瀏覽器自動切換另行選用，影片也可能被當成音樂。</p>
+            <p class="privacy-explanation" id="playback-status-note">依播放器、媒體類型與播放狀態，自動切換唱片動畫。</p>
             <label class="consent-option"><input id="playback-details" type="checkbox" aria-describedby="playback-details-note" />讀取歌曲資訊</label>
-            <p class="privacy-explanation" id="playback-details-note">滑鼠移到唱片時顯示歌名和演出者。手動開啟時會讀取 Windows 選中的播放器，即使未開啟瀏覽器自動切換，也可能顯示影片標題。分享畫面時別人會看見。</p>
+            <p class="privacy-explanation" id="playback-details-note">滑鼠移到唱片時顯示歌名與演出者。</p>
             <label class="consent-option"><input id="playback-art" type="checkbox" aria-describedby="playback-art-note" />讀取媒體封面</label>
-            <p class="privacy-explanation" id="playback-art-note">顯示唱片並選用「跟隨專輯封面」時，會持續向 Windows 取得圖片。手動模式可能顯示瀏覽器影片縮圖，分享畫面時別人也看得到。圖片只留在記憶體。</p>
-            <p class="privacy-explanation">只在本機使用，不錄音、不保存播放紀錄，也不傳給番茄鐘。取消勾選並儲存即可撤回。</p>
+            <p class="privacy-explanation" id="playback-art-note">選用「跟隨專輯封面」時，從 Windows 取得圖片。圖片只留在記憶體。</p>
+            <p class="privacy-explanation">手動切到唱片時也可能顯示影片標題或縮圖，分享畫面時別人會看見。</p>
             <div id="playback-options" hidden>
               <p>自動切換</p>
-              <p class="privacy-explanation">一般休息時，Spotify 桌面版連續播放音樂 3 秒，波姆就會變成唱片。</p>
+              <p class="privacy-explanation">休息時，Spotify 桌面版播放音樂 3 秒後切換。</p>
               <label class="consent-option"><input id="playback-browsers" type="checkbox" />也偵測瀏覽器（選用）</label>
-              <p class="privacy-explanation">包含其他網站。一般影片也可能觸發，這項不會隨「全部同意」開啟。</p>
-              <label for="playback-delay">暫停多久後回到休息（秒，1–300）</label>
+              <p class="privacy-explanation">一般影片也可能觸發。「全部同意」不含此項。</p>
+              <label for="playback-delay">暫停多久後回到休息（1–300 秒）</label>
               <input id="playback-delay" type="number" min="1" max="300" required disabled />
             </div>
             <p id="playback-session-only" class="privacy-explanation" hidden>無法確認安裝狀態，這次選擇只保留到關閉程式。</p>
@@ -179,6 +181,45 @@
             <button type="submit" class="primary-action">儲存</button>
           </div>
         </form>
+        <section id="privacy-guide" aria-labelledby="privacy-guide-title">
+          <h3 id="privacy-guide-title" tabindex="-1">資料使用說明</h3>
+          <p>小精靈不需要帳號，不做使用統計。設定存在這台電腦，只有檢查及下載更新時會連網。</p>
+          <details>
+            <summary>鍵盤、滑鼠與暫離</summary>
+            <p>開啟自動暫離後，小精靈可見時會向 Windows 查詢最後輸入時間，以及是否有程式要求螢幕保持開啟。後者算使用中。讀紙本、只聽音樂或縮小影片時，仍可能自動暫離。</p>
+            <p>自動暫離只顯示中性告示。手動暫離可能顯示自訂文字，透明處也可能看見其他視窗。需要鎖定電腦時請按 Windows 鍵 + L。</p>
+            <p>喚回操作不會轉送到底下的視窗。關閉此權限後，仍可按右鍵或 Esc 回來。</p>
+            <p>拖曳和點擊穿透另需判斷游標位置。選單或設定開啟時，會比對前景視窗是否改變，以便自動收起。不記錄按鍵、游標軌跡、視窗標題或程式清單。</p>
+          </details>
+          <details>
+            <summary>歌曲、影片與封面</summary>
+            <p>只讀取你同意的項目。自動切換優先使用 Spotify。手動切到唱片時，歌曲資訊和封面來自 Windows 選中的播放器，可能是暫停中的影片，即使沒有開啟瀏覽器自動偵測也一樣。</p>
+            <p>移到唱片上才查詢歌名與演出者。顯示唱片並選用或預覽「跟隨專輯封面」時才會持續查詢圖片。旁人或螢幕分享的觀看者也可能看到。</p>
+            <p>歌名和圖片只在記憶體處理。撤回後停止讀取並移除對應內容。不錄音、不控制播放器、不儲存收聽紀錄，也不傳給番茄鐘。</p>
+          </details>
+          <details>
+            <summary>番茄鐘整合</summary>
+            <p>在「番茄鐘整合」開啟跟隨，或由番茄鐘啟動小精靈時，只在本機連線。番茄鐘也要同意「外掛讀取計時狀態」。</p>
+            <p>小精靈讀取計時狀態、剩餘時間、離開原因代碼和是否逾時，不讀任務或行事曆。除了連線時打招呼，不回傳其他資料，也不儲存收到的狀態。</p>
+          </details>
+          <details>
+            <summary>連網與更新</summary>
+            <p>正式版預設在啟動後向 GitHub 檢查版本。GitHub 會收到你的 IP 位址和目前版本，不會收到小精靈設定或使用紀錄。</p>
+            <p>在「更新」關閉自動檢查後，只有手動檢查或下載時才會連網。按「下載並安裝」後才下載安裝檔，通過簽章驗證後才會執行。</p>
+          </details>
+          <details>
+            <summary>本機資料與清除方式</summary>
+            <p>小精靈在你的 Windows 帳號下保存設定、授權選擇、角色位置、暫離文字和快取。自訂音效會保存檔名和聲音副本，移除並儲存不會刪除原檔。</p>
+            <p>若開啟登入時啟動，Windows 會在你的啟動清單記下程式路徑。可到「外觀」關閉。</p>
+            <p>一般設定會保留到你修改或清除。撤回權限會停止對應功能，已填的閒置分鐘數仍會保留。要一併移除，請用「設定 → 清除所有資料」。這不會刪除你自行備份的檔案。</p>
+            <p>解除安裝時可選擇保留一般設定。即使保留，重裝後仍要重新同意閒置與播放權限。</p>
+          </details>
+          <details>
+            <summary>適用範圍與問題回報</summary>
+            <p>本說明適用於 PomoChibi。Windows、播放器和 GitHub 各自管理其資料。版本變更請參閱專案的變更記錄。</p>
+            <p>如有疑慮，請到 GitHub 的 Shi9870/PomoChibi 專案查看 Security 頁面。若無私密回報選項，請先詢問聯絡方式，避免公開個資或設定檔。</p>
+          </details>
+        </section>
       </dialog>
 
       <dialog id="sound-settings" class="settings-dialog" aria-labelledby="sound-title">
@@ -196,8 +237,8 @@
             <strong>生活提醒</strong>
             <div id="sound-water"></div>
             <div id="sound-movement"></div>
-            <p class="privacy-explanation">聽音樂時，生活提醒只播放動畫。跟隨番茄鐘時，計時提示音由番茄鐘播放。</p>
-            <p class="privacy-explanation">自訂音效支援 WAV、MP3、OGG，最多 5 秒、5 MB。儲存後會在本機保留一份聲音副本。</p>
+            <p class="privacy-explanation">聽音樂時只顯示提醒動畫。跟隨時由番茄鐘播放計時提示音。</p>
+            <p class="privacy-explanation">自訂音效限 WAV、MP3 或 OGG，最多 5 秒、5 MB。儲存時會在本機保留副本。</p>
             <p role="alert"></p>
             <div class="dialog-actions">
               <button type="button" id="sound-reset">恢復預設</button>
@@ -212,12 +253,11 @@
         <form id="cycle-settings-form">
           <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
           <h2 id="cycle-settings-title">專注／休息循環</h2>
-          <p class="privacy-explanation">開始後從專注開始，在專注和休息之間自動切換。進入暫離時會暫停，回來後接續剩餘時間。停止循環會回到休息。程式開啟時是休息狀態，不會自動開始循環。右鍵選單也能開始或停止循環。</p>
+          <p class="privacy-explanation">先專注，再休息。暫離時會暫停，回來後接著倒數。</p>
           <label for="focus-duration">專注時間（分鐘）</label>
           <input id="focus-duration" type="number" min="1" max="180" step="1" required />
           <label for="rest-duration">休息時間（分鐘）</label>
           <input id="rest-duration" type="number" min="1" max="180" step="1" required />
-          <p class="privacy-explanation">提示音和音量可在「設定 → 聲音」調整。</p>
           <div class="dialog-actions cycle-actions">
             <button type="button" id="cycle-toggle">開始循環</button>
             <button type="button" id="cycle-settings-cancel">取消</button>
@@ -230,7 +270,7 @@
         <form id="reminder-settings-form">
           <button type="button" class="settings-back" data-settings-back>‹ 返回</button>
           <h2 id="reminder-settings-title">提醒設定</h2>
-          <p class="privacy-explanation">提醒計時獨立於專注／休息循環。循環專注中到期會延至休息時顯示；暫離期間到期會等你回來後再顯示。喝水與起身走動會播放對應的像素動作與文字提示，不播放聲音。</p>
+          <p class="privacy-explanation">循環專注或暫離時到期的提醒，會等到休息或回來後再顯示。</p>
           <section class="reminder-option">
             <label class="consent-option" for="water-reminder-enabled">
               <input id="water-reminder-enabled" type="checkbox" />
@@ -288,7 +328,6 @@
               <canvas id="city-sample" width="120" height="120" aria-hidden="true"></canvas>
             </div>
           </fieldset>
-          <button id="album-privacy" type="button" hidden>前往播放相關隱私</button>
           <p id="cover-note" class="privacy-explanation">切換時會立即預覽，儲存後才生效。</p>
           <div class="dialog-actions">
             <button type="button" id="music-settings-cancel">取消</button>
@@ -343,9 +382,7 @@
             <input id="pomodoro-follow" type="checkbox" />
             <span>跟隨番茄鐘</span>
           </label>
-          <p class="privacy-explanation">打開後，小精靈會連到這台電腦上的番茄鐘（Study Assistant），跟著它的專注、休息、暫停與離開播放動畫。連上之後，小精靈自己的循環、暫離選單與自動暫離都會停用，時間以番茄鐘為準。</p>
-          <p class="privacy-explanation">小精靈只讀番茄鐘的計時狀態，除了連線時的招呼不送出任何東西，也不連網。番茄鐘要先在它的「隱私權限」同意「外掛讀取計時狀態」。</p>
-          <p class="privacy-explanation">也可以在番茄鐘的設定打開「桌面小精靈」，由番茄鐘啟動小精靈，就不必自己開。</p>
+          <p class="privacy-explanation">請先在番茄鐘允許「外掛讀取計時狀態」。連線後，循環與暫離由番茄鐘控制。</p>
           <p class="update-status" aria-live="polite">狀態：<span id="pomodoro-status"></span></p>
           <p id="pomodoro-note" class="privacy-explanation" hidden></p>
           <div class="dialog-actions">
@@ -364,7 +401,7 @@
             <input id="update-auto-check" type="checkbox" />
             <span>啟動時自動檢查更新</span>
           </label>
-          <p class="privacy-explanation">檢查更新時，小精靈會從 GitHub 下載一個版本資訊小檔案，不會上傳設定或使用紀錄；GitHub 會看到你的 IP 位址與目前版本。這是小精靈唯一會連網的功能。</p>
+          <p class="privacy-explanation">檢查時，GitHub 會收到你的 IP 位址和目前版本。</p>
           <div class="update-row">
             <button type="button" id="update-check">立即檢查</button>
           </div>
@@ -373,7 +410,6 @@
             <p id="update-notes" class="update-notes"></p>
             <button type="button" id="update-install">下載並安裝</button>
           </div>
-          <p class="privacy-explanation">新版安裝程式會先驗證簽章才執行，並顯示一般的安裝畫面。</p>
           <div class="dialog-actions">
             <button type="button" id="update-settings-cancel">取消</button>
             <button type="submit" class="primary-action">儲存</button>
@@ -383,7 +419,6 @@
 
       <dialog id="settings-home" class="settings-dialog settings-home-dialog" aria-labelledby="settings-home-title">
         <h2 id="settings-home-title">設定</h2>
-        <p class="privacy-explanation">選擇要調整的項目。</p>
         <div class="settings-home-options">
           <button type="button" data-settings-page="cycle">專注／休息循環</button>
           <button type="button" data-settings-page="reminders">提醒</button>
@@ -392,12 +427,12 @@
           <button type="button" data-settings-page="appearance">外觀</button>
           <button type="button" data-settings-page="music">音樂與唱片</button>
           <button type="button" data-settings-page="pomodoro">番茄鐘整合</button>
-          <button type="button" data-settings-page="privacy">隱私</button>
           <button type="button" data-settings-page="update">更新</button>
           <button type="button" data-settings-page="clear-data" class="danger-option">清除所有資料</button>
           <button type="button" data-settings-page="uninstall" class="danger-option">解除安裝</button>
         </div>
         <div class="dialog-actions">
+          <button type="button" data-settings-page="privacy">隱私權</button>
           <button type="button" id="settings-home-close">關閉</button>
         </div>
         <p id="app-version" class="app-version"></p>
@@ -423,7 +458,7 @@
           <li>登入 Windows 時自動啟動的設定</li>
           <li>專注／休息循環、提醒、聲音設定與自訂音效副本</li>
           <li>暫離情境，以及牌子與告示文字</li>
-          <li>「自動暫離與喚回」的同意與閒置時間</li>
+          <li>閒置時間、暫離與播放授權、唱片場景與時段</li>
           <li>角色大小、平時顯示的資訊與小精靈在螢幕上的位置</li>
         </ul>
         <p class="privacy-explanation">正在進行的循環會停止。清除後無法復原，所有設定回到第一次開啟時的狀態。</p>

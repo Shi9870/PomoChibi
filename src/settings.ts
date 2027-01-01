@@ -162,6 +162,12 @@ export function createSettings(deps: SettingsDeps) {
   }
   query<HTMLButtonElement>("#jump-playback").addEventListener("click", jumpPlayback);
 
+  query<HTMLButtonElement>("#jump-guide").addEventListener("click", () => {
+    const title = query<HTMLElement>("#privacy-guide-title");
+    title.focus({ preventScroll: true });
+    title.scrollIntoView({ block: "start" });
+  });
+
   function updateThresholdInput(): void {
     thresholdInput.disabled = !consentInput.checked;
   }
@@ -169,6 +175,7 @@ export function createSettings(deps: SettingsDeps) {
   function openPrivacy(): void {
     closeContextMenu();
     privacyError.hidden = true;
+    for (const item of privacyDialog.querySelectorAll("details")) item.open = false;
     const saved = deps.playbackConsent.read();
     const options = deps.playbackConsent.options();
     browsers.checked = options?.browsers ?? false;
@@ -384,10 +391,8 @@ export function createSettings(deps: SettingsDeps) {
   const sample = query<HTMLCanvasElement>("#city-sample").getContext("2d")!;
   const timeControl = query<HTMLElement>("#cover-time");
   const tip = query<HTMLElement>("#cover-tip");
-  const artPrivacy = query<HTMLButtonElement>("#album-privacy");
   const coverNote = query<HTMLElement>("#cover-note");
   const defaultNote = coverNote.textContent;
-  let albumDraft: Cover | null = null;
   let albumSample: HTMLCanvasElement | null = null;
   function showTip() { tip.hidden = !cover.disabled; }
   timeControl.onpointerenter = timeControl.onfocus = showTip;
@@ -401,10 +406,6 @@ export function createSettings(deps: SettingsDeps) {
       tip.hidden = true;
     }
   });
-  artPrivacy.onclick = () => {
-    albumDraft = parseCover(cover.value);
-    closeDialog(musicDialog);
-  };
   let sampleClock = 0;
   let samplePhase = -1;
   let sampleScene: CoverScene | undefined;
@@ -433,9 +434,8 @@ export function createSettings(deps: SettingsDeps) {
       timeControl.removeAttribute("tabindex");
       timeControl.removeAttribute("aria-describedby");
     }
-    artPrivacy.hidden = !album || deps.playbackConsent.read().artwork;
-    coverNote.textContent = !album ? defaultNote : artPrivacy.hidden
-      ? "聽音樂時顯示封面。沒有圖片時沿用原本的風景。"
+    coverNote.textContent = !album ? defaultNote : deps.playbackConsent.read().artwork
+      ? "沒有封面時沿用原本的風景。"
       : "請先同意讀取媒體封面。未同意時沿用原本的風景。";
     if (musicDialog.open) void fitPreviewPanel(musicDialog);
     refreshSample();
@@ -448,9 +448,8 @@ export function createSettings(deps: SettingsDeps) {
 
   function openMusic(): void {
     closeContextMenu();
-    coverScene.value = albumDraft ? "album" : storedCoverScene();
-    cover.value = albumDraft ?? storedCover();
-    albumDraft = null;
+    coverScene.value = storedCoverScene();
+    cover.value = storedCover();
     previewCover();
     showDialog(musicDialog, () => coverScene);
     void fitPreviewPanel(musicDialog);
@@ -662,12 +661,7 @@ export function createSettings(deps: SettingsDeps) {
     dialog.addEventListener("close", () => {
       const from = returningFrom;
       returningFrom = null;
-      if (albumDraft && page === "music") {
-        openPrivacy();
-        artwork.focus();
-        artwork.scrollIntoView({ block: "center" });
-      } else if (albumDraft && page === "privacy") openMusic();
-      else if (from === page) showHome(page);
+      if (from === page) showHome(page);
       else releaseFocus();
     });
   }
@@ -705,7 +699,6 @@ export function createSettings(deps: SettingsDeps) {
   const allDialogs = [...document.querySelectorAll<HTMLDialogElement>("dialog.settings-dialog")];
   function closeAll(): void {
     pendingPage = null;
-    albumDraft = null;
     returningFrom = null;
     for (const dialog of allDialogs) closeDialog(dialog);
   }

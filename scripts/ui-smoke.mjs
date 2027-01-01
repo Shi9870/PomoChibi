@@ -553,8 +553,18 @@ async function runPage(call, port, name) {
   await check("album disables time without changing it", "[q('#city-cover').disabled,q('#city-cover').value,q('#cover-tip').hidden]", [true,"night",true]);
   await js("q('#cover-time').focus()");
   await check("time tooltip on focus", "q('#cover-tip').hidden", false);
-  await js("q('#album-privacy').click()");
-  await check("album privacy shortcut", "q('#privacy-settings').open && document.activeElement===q('#playback-art')", true);
+  await check("album without permission shows only the fallback notice", "[!q('#album-privacy'),q('#cover-note').textContent]", [true,"請先同意讀取媒體封面。未同意時沿用原本的風景。"]);
+  await js("q('#music-settings-cancel').click()");
+  await waitFor("q('#settings-home').open");
+  await js("q('[data-settings-page=privacy]').click()");
+  await waitFor("q('#privacy-settings').open");
+  await check("privacy fits after the preview window shrinks", "(() => {const r=q('#privacy-settings').getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight && q('#privacy-settings-title').getBoundingClientRect().top>=r.top})()", true);
+  await check("privacy permissions and notices share one page", "[q('#privacy-settings-title').textContent,document.querySelectorAll('#privacy-guide details').length,!!q('#privacy-guide details[open]')]", ["隱私權",6,false]);
+  await js("q('#jump-guide').click();q('#privacy-guide summary').click()");
+  await check("reading notices neither grants nor saves", "q('#privacy-guide details').open && !q('#playback-all').checked && !q('#activity-wake-consent').checked && q('#privacy-settings').open",true);
+  await check("privacy fits the narrow panel", "q('#privacy-settings').scrollWidth<=q('#privacy-settings').clientWidth",true);
+  await js("q('#jump-playback').click()");
+  await check("jump to playback", "document.activeElement.id","playback-all");
   await js("q('#playback-art').click()");
   await check("album draft does not read media", "window.__cmds.includes('album_art')", false);
   await js(`window.__art=async function(args){
@@ -566,7 +576,11 @@ async function runPage(call, port, name) {
     let data=new Uint8Array(8+binary.byteLength);data.fill(window.__shade*17,0,8);data.set(new Uint8Array(binary),8);
     return data.buffer;
   };window.__shade=1;q('#privacy-settings-form').requestSubmit()`);
-  await check("return to unsaved album after grant", "q('#music-settings').open && q('#cover-scene').value==='album' && q('#album-privacy').hidden", true);
+  await waitFor("!q('#privacy-settings').open");
+  await check("grant alone does not reopen the music page or change scene", "!q('#music-settings').open && !window.__cmds.includes('album_art') && !"+sceneKey, true);
+  await openSettings("music");
+  await pickCover("night"); await pickScene("album");
+  await check("saved consent removes permission prompt", "q('#cover-note').textContent","沒有封面時沿用原本的風景。");
   const albumPixel = "q('.vinyl-art').getContext('2d').getImageData(84,84,1,1).data.join(',')";
   await check("center crop on original art",albumPixel,"255,0,0,255",6000);
   await check("art alone does not read status or title", "window.__cmds.some(c=>['song_details','playing_music'].includes(c))",false);
@@ -1056,7 +1070,7 @@ async function runPage(call, port, name) {
 
   // One editor, reachable from settings while following and directly from 暫離 › when standalone.
   await openSettings();
-  await check("settings offers notices without allowing scene changes", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,聲音,暫離告示,外觀,音樂與唱片,番茄鐘整合,隱私,更新,清除所有資料,解除安裝");
+  await check("settings offers notices without allowing scene changes", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).join(',')", "專注／休息循環,提醒,聲音,暫離告示,外觀,音樂與唱片,番茄鐘整合,更新,清除所有資料,解除安裝,隱私權");
   await escape();
   await js("rightClick()"); await sleep(300);
   await js("clickMenu('暫離 ›')"); await sleep(300);
@@ -1466,7 +1480,7 @@ async function runPage(call, port, name) {
   // Clear all data.
   await openSettings();
   await check("home names the version", "q('#app-version').textContent", name === "dev" ? `PomoChibi ${VERSION}（開發版）` : `PomoChibi ${VERSION}`);
-  await check("home lists clear data, then uninstall, last", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).slice(-2).join(',')", "清除所有資料,解除安裝");
+  await check("privacy follows the destructive actions in the footer", "[...document.querySelectorAll('[data-settings-page]')].map((b) => b.textContent).slice(-3).join(',')", "清除所有資料,解除安裝,隱私權");
 
   // 解除安裝: a confirmation, then the app opens the uninstaller and quits.
   await js("q('[data-settings-page=uninstall]').click()"); await sleep(400);
